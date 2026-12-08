@@ -11,6 +11,7 @@ import {
 } from "@/lib/student-data";
 import { getVisibleAnnouncementsForStudent } from "@/lib/notifications";
 import { ACTIVE_EXAM_COOKIE } from "@/lib/active-exam";
+import { examStatusNote } from "@/lib/exam-editorial-facts";
 import { SubscriptionStatusCard } from "@/components/student/subscription-status-card";
 import { AccessPanel } from "@/components/student/access-panel";
 import { getStudentExamAccessSummaries } from "@/lib/payments/student-access";
@@ -156,6 +157,7 @@ export default async function StudentDashboardPage({ searchParams }: { searchPar
           code: e.code,
           name: e.name,
           examDate: (e.examDate ?? e.upcomingDate)?.toISOString() ?? null,
+          statusNote: examStatusNote(e.code),
         }))}
         initialActiveExamId={activeExamId}
         initialMetrics={initialMetrics}

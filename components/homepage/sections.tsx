@@ -186,7 +186,12 @@ function HeroExamCard({ exam }: { exam: ResolvedExamSummary }) {
       <div className="flex flex-col gap-1 border-b border-[var(--color-border)] p-5 sm:p-6">
         <p className="text-xs font-medium tracking-[0.08em] text-[var(--color-muted-foreground)] uppercase">Now preparing</p>
         <p className="text-lg font-semibold text-[var(--color-foreground)]">{name}</p>
-        {exam.examDate ? (
+        {exam.statusNote ? (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--color-muted-foreground)]">
+            <CalendarDays className="h-4 w-4" aria-hidden />
+            <Badge variant="warning">{exam.statusNote}</Badge>
+          </p>
+        ) : exam.examDate ? (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--color-muted-foreground)]">
             <CalendarDays className="h-4 w-4" aria-hidden />
             Exam date {formatExamDate(exam.examDate)}
@@ -251,7 +256,9 @@ export function FeaturedExamSection({ content, resolved }: SectionProps) {
   const links = showDeepLinks ? (summary?.links ?? []) : [];
   const facts = summary
     ? [
-        summary.examDate
+        summary.statusNote
+          ? { label: "Exam status", value: summary.statusNote }
+          : summary.examDate
           ? { label: summary.examDateTentative ? "Exam date (tentative)" : "Exam date", value: formatExamDate(summary.examDate) }
           : null,
         summary.plannedMocks > 0 ? { label: "Mock tests", value: `${summary.plannedMocks} planned · ${summary.availableMocks} open` } : null,

@@ -197,9 +197,13 @@ export function examDayEnd(examDate: string | null): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-/** Is `productId` sold as "Till Exam" right now (listed AND an exam date is configured)? */
-export function isTillExamProduct(policy: PremiumPolicy, productId: string): boolean {
-  return policy.tillExamProductIds.includes(productId) && examDayEnd(policy.examDate) !== null;
+/**
+ * Is `productId` sold as "Till Exam" right now: listed, an exam date is configured,
+ * and that exam day has not ended yet (a passed date never shows the label).
+ */
+export function isTillExamProduct(policy: PremiumPolicy, productId: string, now: Date = new Date()): boolean {
+  const end = examDayEnd(policy.examDate);
+  return policy.tillExamProductIds.includes(productId) && end !== null && end > now;
 }
 
 export const TILL_EXAM_LABEL = "Till Exam";

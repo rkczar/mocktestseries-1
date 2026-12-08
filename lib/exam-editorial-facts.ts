@@ -21,10 +21,24 @@ export function examShortName(examCode: string, fallback: string): string {
  * homepage shows the date as "tentative". Remove the code once the conducting
  * authority publishes the date (admit card or official schedule).
  */
-const TENTATIVE_EXAM_DATES = new Set<string>(["RUHSMO"]);
+const TENTATIVE_EXAM_DATES = new Set<string>([]);
 
 export function isExamDateTentative(examCode: string): boolean {
   return TENTATIVE_EXAM_DATES.has(examCode);
+}
+
+/**
+ * Officially announced exam status, shown in place of the exam date (hero card,
+ * featured facts, student dashboard). Add an entry only with an official notice.
+ * RUHSMO: RUHS notification ref. F11()/Pravesh Pariksha Shakha/RajSwaViVi/2026/9529
+ * dated 04-12-2026 postpones the 13-12-2026 exam; the new date will be notified later.
+ */
+const EXAM_STATUS_NOTES: Record<string, string> = {
+  RUHSMO: "Postponed — New Exam Date: To Be Notified Soon",
+};
+
+export function examStatusNote(examCode: string): string | null {
+  return EXAM_STATUS_NOTES[examCode] ?? null;
 }
 
 export interface OfficialSource {

@@ -100,6 +100,7 @@ interface ExamOption {
   code: string;
   name: string;
   examDate: string | null; // ISO — Exam.examDate (or upcomingDate), shown only when set
+  statusNote: string | null; // official status (e.g. postponed), shown instead of the date
 }
 
 interface SubjectOverview {
@@ -405,7 +406,7 @@ export function ActiveExamDashboard({
                 <p className="text-lg font-semibold text-[var(--color-foreground)]">{activeExam?.name ?? "Select an exam"}</p>
                 <p className="text-xs text-[var(--color-muted-foreground)]">
                   {[
-                    examDate ? `Exam date: ${formatIst(examDate).split(",")[0]}` : null,
+                    activeExam?.statusNote ?? (examDate ? `Exam date: ${formatIst(examDate).split(",")[0]}` : null),
                     subjects.length > 0 ? `${subjects.length} subject${subjects.length === 1 ? "" : "s"}` : null,
                     subjects.length > 0 ? `${subjects.reduce((n, s) => n + s.questionCount, 0)} practice questions` : null,
                   ]
@@ -413,7 +414,7 @@ export function ActiveExamDashboard({
                     .join(" · ")}
                 </p>
               </div>
-              {metrics.upcomingExam?.daysLeft != null ? (
+              {metrics.upcomingExam?.daysLeft != null && !activeExam?.statusNote ? (
                 <div className="rounded-[var(--radius-card)] border border-[var(--color-border)] px-3 py-2 text-center">
                   <p className="text-lg font-semibold text-[var(--color-foreground)]">{metrics.upcomingExam.daysLeft}d</p>
                   <p className="text-[11px] text-[var(--color-muted-foreground)]">to exam</p>

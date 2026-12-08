@@ -26,7 +26,7 @@ import {
 import { paidBenefits, type OfferDisplayRow } from "@/lib/payments/offer-display-shared";
 import { getAiSettings } from "@/lib/ai-settings";
 import { displayExamName } from "@/lib/exam-display";
-import { isExamDateTentative } from "@/lib/exam-editorial-facts";
+import { examStatusNote, isExamDateTentative } from "@/lib/exam-editorial-facts";
 import { getExamPyqInsights } from "@/lib/exam-pyq-insights";
 import { EXAM_INSIGHT_PAGES, hasPyqAnalysis } from "@/lib/exam-pyq-analysis";
 
@@ -94,6 +94,8 @@ export interface ResolvedExamSummary {
   examDate: Date | null;
   /** The date is not officially confirmed yet: show it as "tentative". */
   examDateTentative: boolean;
+  /** Official status (e.g. postponed) shown instead of the date; null = none. */
+  statusNote: string | null;
   daysLeft: number | null;
   plannedMocks: number;
   publishedMocks: number;
@@ -570,6 +572,7 @@ async function buildExamSummary(
     hubHref,
     examDate: daysLeft !== null && daysLeft >= 0 ? examDate : null,
     examDateTentative: isExamDateTentative(exam.code),
+    statusNote: examStatusNote(exam.code),
     daysLeft: daysLeft !== null && daysLeft >= 0 ? daysLeft : null,
     plannedMocks: ms?.planned ?? 0,
     publishedMocks: ms?.published ?? 0,
