@@ -19,10 +19,10 @@ import { studentLogoutAction } from "@/app/student/(dashboard)/actions";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { NotificationBell, type BellAnnouncement } from "@/components/student/notification-bell";
 import { InstallAppMenuItem } from "@/components/pwa/install-app";
+import { PLANS_AND_PRICING_PATH } from "@/lib/plans-path";
 
 const NAV_ITEMS = [
   { label: "My Exams", href: "/student/exams" },
-  { label: "Plans & Pricing", href: "/plans-and-pricing" },
   { label: "Test Series", href: "/student/test-series" },
   { label: "Custom Module", href: "/student/custom-module" },
   { label: "History", href: "/student/history" },
@@ -31,10 +31,13 @@ const NAV_ITEMS = [
 export function StudentHeader({
   name,
   studentId,
+  showPlans = true,
   announcements,
 }: {
   name: string;
   studentId: string;
+  /** false while the student has an active paid plan (StudentShell, server-side). */
+  showPlans?: boolean;
   announcements: BellAnnouncement[];
 }) {
   const pathname = usePathname();
@@ -100,15 +103,17 @@ export function StudentHeader({
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href="/student/plans">
-                  <Sparkles className="h-4 w-4" aria-hidden /> Plans &amp; Access
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
                 <Link href="/student/subscriptions">
                   <BadgeCheck className="h-4 w-4" aria-hidden /> My Subscriptions
                 </Link>
               </DropdownMenuItem>
+              {showPlans ? (
+                <DropdownMenuItem asChild>
+                  <Link href={PLANS_AND_PRICING_PATH}>
+                    <Sparkles className="h-4 w-4" aria-hidden /> Plans &amp; Access
+                  </Link>
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem asChild>
                 <Link href="/student/payments">
                   <Receipt className="h-4 w-4" aria-hidden /> Payments & Invoices

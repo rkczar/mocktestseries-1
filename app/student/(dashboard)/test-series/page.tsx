@@ -1,4 +1,11 @@
+import Link from "next/link";
+import { cookies } from "next/headers";
 import { requireStudentOrLogin } from "@/lib/student-session";
+import { ACTIVE_EXAM_COOKIE } from "@/lib/active-exam";
+import { examShortName } from "@/lib/exam-editorial-facts";
+import { ExamTabLink, ExamTabList } from "@/components/student/exam-tabs";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { isMockResultReleased, mockResultReleaseInstant } from "@/lib/mock-test-schedule";
 import { getEnrolledExams, getScheduledMockTestsForStudent } from "@/lib/student-data";
 import { getStudentExamAccessSummaries, isCheckoutGatewayReady } from "@/lib/payments/student-access";
@@ -13,12 +20,51 @@ const COVERAGE_LABELS = { FULL_SYLLABUS: "Full Syllabus", PARTIAL_SYLLABUS: "Par
 
 export const metadata = { title: "Test Series — Mock Test Series.in" };
 
-export default async function TestSeriesPage() {
+export default async function TestSeriesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const student = await requireStudentOrLogin();
-  const [{ groups }, enrolledExams] = await Promise.all([getScheduledMockTestsForStudent(student.id), getEnrolledExams(student.id)]);
+  const [sp, cookieStore, enrolledExams] = await Promise.all([searchParams, cookies(), getEnrolledExams(student.id)]);
+
+  // Selected exam: ?exam= (bookmarkable, survives refresh), else the Dashboard's active exam, else the
+  // oldest enrollment (same default as the Dashboard). Only enrolled exams count; anything else is ignored.
+  const isEnrolled = (id: unknown): id is string => typeof id === "string" && enrolledExams.some((e) => e.id === id);
+  const cookieExam = cookieStore.get(ACTIVE_EXAM_COOKIE)?.value;
+  const selectedExamId = isEnrolled(sp.exam) ? sp.exam : isEnrolled(cookieExam) ? cookieExam : (enrolledExams[0]?.id ?? null);
+
+  const header = (
+    <>
+      <BackButton href="/student/dashboard" />
+      <div>
+        <h1 className="text-xl font-semibold text-[var(--color-foreground)]">Test Series</h1>
+        <p className="text-sm text-[var(--color-muted-foreground)]">
+          Scheduled mock tests from Admin. Times are shown in IST — once a test becomes available it stays open, so
+          you can take it anytime afterward.
+        </p>
+      </div>
+    </>
+  );
+
+  if (!selectedExamId) {
+    return (
+      <div className="flex flex-col gap-6">
+        {header}
+        <Card>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-5">
+            <p className="text-sm text-[var(--color-muted-foreground)]">Choose your exam to see its test series.</p>
+            <Button asChild size="sm">
+              <Link href="/student/exams">Choose Exam</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  // Server-side exam isolation: only the selected (enrolled) exam's mocks and access cards are loaded.
+  const { groups } = await getScheduledMockTestsForStudent(student.id, selectedExamId);
   // Same entitlement decision as the per-test locks below (lib/payments/access.ts).
   const seriesIds = new Set(groups.map((g) => g.series?.id).filter(Boolean));
-  const accessSummaries = (await getStudentExamAccessSummaries(student.id, enrolledExams)).filter((s) => s.series && seriesIds.has(s.series.id));
+  const selectedExam = enrolledExams.filter((e) => e.id === selectedExamId);
+  const accessSummaries = (await getStudentExamAccessSummaries(student.id, selectedExam)).filter((s) => s.series && seriesIds.has(s.series.id));
 
   const mockTestIds = groups.flatMap((g) => g.tests.map((t) => t.mockTest.id));
   const paperResources = await prisma.testResource.findMany({
@@ -78,20 +124,22 @@ export default async function TestSeriesPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <BackButton href="/student/dashboard" />
-      <div>
-        <h1 className="text-xl font-semibold text-[var(--color-foreground)]">Test Series</h1>
-        <p className="text-sm text-[var(--color-muted-foreground)]">
-          Scheduled mock tests from Admin. Times are shown in IST — once a test becomes available it stays open, so
-          you can take it anytime afterward.
-        </p>
-      </div>
+      {header}
+
+      {/* One tab per enrolled exam (also with a single exam, so the page names its exam). */}
+      <ExamTabList>
+        {enrolledExams.map((e) => (
+          <ExamTabLink key={e.id} href={`/student/test-series?exam=${e.id}`} active={e.id === selectedExamId}>
+            {examShortName(e.code, e.name)}
+          </ExamTabLink>
+        ))}
+      </ExamTabList>
 
       {accessSummaries.map((s) => (
         <AccessPanel key={s.exam.id} summary={s} variant="compact" />
       ))}
 
-      <TestSeriesExplorer groups={explorerGroups} />
+      <TestSeriesExplorer key={selectedExamId} groups={explorerGroups} />
     </div>
   );
 }

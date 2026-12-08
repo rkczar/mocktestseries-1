@@ -159,16 +159,23 @@ export async function getExamDetailForStudent(examId: string) {
  * always AVAILABLE (legacy behavior preserved). Grouped by TestSeries for
  * the hub page; standalone tests are returned under a null-series group.
  */
-export async function getScheduledMockTestsForStudent(studentId: string) {
+export async function getScheduledMockTestsForStudent(studentId: string, onlyExamId?: string) {
   const { deriveMockTestAvailability } = await import("@/lib/mock-test-schedule");
 
   // Exam isolation: never a draft (inactive) exam's mocks; scoped to the student's enrolled active
-  // exams; a student with no active enrollment sees every active exam.
+  // exams; a student with no active enrollment sees every active exam. With onlyExamId (Test Series
+  // exam selector) only that exam, and only if the student is enrolled in it: otherwise nothing.
   const enrolledIds = (
     await prisma.studentExamEnrollment.findMany({ where: { studentId, exam: { isActive: true } }, select: { examId: true } })
   ).map((e) => e.examId);
+  const examScope =
+    onlyExamId !== undefined
+      ? { examId: { in: enrolledIds.includes(onlyExamId) ? [onlyExamId] : [] } }
+      : enrolledIds.length > 0
+        ? { examId: { in: enrolledIds } }
+        : {};
   const mockTests = await prisma.mockTest.findMany({
-    where: { AND: [LIVE_MOCK_TEST_WHERE, { exam: { isActive: true } }, enrolledIds.length > 0 ? { examId: { in: enrolledIds } } : {}] },
+    where: { AND: [LIVE_MOCK_TEST_WHERE, { exam: { isActive: true } }, examScope] },
     orderBy: [{ order: "asc" }, { createdAt: "desc" }],
     // Students only ever receive PUBLISHED questions (startMockTestAttempt),
     // so the count they see is that number, not the admin's attached total.

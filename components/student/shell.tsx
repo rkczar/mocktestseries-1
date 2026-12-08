@@ -5,6 +5,7 @@ import { getVisibleAnnouncementsForStudent } from "@/lib/notifications";
 import { getFooterLastUpdated } from "@/lib/site-last-updated";
 import { getBackgroundEffectsFor } from "@/lib/background-effects-settings";
 import { BackgroundEffectsLayer } from "@/components/background-effects/layer";
+import { hasPaidPlanForEveryEnrolledExam } from "@/lib/payments/access";
 
 /**
  * The one shared Header + Footer shell for "normal" student pages (Section
@@ -26,11 +27,13 @@ export async function StudentShell({
   /** Only the Student Dashboard layout opts in; result/review/leaderboard pages never draw a background. */
   backgroundEffects?: boolean;
 }) {
-  const [announcements, { footer, contactInfo }, lastUpdated, background] = await Promise.all([
+  const [announcements, { footer, contactInfo }, lastUpdated, background, hasPaidPlan] = await Promise.all([
     getVisibleAnnouncementsForStudent(student.id, { limit: 30 }),
     getPublicChrome(),
     getFooterLastUpdated(),
     backgroundEffects ? getBackgroundEffectsFor("STUDENT") : null,
+    // Plans & Access menu item: hidden only once every enrolled exam is paid (D2); on error, show it (never hides pricing wrongly).
+    hasPaidPlanForEveryEnrolledExam(student.id).catch(() => false),
   ]);
   const growWithUsEnabled = (contactInfo?.content as Record<string, unknown> | undefined)?.growWithUsEnabled !== false;
 
@@ -40,6 +43,7 @@ export async function StudentShell({
       <StudentHeader
         name={student.name ?? "Student"}
         studentId={student.studentId}
+        showPlans={!hasPaidPlan}
         announcements={announcements.map((a) => ({
           id: a.id,
           title: a.title,

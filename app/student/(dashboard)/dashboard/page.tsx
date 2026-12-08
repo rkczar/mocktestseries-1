@@ -147,17 +147,18 @@ export default async function StudentDashboardPage({ searchParams }: { searchPar
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-xl font-semibold text-[var(--color-foreground)]">Welcome back, {student.name?.split(" ")[0] ?? "Student"}</h1>
-        <p className="text-sm text-[var(--color-muted-foreground)]">
-          {globalMetrics.testsCompleted > 0
-            ? `${globalMetrics.testsCompleted} test${globalMetrics.testsCompleted === 1 ? "" : "s"} completed so far.`
-            : "Start your first test to see your progress here."}
-        </p>
-        <InstallAppBanner className="mt-3" />
-      </div>
-
       <ActiveExamDashboard
+        welcome={
+          <>
+            <h1 className="text-xl font-semibold text-[var(--color-foreground)]">Welcome back, {student.name?.split(" ")[0] ?? "Student"}</h1>
+            <p className="text-sm text-[var(--color-muted-foreground)]">
+              {globalMetrics.testsCompleted > 0
+                ? `${globalMetrics.testsCompleted} test${globalMetrics.testsCompleted === 1 ? "" : "s"} completed so far.`
+                : "Start your first test to see your progress here."}
+            </p>
+            <InstallAppBanner className="mt-3" />
+          </>
+        }
         enrolledExams={enrolledExams.map((e) => ({
           id: e.id,
           code: e.code,

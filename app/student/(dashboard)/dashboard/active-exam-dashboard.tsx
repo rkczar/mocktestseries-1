@@ -23,10 +23,11 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
 import { ACTIVE_EXAM_COOKIE } from "@/lib/active-exam";
 import { formatIst } from "@/lib/ist-time";
 import { examShortName } from "@/lib/exam-editorial-facts";
+import { examCountdown } from "@/lib/exam-countdown";
+import { ExamTabList, examTabClass } from "@/components/student/exam-tabs";
 import { getActiveExamDashboardDataAction } from "./actions";
 import { TestOnTheGo } from "./test-on-the-go";
 import type { DashboardMetricsView } from "./metrics-view";
@@ -115,6 +116,7 @@ function persistActiveExamCookie(examId: string) {
 }
 
 export function ActiveExamDashboard({
+  welcome = null,
   enrolledExams,
   initialActiveExamId,
   initialMetrics,
@@ -134,6 +136,8 @@ export function ActiveExamDashboard({
   reviewsSection = null,
   telegramHref = null,
 }: {
+  /** Server-rendered Welcome Back heading; shares one header row with the exam tabs. */
+  welcome?: React.ReactNode;
   enrolledExams: ExamOption[];
   initialActiveExamId: string | null;
   initialMetrics: DashboardMetricsView;
@@ -192,7 +196,14 @@ export function ActiveExamDashboard({
     });
   };
 
-  const examDate = activeExam?.examDate ? new Date(activeExam.examDate) : null;
+  // Starts at the server clock (no hydration mismatch), then ticks so the day count rolls over at IST midnight.
+  const [now, setNow] = useState(initialServerNow);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const countdown = activeExam ? examCountdown(activeExam.examDate, activeExam.statusNote, now) : null;
+  const istDate = (d: Date) => formatIst(d).split(",")[0];
 
   // Every registered block (lib/student-dashboard-blocks.ts). null = nothing
   // to show for this student right now; the block is then skipped cleanly.
@@ -393,61 +404,63 @@ export function ActiveExamDashboard({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* 1. Announcements — directly under Welcome Back (page.tsx) */}
-      {announcements}
+      {/* 1. Welcome Back + compact exam tabs, one row (stacks on mobile) */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        {/* min width keeps many/long exam tabs from squeezing the welcome + install banner; tabs wrap instead */}
+        <div className="min-w-0 sm:min-w-[18rem] sm:flex-1">{welcome}</div>
+        {enrolledExams.length > 0 ? (
+          <ExamTabList label="Active exam" className="sm:justify-end">
+            {enrolledExams.map((exam) => (
+              <button
+                key={exam.id}
+                type="button"
+                onClick={() => handleSwitch(exam.id)}
+                disabled={isPending}
+                aria-pressed={exam.id === activeExamId}
+                className={examTabClass(exam.id === activeExamId)}
+              >
+                {examShortName(exam.code, exam.name)}
+              </button>
+            ))}
+          </ExamTabList>
+        ) : null}
+      </div>
 
-      {/* 2. Your Active Exam — canonical DB exam name */}
+      {/* 2. Active exam + countdown — canonical DB exam name and date */}
       {enrolledExams.length > 0 ? (
-        <Card className="border-[var(--color-primary)]/40">
-          <CardContent className="flex flex-col gap-4 pt-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-medium uppercase tracking-wide text-[var(--color-muted-foreground)]">Your Active Exam</p>
-                <p className="text-lg font-semibold text-[var(--color-foreground)]">{activeExam?.name ?? "Select an exam"}</p>
-                <p className="text-xs text-[var(--color-muted-foreground)]">
-                  {[
-                    activeExam?.statusNote ?? (examDate ? `Exam date: ${formatIst(examDate).split(",")[0]}` : null),
-                    subjects.length > 0 ? `${subjects.length} subject${subjects.length === 1 ? "" : "s"}` : null,
-                    subjects.length > 0 ? `${subjects.reduce((n, s) => n + s.questionCount, 0)} practice questions` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </div>
-              {metrics.upcomingExam?.daysLeft != null && !activeExam?.statusNote ? (
-                <div className="rounded-[var(--radius-card)] border border-[var(--color-border)] px-3 py-2 text-center">
-                  <p className="text-lg font-semibold text-[var(--color-foreground)]">{metrics.upcomingExam.daysLeft}d</p>
-                  <p className="text-[11px] text-[var(--color-muted-foreground)]">to exam</p>
-                </div>
-              ) : null}
-            </div>
-            {enrolledExams.length > 1 ? (
-              <div className="flex flex-col gap-2">
-                <p className="text-xs text-[var(--color-muted-foreground)]">Switch exam</p>
-                <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
-                  {enrolledExams.map((exam) => (
-                    <button
-                      key={exam.id}
-                      type="button"
-                      onClick={() => handleSwitch(exam.id)}
-                      disabled={isPending}
-                      aria-pressed={exam.id === activeExamId}
-                      className={cn(
-                        "shrink-0 rounded-full border px-4 py-2 text-sm font-medium transition-colors",
-                        exam.id === activeExamId
-                          ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
-                          : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
-                      )}
-                    >
-                      {examShortName(exam.code, exam.name)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--color-primary)]/40 bg-[var(--color-surface)] px-4 py-3">
+          <div className="min-w-0">
+            <p className="font-semibold text-[var(--color-foreground)]">{activeExam?.name ?? "Select an exam"}</p>
+            <p className="text-xs text-[var(--color-muted-foreground)]">
+              {[
+                countdown?.kind === "POSTPONED"
+                  ? `${countdown.note} · New Exam Date: To Be Notified Soon`
+                  : countdown?.kind === "TBA"
+                    ? "Exam Date: To Be Announced"
+                    : countdown && "date" in countdown
+                      ? `Exam Date: ${istDate(countdown.date)}`
+                      : null,
+                subjects.length > 0 ? `${subjects.length} subject${subjects.length === 1 ? "" : "s"}` : null,
+                subjects.length > 0 ? `${subjects.reduce((n, s) => n + s.questionCount, 0)} practice questions` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
             {switchError ? <p className="text-xs text-[var(--color-error)]">{switchError}</p> : null}
-          </CardContent>
-        </Card>
+          </div>
+          {countdown?.kind === "DAYS" ? (
+            <div className="text-right">
+              <p className="text-2xl font-semibold leading-none text-[var(--color-primary)]">{countdown.days}</p>
+              <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--color-muted-foreground)]">
+                Day{countdown.days === 1 ? "" : "s"} Remaining
+              </p>
+            </div>
+          ) : countdown?.kind === "TODAY" ? (
+            <Badge variant="success">Exam Day Today</Badge>
+          ) : countdown?.kind === "PAST" ? (
+            <Badge variant="neutral">Exam Held</Badge>
+          ) : null}
+        </div>
       ) : (
         <Card>
           <CardContent className="flex flex-wrap items-center justify-between gap-3 py-5">
@@ -460,6 +473,9 @@ export function ActiveExamDashboard({
           </CardContent>
         </Card>
       )}
+
+      {/* 3. Announcements */}
+      {announcements}
 
       {/* Registered blocks in the Admin → Website → Student Dashboard order. */}
       {renderDashboardSections(layout, blocks, sectionHeading)}

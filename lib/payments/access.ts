@@ -176,6 +176,30 @@ function entitlementIsActive(e: EntRow, now: Date): boolean {
   return e.status === EntitlementStatus.ACTIVE && e.startsAt <= now && (e.expiresAt === null || e.expiresAt > now);
 }
 
+/**
+ * Owner D2: true only when every exam the student is enrolled in has a currently valid PAID entitlement
+ * (same validity rule as entitlementIsActive; trials are not entitlements). With no enrollment: any paid plan.
+ * A product's exam is its examId, else its test series' / mock test's exam.
+ */
+export async function hasPaidPlanForEveryEnrolledExam(studentId: string, now: Date = new Date()): Promise<boolean> {
+  const [enrollments, ents] = await Promise.all([
+    prisma.studentExamEnrollment.findMany({ where: { studentId }, select: { examId: true } }),
+    prisma.studentEntitlement.findMany({
+      where: {
+        studentId,
+        status: EntitlementStatus.ACTIVE,
+        startsAt: { lte: now },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        product: { accessType: "PAID" },
+      },
+      select: { product: { select: { examId: true, testSeries: { select: { examId: true } }, mockTest: { select: { examId: true } } } } },
+    }),
+  ]);
+  if (ents.length === 0) return false;
+  const paid = new Set(ents.map((e) => e.product.examId ?? e.product.testSeries?.examId ?? e.product.mockTest?.examId));
+  return enrollments.every((e) => paid.has(e.examId));
+}
+
 export function isPurchasable(p: ProductRow, now: Date): boolean {
   if (!p.isVisible || !p.purchaseEnabled || p.accessType !== "PAID") return false;
   if (p.accessDurationType === "FIXED_DATE" && (!p.accessExpiresAt || p.accessExpiresAt <= now)) return false;

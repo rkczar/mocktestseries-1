@@ -17,7 +17,13 @@ import type { BgSurface } from "@/lib/background-effects";
 export async function getPublicChrome() {
   const published = await getPublishedHomepage();
   const config = published ?? getFallbackHomepage();
-  const homepage = await resolveHomepage(config);
+  // The footer exam pick is homepage-only (owner D1): every other page lists every public exam.
+  const homepage = await resolveHomepage({
+    ...config,
+    sections: config.sections.map((s) =>
+      s.key === "FOOTER" ? { ...s, references: { ...((s.references as Record<string, unknown>) ?? {}), examIds: [] } } : s
+    ),
+  });
   const byKey = new Map(homepage.sections.map((s) => [s.key, s]));
   return {
     header: byKey.get("HEADER"),

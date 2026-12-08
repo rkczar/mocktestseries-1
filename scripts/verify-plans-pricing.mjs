@@ -171,10 +171,15 @@ await sctx.addCookies([{ name: "student-session-token", value: F.tokens.fresh, u
 const sp = await sctx.newPage();
 await sp.goto(BASE + "/student/exams", { waitUntil: "networkidle" });
 const navLinks = await sp.locator("header nav a").allInnerTexts();
-check("student nav: My Exams → Plans & Pricing → Test Series → Custom Module", JSON.stringify(navLinks.slice(0, 4)) === JSON.stringify(["My Exams", "Plans & Pricing", "Test Series", "Custom Module"]), JSON.stringify(navLinks));
-await sp.locator("header nav a", { hasText: "Plans & Pricing" }).first().click();
+check("student nav: My Exams → Test Series → Custom Module → History (no Plans & Pricing)", JSON.stringify(navLinks.slice(0, 4)) === JSON.stringify(["My Exams", "Test Series", "Custom Module", "History"]), JSON.stringify(navLinks));
+// Plans & Pricing moved to the Account menu as "Plans & Access" (shown without an active paid plan).
+await sp.getByRole("button", { name: "Account menu" }).click();
+const menuItems = await sp.getByRole("menuitem").allInnerTexts();
+const subIdx = menuItems.findIndex((t) => t.includes("My Subscriptions"));
+check("account menu: Plans & Access right below My Subscriptions", subIdx >= 0 && menuItems[subIdx + 1]?.includes("Plans & Access"), JSON.stringify(menuItems));
+await sp.getByRole("menuitem", { name: /Plans & Access/ }).click();
 await sp.waitForURL(new RegExp(`${PATH}$`));
-check("nav click opens /plans-and-pricing", sp.url().endsWith(PATH));
+check("Plans & Access opens /plans-and-pricing", sp.url().endsWith(PATH));
 await sp.locator(`#plan-${P.series.code} a`, { hasText: "Buy Now" }).click();
 await sp.waitForURL(/\/student\/checkout\//);
 await sp.waitForLoadState("networkidle");
