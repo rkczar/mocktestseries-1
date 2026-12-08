@@ -3,7 +3,7 @@ import { isPlatformOpen } from "@/lib/platform-controls";
 import { EntitlementStatus, type Product, type StudentEntitlement } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getPaymentModeForStudent, type PaymentMode } from "@/lib/payments/settings";
-import { getExamPolicyRuntimes, getPremiumPolicyRuntime, type PremiumPolicyRuntime } from "@/lib/premium-policy";
+import { getExamPolicies, getExamPolicyRuntimes, getPremiumPolicy, getPremiumPolicyRuntime, type PremiumPolicyRuntime } from "@/lib/premium-policy";
 import { PREMIUM_LOCKED_HREF } from "@/lib/plans-path";
 
 /**
@@ -177,12 +177,26 @@ function entitlementIsActive(e: EntRow, now: Date): boolean {
 }
 
 /**
- * Owner D2: true only when every exam the student is enrolled in has a currently valid PAID entitlement
- * (same validity rule as entitlementIsActive; trials are not entitlements). With no enrollment: any paid plan.
- * A product's exam is its examId, else its test series' / mock test's exam.
+ * Full Exam Access classification (owner D2 refinement): a product gives full coverage of an exam when it is an
+ * EXAM_ACCESS product (unlocks the whole exam, see productCovers), or the admin listed it in that exam's
+ * Premium policy premiumProductIds (e.g. a full mock series sold as "Full Premium Access"). Single mocks,
+ * subject packs, PYQ packs and other products never count. Returns the exam it covers, else null.
+ */
+export function fullAccessExamId(
+  product: { id: string; productType: Product["productType"]; examId: string | null },
+  policyExamByProduct: ReadonlyMap<string, string>,
+): string | null {
+  if (product.productType === "EXAM_ACCESS") return product.examId;
+  return policyExamByProduct.get(product.id) ?? null;
+}
+
+/**
+ * Owner D2: true only when every exam the student is enrolled in has a currently valid entitlement to an
+ * active PAID Full Exam Access product (see fullAccessExamId). Trials are not entitlements; switched-off
+ * products (isActive false) never count. With no enrollment: any such entitlement.
  */
 export async function hasPaidPlanForEveryEnrolledExam(studentId: string, now: Date = new Date()): Promise<boolean> {
-  const [enrollments, ents] = await Promise.all([
+  const [enrollments, ents, primary, examPolicies] = await Promise.all([
     prisma.studentExamEnrollment.findMany({ where: { studentId }, select: { examId: true } }),
     prisma.studentEntitlement.findMany({
       where: {
@@ -190,14 +204,23 @@ export async function hasPaidPlanForEveryEnrolledExam(studentId: string, now: Da
         status: EntitlementStatus.ACTIVE,
         startsAt: { lte: now },
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
-        product: { accessType: "PAID" },
+        product: { accessType: "PAID", isActive: true },
       },
-      select: { product: { select: { examId: true, testSeries: { select: { examId: true } }, mockTest: { select: { examId: true } } } } },
+      select: { product: { select: { id: true, productType: true, examId: true } } },
     }),
+    getPremiumPolicy(),
+    getExamPolicies(),
   ]);
   if (ents.length === 0) return false;
-  const paid = new Set(ents.map((e) => e.product.examId ?? e.product.testSeries?.examId ?? e.product.mockTest?.examId));
-  return enrollments.every((e) => paid.has(e.examId));
+  // The admin's full-plan list per exam, whether or not enforcement is switched on.
+  const policyExamByProduct = new Map<string, string>();
+  // Primary last: its exam is never governed by an exam-policy row (same rule as getExamPolicyRuntimes).
+  for (const p of [...examPolicies.values()].filter((x) => x.examId !== primary.examId).concat(primary)) {
+    if (p.examId) for (const id of p.premiumProductIds) policyExamByProduct.set(id, p.examId);
+  }
+  const covered = new Set(ents.map((e) => fullAccessExamId(e.product, policyExamByProduct)).filter((x): x is string => !!x));
+  if (covered.size === 0) return false;
+  return enrollments.every((e) => covered.has(e.examId));
 }
 
 export function isPurchasable(p: ProductRow, now: Date): boolean {
