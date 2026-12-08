@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { examStatusNote, isExamDateTentative } from "../lib/exam-editorial-facts";
 import { DEFAULT_PREMIUM_POLICY, isTillExamProduct } from "../lib/premium-policy";
 
-assert.equal(examStatusNote("RUHSMO"), "Postponed — New Exam Date: To Be Notified Soon");
+assert.equal(examStatusNote("RUHSMO"), "Exam Postponed — Further Orders Awaited");
 assert.equal(examStatusNote("RUHS-FSO"), null, "FSO has no status note");
 assert.equal(examStatusNote("CMS"), null);
 assert.equal(isExamDateTentative("RUHSMO"), false, "postponed exam is no longer shown as a tentative date");

@@ -35,10 +35,10 @@ import { getPlanStates, getPublicPlanCatalog, type CatalogPlan, type PlanCatalog
  * test series" head term stays with /exams/[slug]/mock-test-series.
  */
 
-const SEO_TITLE = "RUHS MO & Rajasthan FSO Test Series: Price & Plans";
+const SEO_TITLE = "RUHS MO, UPSC CMS & FSO Mock Test Plans";
 const SEO_DESCRIPTION =
-  "Compare RUHS MO 2026 test series plans: complete mock test series, single mock tests, previous year papers and subject-wise practice, with current prices.";
-const H1 = "Test Series Plans & Pricing — RUHS MO and Rajasthan FSO";
+  "Compare RUHS MO, UPSC CMS 2027 and Rajasthan FSO test series plans: complete exam access, single mock tests and previous year papers, with current prices.";
+const H1 = "Test Series Plans & Pricing — RUHS MO, UPSC CMS and Rajasthan FSO";
 
 export async function generateMetadata(): Promise<Metadata> {
   const [seo, siteUrl, catalog] = await Promise.all([getSeoSettings(), getSiteUrl(), getPublicPlanCatalog()]);
@@ -331,7 +331,7 @@ export default async function PlansAndPricingPage() {
         <header className="mt-4 max-w-3xl">
           <h1 className="text-3xl font-semibold text-[var(--color-foreground)] sm:text-4xl">{H1}</h1>
           <p className="mt-3 text-[var(--color-muted-foreground)]">
-            Choose how you prepare for the Rajasthan Medical Officer exam: the complete mock test series, or single mock tests when you only need a
+            Choose how you prepare for RUHS MO, UPSC CMS or Rajasthan FSO: complete access to an exam, or single mock tests when you only need a
             few. Every plan below shows its current price, validity and what it unlocks, so you can compare before you pay.
           </p>
         </header>

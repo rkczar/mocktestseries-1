@@ -11,7 +11,8 @@ export function LeftCanvas({ config }: { config: LoginPageConfig }) {
   const { leftCanvas } = config;
   const showContent = leftCanvas.mode === "content";
   const align = leftCanvas.contentAlignment === "center" ? "items-center text-center" : "items-start text-left";
-  const mobileVisibility = config.mobileBehavior === "stack" ? "flex" : "hidden sm:flex";
+  // A blank canvas stacked on mobile is just an empty block above the form, so it only shows from sm up.
+  const mobileVisibility = config.mobileBehavior === "stack" && showContent ? "flex" : "hidden sm:flex";
 
   return (
     <div

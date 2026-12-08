@@ -170,6 +170,7 @@ export interface ResolvedExamNav {
 
 /** One exam card on the general homepage: real counts, links and (only when sold) the live price. */
 export interface ResolvedExamCard {
+  examId: string;
   summary: ResolvedExamSummary;
   shortName: string;
   authority: string | null;
@@ -382,6 +383,7 @@ export async function resolveHomepage(
             if (!summary) return null;
             const offer = series?.offer;
             return {
+              examId: e.id,
               summary,
               shortName: examShortName(e.code, displayExamName(e.name)),
               authority: e.conductingAuthority,
@@ -406,7 +408,12 @@ export async function resolveHomepage(
         if (section.key === "HEADER" && content.examsMenu === true) resolved.examNav = await examNav();
         if (section.key === "FOOTER" && content.examColumns === true) resolved.examNav = await examNav();
         if ((section.key === "FEATURED_EXAM" && content.allExams === true) || (section.key === "HERO" && content.showExamList === true)) {
-          resolved.examCards = await examCards();
+          // Optional per-section pick (references.examIds); empty = every public exam, in exam order.
+          const picked = Array.isArray(references.examIds) ? (references.examIds as unknown[]).filter((v): v is string => typeof v === "string") : [];
+          const cards = await examCards();
+          const kept = cards.filter((c) => picked.includes(c.examId));
+          // A pick whose exams are all gone falls back to every public exam rather than an empty block.
+          resolved.examCards = kept.length > 0 ? kept : cards;
         }
 
         if (section.key === "FEATURED_EXAM" && typeof references.examId === "string") {

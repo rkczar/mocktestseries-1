@@ -15,7 +15,7 @@ export function ChooseExamButton({ examId, examCode, label }: { examId: string; 
         disabled={isPending}
         onClick={() =>
           startTransition(async () => {
-            trackEvent("exam_enroll", { exam_code: examCode, source: "welcome" });
+            trackEvent("exam_enroll", { exam_code: examCode, enroll_source: "welcome" });
             const r = await chooseExamAction(examId);
             if (r?.error) setError(r.error);
           })

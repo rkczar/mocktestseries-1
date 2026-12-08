@@ -35,11 +35,31 @@ export function isExamDateTentative(examCode: string): boolean {
  * dated 04-12-2026 postpones the 13-12-2026 exam; the new date will be notified later.
  */
 const EXAM_STATUS_NOTES: Record<string, string> = {
-  RUHSMO: "Postponed — New Exam Date: To Be Notified Soon",
+  RUHSMO: "Exam Postponed — Further Orders Awaited",
 };
 
 export function examStatusNote(examCode: string): string | null {
   return EXAM_STATUS_NOTES[examCode] ?? null;
+}
+
+/** One sourced sentence behind the status note, shown where the exam's dates would be. Same official-notice rule. */
+const EXAM_STATUS_DETAILS: Record<string, string> = {
+  RUHSMO:
+    "RUHS notice ref. 2026/9529 dated 04-12-2026 postponed the Medical Officer exam scheduled for 13 December 2026 until further orders. No new date has been announced; this page will be updated when RUHS publishes one.",
+};
+
+export function examStatusDetail(examCode: string): string | null {
+  return EXAM_STATUS_DETAILS[examCode] ?? null;
+}
+
+/** Search description while a status note applies; it replaces the admin SEO description (which may still promise a date). */
+const EXAM_STATUS_SEO_DESCRIPTIONS: Record<string, string> = {
+  RUHSMO:
+    "RUHS MO 2026 exam postponed until further orders (RUHS notice 9529, 04-12-2026). Keep preparing with Rajasthan Medical Officer mock tests and previous papers.",
+};
+
+export function examStatusSeoDescription(examCode: string): string | null {
+  return EXAM_STATUS_SEO_DESCRIPTIONS[examCode] ?? null;
 }
 
 export interface OfficialSource {

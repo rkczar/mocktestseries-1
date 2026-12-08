@@ -16,6 +16,12 @@ import { prisma } from "@/lib/prisma";
 /** A year page is indexable only when its paper(s) carry this much real, unique data. */
 export const MIN_INDEXABLE_PAPER_QUESTIONS = 50;
 export const MIN_INDEXABLE_PAPER_SUBJECTS = 5;
+/** A full-length paper (e.g. UPSC CMS Paper 2: Surgery, O&G, PSM) is real data even with few subjects. */
+export const FULL_LENGTH_PAPER_QUESTIONS = 100;
+
+export function isIndexablePaper(questionCount: number, subjectCount: number): boolean {
+  return questionCount >= MIN_INDEXABLE_PAPER_QUESTIONS && (subjectCount >= MIN_INDEXABLE_PAPER_SUBJECTS || questionCount >= FULL_LENGTH_PAPER_QUESTIONS);
+}
 
 export interface SubjectCount {
   name: string;
@@ -90,7 +96,7 @@ export async function computeExamPyqInsights(examId: string): Promise<ExamPyqIns
       ...p,
       questionCount,
       subjects,
-      indexable: questionCount >= MIN_INDEXABLE_PAPER_QUESTIONS && subjects.length >= MIN_INDEXABLE_PAPER_SUBJECTS,
+      indexable: isIndexablePaper(questionCount, subjects.length),
     };
   });
 

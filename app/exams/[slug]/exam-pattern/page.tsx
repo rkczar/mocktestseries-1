@@ -105,6 +105,40 @@ export default async function ExamPatternPage({ params }: { params: Promise<{ sl
           </p>
         ) : null}
         {hasAnalysis ? (
+          <section className="mt-10">
+            <h2 className="text-xl font-semibold text-[var(--color-foreground)]">How the Pattern Played Out in Previous Papers</h2>
+            <p className="mt-2 max-w-3xl text-sm text-[var(--color-muted-foreground)]">
+              Question counts per paper and how many subjects each one drew on, from the {pyqInsights.papers.length} past papers on this site. Subject
+              names follow this site&apos;s question-bank classification, not an official breakdown.
+            </p>
+            <div tabIndex={0} role="region" aria-label={`${name} previous papers table`} className="mt-4 overflow-x-auto rounded-[var(--radius-card)] border border-[var(--color-border)]">
+              <table className="w-full text-sm">
+                <caption className="sr-only">{name} previous papers: questions and subjects per paper</caption>
+                <thead className="bg-[var(--color-surface)] text-left text-[var(--color-muted-foreground)]">
+                  <tr>
+                    <th scope="col" className="px-4 py-2 font-medium">Year</th>
+                    <th scope="col" className="px-4 py-2 font-medium">Paper</th>
+                    <th scope="col" className="px-4 py-2 text-right font-medium">Questions</th>
+                    <th scope="col" className="px-4 py-2 text-right font-medium">Subjects</th>
+                    <th scope="col" className="px-4 py-2 font-medium">Most questions from</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {pyqInsights.papers.map((p) => (
+                    <tr key={p.id} className="bg-[var(--color-card)]">
+                      <td className="px-4 py-2 text-[var(--color-foreground)]">{p.year}</td>
+                      <td className="px-4 py-2 text-[var(--color-muted-foreground)]">{p.paperCode || p.title}</td>
+                      <td className="px-4 py-2 text-right text-[var(--color-foreground)]">{p.questionCount}</td>
+                      <td className="px-4 py-2 text-right text-[var(--color-foreground)]">{p.subjects.length}</td>
+                      <td className="px-4 py-2 text-[var(--color-muted-foreground)]">{p.subjects[0] ? `${p.subjects[0].name} (${p.subjects[0].count})` : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
+        {hasAnalysis ? (
           <p className="mt-8 max-w-3xl text-sm leading-relaxed text-[var(--color-muted-foreground)]">
             The pattern tells you the format; past papers show where the questions come from. See the{" "}
             <Link href={examInsightPath(exam.publicSlug!, "weightage")} className="font-medium text-[var(--color-foreground)] underline underline-offset-4">

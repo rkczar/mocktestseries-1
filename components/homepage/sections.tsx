@@ -419,7 +419,7 @@ function ExamCardsGrid({ content, cards }: { content: Record<string, unknown>; c
               summary.paperYears > 0 ? { value: summary.paperYears, label: summary.paperYears === 1 ? "Year of papers" : "Years of papers" } : null,
               summary.questions > 0 ? { value: summary.questions, label: "Questions" } : null,
             ].filter((f): f is { value: number; label: string } => f !== null);
-            const links = summary.links.filter((l) => /\/(mock-test-series|previous-year-papers|syllabus)$/.test(l.href));
+            const links = summary.links.filter((l) => /\/(mock-test-series|previous-year-papers|syllabus|exam-pattern)$/.test(l.href));
             return (
               <li key={summary.name} className="flex">
                 <article

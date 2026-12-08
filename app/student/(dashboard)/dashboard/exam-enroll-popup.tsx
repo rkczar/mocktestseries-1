@@ -18,7 +18,7 @@ export function ExamEnrollPopup({ exams }: { exams: PopupExam[] }) {
     setError(null);
     setPendingId(exam.id);
     startTransition(async () => {
-      trackEvent("exam_enroll", { exam_code: exam.code, source: "dashboard_popup" });
+      trackEvent("exam_enroll", { exam_code: exam.code, enroll_source: "dashboard_popup" });
       try {
         // Success redirects to the Dashboard, which no longer renders this popup.
         const r = await chooseExamAction(exam.id);

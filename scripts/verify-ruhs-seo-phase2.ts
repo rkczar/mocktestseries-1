@@ -13,7 +13,7 @@ import "dotenv/config";
 import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { computeExamPyqInsights, MIN_INDEXABLE_PAPER_QUESTIONS, MIN_INDEXABLE_PAPER_SUBJECTS } from "@/lib/exam-pyq-insights";
+import { computeExamPyqInsights, isIndexablePaper } from "@/lib/exam-pyq-insights";
 
 const BASE = (process.argv[2] ?? "http://localhost:3301").replace(/\/+$/, "");
 const SITE = "https://mocktestseries.in";
@@ -48,7 +48,7 @@ async function main() {
     }
   });
   await check("indexable years follow the thin-page threshold", () => {
-    const expected = [...new Set(insights.papers.filter((p) => p.questionCount >= MIN_INDEXABLE_PAPER_QUESTIONS && p.subjects.length >= MIN_INDEXABLE_PAPER_SUBJECTS).map((p) => p.year))];
+    const expected = [...new Set(insights.papers.filter((p) => isIndexablePaper(p.questionCount, p.subjects.length)).map((p) => p.year))];
     assert.deepEqual([...insights.indexableYears].sort(), expected.sort());
   });
   await check("insights carry aggregates only", () => {

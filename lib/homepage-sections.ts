@@ -126,6 +126,7 @@ export const SECTION_META: Record<HomepageSectionKey, SectionMeta> = {
         label: "Show \"Choose your exam\" beside the headline: every public exam, in exam order (replaces the featured exam card)",
         type: "boolean",
       },
+      { key: "examIds", label: "Exams in \"Choose your exam\" (blank = every public exam)", type: "examMulti" },
       { key: "panel", label: "Analytics preview panel (shown only when the exam card is off)", type: "analyticsPanel" },
     ],
     defaultContent: {
@@ -161,6 +162,7 @@ export const SECTION_META: Record<HomepageSectionKey, SectionMeta> = {
         label: "Show every public exam as a card (in exam order) instead of one featured exam; uses Heading, Description and CTA text",
         type: "boolean",
       },
+      { key: "examIds", label: "Exams shown as cards (blank = every public exam)", type: "examMulti" },
       { key: "examId", label: "Featured exam", type: "examSingle" },
     ],
     defaultContent: {

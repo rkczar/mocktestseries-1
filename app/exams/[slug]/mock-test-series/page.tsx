@@ -69,7 +69,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     description,
     alternates: { canonical: url },
     // No live mock test yet (e.g. a newly launched exam): the landing page stays noindex until one exists.
-    robots: seo.siteIndexable && (await prisma.mockTest.count({ where: { examId: exam.id, ...LIVE_MOCK_TEST_WHERE } })) > 0 ? { index: true, follow: true } : { index: false, follow: false },
+    robots: seo.siteIndexable && (await prisma.mockTest.count({ where: { examId: exam.id, ...LIVE_MOCK_TEST_WHERE } })) > 0 ? { index: true, follow: true } : { index: false, follow: true },
     ...socialMetadata({ title, description, url, seo, image: examSocialImage(siteUrl, exam, displayExamName(exam.name)) ?? defaultSocialImage(seo, siteUrl) }),
   };
 }
@@ -113,6 +113,8 @@ export default async function MockTestSeriesPage({ params }: { params: Promise<{
   const hub = `/exams/${examSlug}`;
   const tests = mockSeries?.tests ?? [];
   const planned = mockSeries?.planned ?? 0;
+  // Nothing to attempt yet: say so plainly and keep shopping markup off the page.
+  const noMocksYet = (mockSeries?.published ?? 0) === 0;
   const paperYears = new Set(papers.map((p) => p.year)).size;
   const freeCta = studentId
     ? { label: "Open Test Series", href: "/student/test-series" }
@@ -183,7 +185,7 @@ export default async function MockTestSeriesPage({ params }: { params: Promise<{
     },
   ];
   // Product/Offer only when a real purchasable price is shown on the page.
-  if (offer?.showPrice) {
+  if (offer?.showPrice && !noMocksYet) {
     jsonLd.push({
       "@context": "https://schema.org",
       "@type": "Product",
@@ -219,6 +221,12 @@ export default async function MockTestSeriesPage({ params }: { params: Promise<{
           <div className="mt-5">
             <SeriesCounts summary={summary} />
           </div>
+          {noMocksYet ? (
+            <p className="mt-4 max-w-2xl text-sm text-[var(--color-muted-foreground)]">
+              No mock tests are published yet. Planned mocks appear in the schedule below as they are released; previous year papers and subject-wise
+              practice are available now.
+            </p>
+          ) : null}
           <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <OfferPrice offer={offer} size="lg" />
             {offer?.showPrice ? (
@@ -234,7 +242,7 @@ export default async function MockTestSeriesPage({ params }: { params: Promise<{
                   <Link href={cta.href!}>{cta.label}</Link>
                 </Button>
                 <Button asChild size="lg" variant="outline">
-                  <Link href={freeCta.href}>{studentId ? "Open Free Mocks" : "Start Free"}</Link>
+                  <Link href={freeCta.href}>{noMocksYet ? "Start Free Practice" : studentId ? "Open Free Mocks" : "Start Free"}</Link>
                 </Button>
               </>
             ) : cta.href ? (
@@ -507,7 +515,7 @@ export default async function MockTestSeriesPage({ params }: { params: Promise<{
             ) : null}
             {cta.kind === "BUY" || cta.kind === "LOGIN_TO_BUY" ? (
               <Button asChild size="lg" variant="outline">
-                <Link href={freeCta.href}>{studentId ? "Open Free Mocks" : "Start Free"}</Link>
+                <Link href={freeCta.href}>{noMocksYet ? "Start Free Practice" : studentId ? "Open Free Mocks" : "Start Free"}</Link>
               </Button>
             ) : null}
           </div>

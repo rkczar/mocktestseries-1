@@ -8,6 +8,7 @@ import { getExamMockSeries } from "@/lib/mock-series";
 import { getSiteUrl } from "@/lib/site-url";
 import { getSeoSettings, applyTitleTemplate } from "@/lib/seo-settings";
 import { displayExamName } from "@/lib/exam-display";
+import { examStatusNote } from "@/lib/exam-editorial-facts";
 import { defaultSocialImage, socialMetadata } from "@/lib/social-metadata";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -50,13 +51,18 @@ export default async function ExamsDirectoryPage() {
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {exams.map((exam) => {
               const stats = statsByExam.get(exam.id);
+              const statusNote = examStatusNote(exam.code);
               return (
                 <Link key={exam.id} href={`/exams/${exam.publicSlug}`} className="group block">
                   <Card className="h-full transition-colors group-hover:border-[var(--color-primary)]/50">
                     <CardContent className="flex flex-col gap-3 p-5">
                       <div className="flex items-center justify-between gap-2">
                         <h2 className="text-lg font-semibold text-[var(--color-foreground)]">{displayExamName(exam.name)}</h2>
-                        {exam.isUpcoming ? <Badge variant="primary">Upcoming</Badge> : null}
+                        {statusNote ? (
+                          <Badge variant="warning" className="text-right">{statusNote}</Badge>
+                        ) : exam.isUpcoming ? (
+                          <Badge variant="primary">Upcoming</Badge>
+                        ) : null}
                       </div>
                       {exam.shortDescription ? (
                         <p className="line-clamp-2 text-sm text-[var(--color-muted-foreground)]">{exam.shortDescription}</p>

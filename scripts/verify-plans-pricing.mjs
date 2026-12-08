@@ -52,7 +52,7 @@ const g = await get(PATH);
 check("200 without login", g.status === 200, String(g.status));
 check("Cache-Control private / no-store (no shared caching)", /private/.test(g.headers.get("cache-control") ?? "") && /no-store/.test(g.headers.get("cache-control") ?? ""), g.headers.get("cache-control"));
 const title = meta(g.html, /<title>([^<]*)<\/title>/);
-check("unique title (50–60 chars)", title === "RUHS MO 2026 Test Series Price &amp; Plans — MockTestSeries.in" || title === "RUHS MO 2026 Test Series Price & Plans — MockTestSeries.in", title);
+check("unique title (50–60 chars)", title === "RUHS MO, UPSC CMS &amp; FSO Mock Test Plans — MockTestSeries.in" || title === "RUHS MO, UPSC CMS & FSO Mock Test Plans — MockTestSeries.in", title);
 const desc = meta(g.html, /<meta name="description" content="([^"]*)"/);
 check("meta description 150–160 chars", desc !== null && desc.length >= 150 && desc.length <= 160, `${desc?.length}: ${desc}`);
 // Absolute URLs use the configured site URL (SEO settings), not the scratch server origin.

@@ -88,6 +88,15 @@
   color-scheme: light;
 }
 
+:root[data-theme="light"] .badge-warning {
+  /* Day theme warning badges only: #f59e0b text on white/amber-tint is ~2:1; amber-800 meets WCAG AA (Night/Eye Saver and icons/stars unchanged). */
+  color: #92400e;
+}
+:root[data-theme="light"] .badge-info {
+  /* Day theme info badges only: #60a5fa on its tint is ~2.3:1; blue-700 meets WCAG AA (other themes unchanged). */
+  color: #1d4ed8;
+}
+
 :root[data-theme="eyesaver"] {
   --color-background: #000000;
   --color-surface: #050505;

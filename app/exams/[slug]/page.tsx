@@ -19,7 +19,7 @@ import { displayExamName } from "@/lib/exam-display";
 import { examPageMetadata } from "@/lib/exam-seo";
 import { formatShare, getExamPyqInsights, pyqYearPath } from "@/lib/exam-pyq-insights";
 import { examInsightPath, hasPyqAnalysis } from "@/lib/exam-pyq-analysis";
-import { getOfficialSources, examAuthorityShort } from "@/lib/exam-editorial-facts";
+import { getOfficialSources, examAuthorityShort, examStatusNote, examStatusDetail, examStatusSeoDescription } from "@/lib/exam-editorial-facts";
 import { availableEditorialPaths } from "@/lib/exam-important-topics";
 import { getExamFeatures } from "@/lib/exam-features";
 import { getPublicTelegramChannel } from "@/lib/telegram-channel";
@@ -41,6 +41,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     absoluteTitle: exam.seoTitle || undefined,
     title: `${name}: Exam Pattern, Syllabus, Previous Papers & Mock Tests`,
     description:
+      examStatusSeoDescription(exam.code) ||
       exam.seoDescription ||
       exam.shortDescription ||
       `${name} preparation: exam pattern, syllabus, previous year papers and timed mock tests with AI-powered explanations.`,
@@ -83,6 +84,7 @@ export default async function ExamPillarPage({ params }: { params: Promise<{ slu
     exam.code === "RUHSMO" ? getPublicTelegramChannel("homepage") : null,
   ]);
   const name = displayExamName(exam.name);
+  const statusNote = examStatusNote(exam.code);
   const base = `/exams/${exam.publicSlug}`;
   const seriesHref = mockSeriesSummary.mockSeries ? mockSeriesSummary.href : null;
   const faqItems = parseFaqItems(exam.faqItems);
@@ -171,7 +173,11 @@ export default async function ExamPillarPage({ params }: { params: Promise<{ slu
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {exam.year ? <Badge variant="primary">{exam.year}</Badge> : null}
-            {exam.isUpcoming ? <Badge variant="info">Upcoming</Badge> : null}
+            {statusNote ? (
+              <Badge variant="warning">{statusNote}</Badge>
+            ) : exam.isUpcoming ? (
+              <Badge variant="info">Upcoming</Badge>
+            ) : null}
           </div>
 
           <h1 className="mt-3 max-w-3xl text-3xl tracking-[-0.02em] text-[var(--color-foreground)] sm:text-4xl lg:text-5xl">{name}</h1>
@@ -280,7 +286,8 @@ export default async function ExamPillarPage({ params }: { params: Promise<{ slu
             </div>
           ) : (
             <p className="rounded-[var(--radius-card)] border border-dashed border-[var(--color-border)] px-4 py-4 text-sm text-[var(--color-muted-foreground)]">
-              Awaiting the official notification. Dates will be listed here once the conducting authority announces them.
+              {examStatusDetail(exam.code) ??
+                "Awaiting the official notification. Dates will be listed here once the conducting authority announces them."}
             </p>
           )}
         </ExamSection>
