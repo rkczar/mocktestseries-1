@@ -380,6 +380,7 @@ export const SECTION_META: Record<HomepageSectionKey, SectionMeta> = {
       { key: "links", label: "Footer links (one per line: Label | /route)", type: "pairlist" },
       { key: "copyrightOverride", label: "Copyright line (blank = © <year> <logo text>)", type: "text" },
       { key: "examColumns", label: "Exam link columns: one column per public exam (exam page, mock tests, papers, syllabus, pattern)", type: "boolean" },
+      { key: "examIds", label: "Exams in the footer columns (blank = every public exam)", type: "examMulti" },
       { key: "hideTelegramCta", label: "Hide the Telegram channel button on the homepage (it stays on the RUHS MO exam page)", type: "boolean" },
     ],
     defaultContent: {

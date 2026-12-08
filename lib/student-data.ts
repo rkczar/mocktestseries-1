@@ -940,7 +940,7 @@ export async function getStoredAiExplanationVariant(questionId: string, variantI
 }
 
 const AI_RATE_LIMIT_WINDOW_MS = 60 * 60_000;
-const AI_RATE_LIMIT_MAX_NEW_GENERATIONS = 30;
+export const AI_RATE_LIMIT_MAX_NEW_GENERATIONS = 30;
 
 /**
  * Sensible per-student cost control (Step 6.4) on DISTINCT, UNCACHED AI

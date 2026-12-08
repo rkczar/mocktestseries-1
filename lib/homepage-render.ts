@@ -28,6 +28,7 @@ import { getAiSettings } from "@/lib/ai-settings";
 import { displayExamName } from "@/lib/exam-display";
 import { examShortName, examStatusNote, isExamDateTentative } from "@/lib/exam-editorial-facts";
 import { getExamPyqInsights } from "@/lib/exam-pyq-insights";
+import { AI_RATE_LIMIT_MAX_NEW_GENERATIONS } from "@/lib/student-data";
 import { EXAM_INSIGHT_PAGES, hasPyqAnalysis } from "@/lib/exam-pyq-analysis";
 
 export interface ResolvedStatValue {
@@ -162,6 +163,7 @@ export interface ResolvedHomepage {
 
 /** A public exam for the site-wide Exams menu and footer columns, in Exam.order. */
 export interface ResolvedExamNav {
+  examId: string;
   name: string;
   shortName: string;
   hubHref: string;
@@ -177,18 +179,50 @@ export interface ResolvedExamCard {
   price: { pricePaise: number; mrpPaise: number; discountPercent: number } | null;
 }
 
+/**
+ * Homepage copy may say {aiFreeDaily}, {aiPaidDaily} ("has no daily limit" / "gets N a day") and {aiHourly};
+ * they are filled from the same settings the Ask AI limits enforce (Admin → AI settings, lib/student-data.ts),
+ * so the published text can't drift from the real limits. Copy without tokens is returned untouched.
+ */
+async function aiLimitTokenValues(): Promise<Record<string, string>> {
+  const s = await getAiSettings();
+  return {
+    "{aiFreeDaily}": String(s.freeDailyLimit),
+    "{aiPaidDaily}": s.paidDailyLimit === null ? "has no daily limit" : `gets ${s.paidDailyLimit} a day`,
+    "{aiHourly}": String(AI_RATE_LIMIT_MAX_NEW_GENERATIONS),
+  };
+}
+
+async function withAiLimits(content: Record<string, unknown>, tokens: () => Promise<Record<string, string>>): Promise<Record<string, unknown>> {
+  const json = JSON.stringify(content ?? {});
+  if (!json.includes("{ai")) return content;
+  const values = await tokens();
+  return JSON.parse(Object.entries(values).reduce((text, [token, value]) => text.split(token).join(value), json)) as Record<string, unknown>;
+}
+
+/**
+ * Optional per-section exam pick (references.examIds), kept in exam order. Empty = every public exam;
+ * a pick whose exams are all gone also falls back to every exam rather than an empty block.
+ */
+function pickExams<T>(items: T[], examIds: unknown, idOf: (item: T) => string): T[] {
+  const picked = Array.isArray(examIds) ? examIds.filter((v): v is string => typeof v === "string") : [];
+  const kept = items.filter((i) => picked.includes(idOf(i)));
+  return kept.length > 0 ? kept : items;
+}
+
 /** Every exam with a public page, in admin order (lowest first); a new active exam appears here without code changes. */
 async function loadExamNav(): Promise<ResolvedExamNav[]> {
   const exams = await prisma.exam.findMany({
     where: { isActive: true, publicPageEnabled: true, publicSlug: { not: null } },
     orderBy: [{ order: "asc" }, { name: "asc" }],
-    select: { name: true, code: true, publicSlug: true, testSeries: { where: { status: "PUBLISHED" }, select: { id: true }, take: 1 } },
+    select: { id: true, name: true, code: true, publicSlug: true, testSeries: { where: { status: "PUBLISHED" }, select: { id: true }, take: 1 } },
   });
   return exams.map((e) => {
     const name = displayExamName(e.name);
     const shortName = examShortName(e.code, name);
     const hubHref = `/exams/${e.publicSlug}`;
     return {
+      examId: e.id,
       name,
       shortName,
       hubHref,
@@ -316,6 +350,8 @@ export async function resolveHomepage(
     return null;
   });
   const startFreeHref = viewer.studentId ? STUDENT_HOME : FREE_SIGNUP_HREF;
+  let aiLimitPromise: Promise<Record<string, string>> | null = null;
+  const aiLimitTokens = () => (aiLimitPromise ??= aiLimitTokenValues());
   const liveMockTestCountPromise = prisma.mockTest.count({ where: LIVE_MOCK_TEST_WHERE });
   // One lazily-resolved canonical series per exam, shared by every section
   // that promotes it (Featured Exam, Mock Test Promotion, Test Series).
@@ -401,19 +437,14 @@ export async function resolveHomepage(
     config.sections
       .sort((a, b) => a.order - b.order)
       .map(async (section) => {
-        const content = section.content as Record<string, unknown>;
+        const content = await withAiLimits(section.content as Record<string, unknown>, aiLimitTokens);
         const references = (section.references as Record<string, unknown>) ?? {};
         const resolved: ResolvedHomepage["sections"][number]["resolved"] = {};
 
         if (section.key === "HEADER" && content.examsMenu === true) resolved.examNav = await examNav();
-        if (section.key === "FOOTER" && content.examColumns === true) resolved.examNav = await examNav();
+        if (section.key === "FOOTER" && content.examColumns === true) resolved.examNav = pickExams(await examNav(), references.examIds, (e) => e.examId);
         if ((section.key === "FEATURED_EXAM" && content.allExams === true) || (section.key === "HERO" && content.showExamList === true)) {
-          // Optional per-section pick (references.examIds); empty = every public exam, in exam order.
-          const picked = Array.isArray(references.examIds) ? (references.examIds as unknown[]).filter((v): v is string => typeof v === "string") : [];
-          const cards = await examCards();
-          const kept = cards.filter((c) => picked.includes(c.examId));
-          // A pick whose exams are all gone falls back to every public exam rather than an empty block.
-          resolved.examCards = kept.length > 0 ? kept : cards;
+          resolved.examCards = pickExams(await examCards(), references.examIds, (c) => c.examId);
         }
 
         if (section.key === "FEATURED_EXAM" && typeof references.examId === "string") {

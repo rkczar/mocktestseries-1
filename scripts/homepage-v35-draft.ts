@@ -129,7 +129,7 @@ function patches(subjects: string[]): Partial<Record<HomepageSectionKey, Patch>>
       content: {
         heading: "AI-powered question explanations",
         description:
-          "After you submit a test, or after you answer in practice mode, Ask AI explains a question: why the correct option is right and why the others are wrong. AI explanations are available for single-correct questions, and in Hindi for questions that have Hindi text. Free accounts get 5 AI explanations a day; Complete Access has no daily limit, and new explanations are limited to 30 an hour for everyone. AI explains individual questions; it is not a chat tutor, so confirm key facts with your standard textbooks.",
+          "After you submit a test, or after you answer in practice mode, Ask AI explains a question: why the correct option is right and why the others are wrong. AI explanations are available for single-correct questions, and in Hindi for questions that have Hindi text. Free accounts get {aiFreeDaily} AI explanations a day; Complete Access {aiPaidDaily}, and new explanations are limited to {aiHourly} an hour for everyone. AI explains individual questions; it is not a chat tutor, so confirm key facts with your standard textbooks.",
         features: [
           ["Simpler explanation", "The same answer explained in plain, simpler language."],
           ["Step-by-step breakdown", "The reasoning laid out one step at a time."],
@@ -196,7 +196,7 @@ function patches(subjects: string[]): Partial<Record<HomepageSectionKey, Patch>>
           ],
           [
             "How many AI explanations do I get?",
-            "Free accounts get 5 AI explanations a day. Complete Access has no daily limit; for everyone, new AI explanations are limited to 30 an hour. AI explains individual questions after a test or in practice mode; it is not an AI chat or tutoring service.",
+            "Free accounts get {aiFreeDaily} AI explanations a day. Complete Access {aiPaidDaily}; for everyone, new AI explanations are limited to {aiHourly} an hour. AI explains individual questions after a test or in practice mode; it is not an AI chat or tutoring service.",
           ],
           [
             "How do I register and start a test?",
@@ -221,7 +221,7 @@ function patches(subjects: string[]): Partial<Record<HomepageSectionKey, Patch>>
         secondaryButtonHref: "/exams",
       },
     },
-    FOOTER: { order: 10, enabled: true },
+    FOOTER: { order: 10, enabled: true, examIds: true },
     CONTACT_INFO: { order: 11, enabled: true },
     FREE_START: { order: 12, enabled: false },
     PREVIOUS_YEAR_PAPERS: { order: 13, enabled: false },
