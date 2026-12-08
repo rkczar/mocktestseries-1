@@ -26,7 +26,7 @@ import {
 import { paidBenefits, type OfferDisplayRow } from "@/lib/payments/offer-display-shared";
 import { getAiSettings } from "@/lib/ai-settings";
 import { displayExamName } from "@/lib/exam-display";
-import { examStatusNote, isExamDateTentative } from "@/lib/exam-editorial-facts";
+import { examShortName, examStatusNote, isExamDateTentative } from "@/lib/exam-editorial-facts";
 import { getExamPyqInsights } from "@/lib/exam-pyq-insights";
 import { EXAM_INSIGHT_PAGES, hasPyqAnalysis } from "@/lib/exam-pyq-analysis";
 
@@ -152,8 +152,54 @@ export interface ResolvedHomepage {
       /** Where "start free" buttons go for this visitor (sign-up, or the dashboard when signed in). */
       startFreeHref?: string;
       offer?: ResolvedOffer | null;
+      /** HEADER (examsMenu) / FOOTER (examColumns): every public exam with its main page links. */
+      examNav?: ResolvedExamNav[];
+      /** FEATURED_EXAM (allExams) / HERO (showExamList): one card per public exam. */
+      examCards?: ResolvedExamCard[];
     };
   }[];
+}
+
+/** A public exam for the site-wide Exams menu and footer columns, in Exam.order. */
+export interface ResolvedExamNav {
+  name: string;
+  shortName: string;
+  hubHref: string;
+  links: { label: string; href: string }[];
+}
+
+/** One exam card on the general homepage: real counts, links and (only when sold) the live price. */
+export interface ResolvedExamCard {
+  summary: ResolvedExamSummary;
+  shortName: string;
+  authority: string | null;
+  price: { pricePaise: number; mrpPaise: number; discountPercent: number } | null;
+}
+
+/** Every exam with a public page, in admin order (lowest first); a new active exam appears here without code changes. */
+async function loadExamNav(): Promise<ResolvedExamNav[]> {
+  const exams = await prisma.exam.findMany({
+    where: { isActive: true, publicPageEnabled: true, publicSlug: { not: null } },
+    orderBy: [{ order: "asc" }, { name: "asc" }],
+    select: { name: true, code: true, publicSlug: true, testSeries: { where: { status: "PUBLISHED" }, select: { id: true }, take: 1 } },
+  });
+  return exams.map((e) => {
+    const name = displayExamName(e.name);
+    const shortName = examShortName(e.code, name);
+    const hubHref = `/exams/${e.publicSlug}`;
+    return {
+      name,
+      shortName,
+      hubHref,
+      links: [
+        { label: name, href: hubHref },
+        ...(e.testSeries.length > 0 ? [{ label: `${shortName} Mock Test Series`, href: `${hubHref}/mock-test-series` }] : []),
+        { label: `${shortName} Previous Year Papers`, href: `${hubHref}/previous-year-papers` },
+        { label: `${shortName} Syllabus`, href: `${hubHref}/syllabus` },
+        { label: `${shortName} Exam Pattern`, href: `${hubHref}/exam-pattern` },
+      ],
+    };
+  });
 }
 
 /** Who is looking — drives "start free" vs "dashboard" and buy vs open CTAs. Null studentId = anonymous. */
@@ -319,6 +365,35 @@ export async function resolveHomepage(
     if (!summaryByExam.has(examId)) summaryByExam.set(examId, buildExamSummary(examId, seriesFor));
     return summaryByExam.get(examId)!;
   };
+  let examNavPromise: Promise<ResolvedExamNav[]> | null = null;
+  const examNav = () => (examNavPromise ??= loadExamNav());
+  let examCardsPromise: Promise<ResolvedExamCard[]> | null = null;
+  const examCards = () =>
+    (examCardsPromise ??= prisma.exam
+      .findMany({
+        where: { isActive: true, publicPageEnabled: true, publicSlug: { not: null } },
+        orderBy: [{ order: "asc" }, { name: "asc" }],
+        select: { id: true, name: true, code: true, conductingAuthority: true },
+      })
+      .then((exams) =>
+        Promise.all(
+          exams.map(async (e): Promise<ResolvedExamCard | null> => {
+            const [summary, series] = await Promise.all([examSummaryFor(e.id), seriesFor(e.id)]);
+            if (!summary) return null;
+            const offer = series?.offer;
+            return {
+              summary,
+              shortName: examShortName(e.code, displayExamName(e.name)),
+              authority: e.conductingAuthority,
+              price:
+                offer && offer.showPrice && !offer.price.isFree
+                  ? { pricePaise: offer.price.pricePaise, mrpPaise: offer.price.mrpPaise, discountPercent: offer.price.discountPercent }
+                  : null,
+            };
+          })
+        )
+      )
+      .then((cards) => cards.filter((c): c is ResolvedExamCard => c !== null)));
 
   const sections = await Promise.all(
     config.sections
@@ -327,6 +402,12 @@ export async function resolveHomepage(
         const content = section.content as Record<string, unknown>;
         const references = (section.references as Record<string, unknown>) ?? {};
         const resolved: ResolvedHomepage["sections"][number]["resolved"] = {};
+
+        if (section.key === "HEADER" && content.examsMenu === true) resolved.examNav = await examNav();
+        if (section.key === "FOOTER" && content.examColumns === true) resolved.examNav = await examNav();
+        if ((section.key === "FEATURED_EXAM" && content.allExams === true) || (section.key === "HERO" && content.showExamList === true)) {
+          resolved.examCards = await examCards();
+        }
 
         if (section.key === "FEATURED_EXAM" && typeof references.examId === "string") {
           const exam = await prisma.exam.findUnique({ where: { id: references.examId } });

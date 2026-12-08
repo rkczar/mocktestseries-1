@@ -18,7 +18,7 @@ import { examInsightPath, loadPublicExamAnalysis, type SubjectSpread } from "@/l
 import { formatNegativeMarking } from "@/lib/negative-marking";
 import { getPublicExamBySlug } from "@/lib/exam-public";
 import { displayExamName } from "@/lib/exam-display";
-import { getEditorialPage } from "@/lib/exam-editorial-pages";
+import { getEditorialPage, getPlatformGuide } from "@/lib/exam-editorial-pages";
 import { EditorialExamPage } from "@/components/public-exam/editorial-page";
 
 /** Exams below the PYQ-analysis gate may have a hand-written strategy page instead (lib/exam-editorial-pages.ts). */
@@ -80,6 +80,7 @@ export default async function PreparationStrategyPage({ params }: { params: Prom
     return <EditorialExamPage siteUrl={await getSiteUrl()} examName={displayExamName(ed.exam.name)} slug={ed.exam.publicSlug!} crumb="Preparation strategy" page={ed.page} />;
   }
   const { exam, analysis: a, meta, name, baseName, short } = data;
+  const guide = getPlatformGuide(exam.code);
   const [siteUrl, mockSeriesSummary, stats] = await Promise.all([getSiteUrl(), getExamMockSeriesSummary(exam), getExamPublicStats(exam.id)]);
   const base = `/exams/${data.slug}`;
   const path = examInsightPath(data.slug, "strategy");
@@ -418,6 +419,20 @@ export default async function PreparationStrategyPage({ params }: { params: Prom
             </li>
           </ul>
         </ExamSection>
+
+        {guide ? (
+          <ExamSection id="platform-guide" title={guide.heading} intro={guide.intro}>
+            <div className="grid gap-3 md:grid-cols-2">
+              {guide.blocks.map(([title, body]) => (
+                <div key={title} className="rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-card)] p-5 text-sm leading-relaxed text-[var(--color-muted-foreground)]">
+                  <h3 className="mb-1.5 text-base font-semibold text-[var(--color-foreground)]">{title}</h3>
+                  {body}
+                </div>
+              ))}
+            </div>
+            <p className="mt-5 text-sm leading-relaxed text-[var(--color-muted-foreground)]">{guide.disclaimer}</p>
+          </ExamSection>
+        ) : null}
 
         <ExamSection id="faq" title="Frequently asked questions">
           <FaqList items={faq} />

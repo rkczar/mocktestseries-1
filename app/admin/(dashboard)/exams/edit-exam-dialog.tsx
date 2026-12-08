@@ -22,6 +22,12 @@ import {
 import { editExamAction, type EditExamFormState } from "./actions";
 import { pairListToText } from "@/lib/homepage-field-codec";
 
+/** Exam.importantDates / faqItems are stored as objects ({label,date} / {question,answer}); the text field edits them as "A | B" lines. */
+function objectPairsToText(value: unknown, a: string, b: string): string {
+  if (!Array.isArray(value)) return "";
+  return pairListToText(value.map((r) => (r && typeof r === "object" ? [(r as Record<string, unknown>)[a], (r as Record<string, unknown>)[b]] : null)));
+}
+
 export interface EditableExam {
   id: string;
   name: string;
@@ -134,7 +140,7 @@ export function EditExamDialog({ exam }: { exam: EditableExam }) {
               id={`negativeMarking-${exam.id}`}
               name="negativeMarking"
               type="number"
-              step="0.01"
+              step="any"
               min={0}
               max={1}
               defaultValue={exam.negativeMarking ?? ""}
@@ -259,7 +265,7 @@ export function EditExamDialog({ exam }: { exam: EditableExam }) {
             <Textarea
               id={`importantDatesText-${exam.id}`}
               name="importantDatesText"
-              defaultValue={pairListToText(exam.importantDates)}
+              defaultValue={objectPairsToText(exam.importantDates, "label", "date")}
               rows={3}
               placeholder="Notification Released | 13 August 2026"
             />
@@ -270,7 +276,7 @@ export function EditExamDialog({ exam }: { exam: EditableExam }) {
             <Textarea
               id={`faqItemsText-${exam.id}`}
               name="faqItemsText"
-              defaultValue={pairListToText(exam.faqItems)}
+              defaultValue={objectPairsToText(exam.faqItems, "question", "answer")}
               rows={5}
               placeholder="Who conducts this exam? | ..."
             />

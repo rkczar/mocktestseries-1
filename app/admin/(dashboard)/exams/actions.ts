@@ -150,7 +150,8 @@ export async function editExamAction(_prev: EditExamFormState, formData: FormDat
     year: formData.get("year"),
     examDate: formData.get("examDate"),
     isUpcoming: formData.get("isUpcoming") === "on" || formData.get("isUpcoming") === "true",
-    upcomingDate: formData.get("upcomingDate"),
+    // The date input is disabled (so not submitted) while "Upcoming Exam" is off: absent = no date.
+    upcomingDate: formData.get("upcomingDate") ?? undefined,
     isActive: formData.get("isActive") === "on" || formData.get("isActive") === "true",
     order: formData.get("order"),
     negativeMarking: formData.get("negativeMarking"),

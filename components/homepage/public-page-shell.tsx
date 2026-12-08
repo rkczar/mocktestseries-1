@@ -47,7 +47,12 @@ export async function PublicPageShell({
     <div className={`flex min-h-full flex-col bg-[var(--color-background)]${backgroundEffects ? " isolate" : ""}`}>
       {backgroundEffects ? <BackgroundEffectsLayer config={backgroundEffects} /> : null}
       {header?.isEnabled !== false ? (
-        <SiteHeader content={(header?.content as Record<string, unknown>) ?? {}} growWithUsEnabled={growWithUsEnabled} studentSignedIn={studentSignedIn} />
+        <SiteHeader
+          content={(header?.content as Record<string, unknown>) ?? {}}
+          growWithUsEnabled={growWithUsEnabled}
+          studentSignedIn={studentSignedIn}
+          examNav={header?.resolved?.examNav}
+        />
       ) : null}
       <main className="flex-1">{children}</main>
       {footer?.isEnabled !== false ? (

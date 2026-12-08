@@ -22,6 +22,8 @@ import { examInsightPath, hasPyqAnalysis } from "@/lib/exam-pyq-analysis";
 import { getOfficialSources, examAuthorityShort } from "@/lib/exam-editorial-facts";
 import { availableEditorialPaths } from "@/lib/exam-important-topics";
 import { getExamFeatures } from "@/lib/exam-features";
+import { getPublicTelegramChannel } from "@/lib/telegram-channel";
+import { TelegramChannelCta } from "@/components/support/telegram-channel-cta";
 
 const EDITORIAL_LINK_LABELS: Record<string, string> = { eligibility: "Eligibility & qualification", recruitment: "Recruitment history & status", "important-topics": "Important topics", "preparation-strategy": "Preparation strategy" };
 import { formatNegativeMarking } from "@/lib/negative-marking";
@@ -64,7 +66,7 @@ export default async function ExamPillarPage({ params }: { params: Promise<{ slu
   if (!exam) notFound();
   const extraPages = await availableEditorialPaths(exam);
 
-  const [stats, subjects, insights, siteUrl, session, omrResource, mockSeriesSummary] = await Promise.all([
+  const [stats, subjects, insights, siteUrl, session, omrResource, mockSeriesSummary, telegramHref] = await Promise.all([
     getExamPublicStats(exam.id),
     getExamSubjectsWithCounts(exam.id),
     getExamPyqInsights(exam.id),
@@ -77,6 +79,8 @@ export default async function ExamPillarPage({ params }: { params: Promise<{ slu
         : null
     ),
     getExamMockSeriesSummary(exam),
+    // The configured Telegram channel is the RUHS MO channel: it shows on the RUHS MO hub (same switch as the homepage CTA).
+    exam.code === "RUHSMO" ? getPublicTelegramChannel("homepage") : null,
   ]);
   const name = displayExamName(exam.name);
   const base = `/exams/${exam.publicSlug}`;
@@ -453,6 +457,11 @@ export default async function ExamPillarPage({ params }: { params: Promise<{ slu
           </div>
         </section>
 
+        {telegramHref ? (
+          <div className="mt-10">
+            <TelegramChannelCta href={telegramHref} variant="card" />
+          </div>
+        ) : null}
         <ExamDisclaimer authority={exam.conductingAuthority} />
       </div>
     </PublicPageShell>

@@ -266,3 +266,31 @@ export function editorialPagePaths(examCode: string): string[] {
     ...(hasImportantTopicsPage(examCode) ? ["important-topics"] : []),
   ];
 }
+
+/**
+ * "How to use Mock Test Series to prepare" guides, moved verbatim from the
+ * homepage (EXAM_GUIDE section, homepage v33) so the general homepage can drop
+ * them without losing the content. Rendered on the exam's preparation-strategy page.
+ */
+export type PlatformGuide = { eyebrow: string; heading: string; intro: string; blocks: [string, string][]; disclaimer: string };
+
+const PLATFORM_GUIDES: Record<string, PlatformGuide> = {
+  RUHSMO: {
+    eyebrow: "Preparation guide",
+    heading: "Preparing for RUHS Medical Officer 2026 with online mock tests",
+    intro: "RUHS conducts the Medical Officer (MO) recruitment exam for posts in the Medical, Health & Family Welfare Department, Government of Rajasthan — which is why it is also searched as the Rajasthan Medical Officer exam or simply Rajasthan MO. Here is how to use Mock Test Series to prepare for it.",
+    blocks: [
+      ["Who the exam is for", "The exam is for MBBS doctors seeking Medical Officer posts in Rajasthan; the 2026 notification announced 600 posts. Eligibility, age limits and reservation rules are published by RUHS in the official information booklet."],
+      ["Know the syllabus and pattern first", "RUHS MO questions have historically covered the whole MBBS curriculum — pre-clinical, para-clinical and clinical subjects. Start with the syllabus and exam pattern pages, then plan your revision subject by subject."],
+      ["Start with previous year papers", "Previous year papers show the level of the exam and which topics come up again and again. Attempt them as timed tests rather than just reading them, and note every question you get wrong."],
+      ["Use mock tests to build exam temperament", "Full-length mock tests train speed, accuracy and time management under exam conditions. Subject mocks help you close the gaps in one area before your next full mock."],
+      ["Review, don't just score", "The real gain comes after the test: read the explanation for every wrong or guessed answer, bookmark difficult questions and revisit weak subjects in your next practice session."],
+      ["Plan the final weeks", "Close to the exam, alternate full mocks with targeted subject practice and keep revising your bookmarked questions. Check the exam date and any official updates on the RUHS website regularly."],
+    ],
+    disclaimer: "Mock Test Series is an independent preparation platform. It is not affiliated with, endorsed by or connected to Rajasthan University of Health Sciences (RUHS) or the Government of Rajasthan. Always confirm notifications, eligibility, dates and the exam pattern on the official RUHS website.",
+  },
+};
+
+export function getPlatformGuide(examCode: string): PlatformGuide | null {
+  return PLATFORM_GUIDES[examCode] ?? null;
+}

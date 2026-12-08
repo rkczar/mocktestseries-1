@@ -3,7 +3,8 @@ import { Clock, ListChecks, ArrowRight, CheckCircle2, CalendarDays } from "lucid
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { ResolvedHomepage, ResolvedExamSummary } from "@/lib/homepage-render";
+import type { ResolvedHomepage, ResolvedExamSummary, ResolvedExamCard } from "@/lib/homepage-render";
+import { formatInr } from "@/lib/payments/money";
 import { displayExamName, formatExamDate } from "@/lib/exam-display";
 import { str, pairs, stepList } from "./content-helpers";
 import { getStatIcon } from "@/lib/homepage-icons";
@@ -31,7 +32,9 @@ export function HeroSection({ content, resolved }: SectionProps) {
   const secondaryCtaHref = str(content, "secondaryCtaHref");
   const trustLine = str(content, "trustLine");
   const stats = resolved.statValues ?? [];
-  const exam = resolved.examSummary ?? null;
+  const examList = resolved.examCards ?? [];
+  // The multi-exam list replaces the single featured-exam card.
+  const exam = examList.length > 0 ? null : (resolved.examSummary ?? null);
 
   const hasPromoCopy = Boolean(eyebrow || heading || description || primaryCtaText || secondaryCtaText);
   const panel = resolved.heroPanel;
@@ -39,7 +42,7 @@ export function HeroSection({ content, resolved }: SectionProps) {
   // data to back it) the analytics preview never renders hard-coded numbers.
   // The featured exam card, when shown, takes the panel's place.
   const panelVisible =
-    exam || panel === undefined || panel.config.enabled === false
+    exam || examList.length > 0 || panel === undefined || panel.config.enabled === false
       ? false
       : panel.config.mode === "DEMO"
         ? true
@@ -47,7 +50,7 @@ export function HeroSection({ content, resolved }: SectionProps) {
           ? panel.liveCount > 0
           : false;
 
-  if (!hasPromoCopy && !panelVisible && !exam) return null;
+  if (!hasPromoCopy && !panelVisible && !exam && examList.length === 0) return null;
 
   const liveCells =
     panel?.config.mode === "LIVE"
@@ -58,7 +61,7 @@ export function HeroSection({ content, resolved }: SectionProps) {
           { label: "AI Explanations", value: panel.live.aiExplanations },
         ]
       : [];
-  const sideVisible = Boolean(exam) || panelVisible;
+  const sideVisible = Boolean(exam) || panelVisible || examList.length > 0;
 
   return (
     <section
@@ -101,6 +104,7 @@ export function HeroSection({ content, resolved }: SectionProps) {
       </div>
 
       {exam ? <HeroExamCard exam={exam} /> : null}
+      {examList.length > 0 ? <HeroExamList cards={examList} /> : null}
 
       {panelVisible && panel ? (
         <div className="relative w-full rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-card)] p-6 shadow-[var(--shadow-card)] sm:p-7">
@@ -165,6 +169,54 @@ export function HeroSection({ content, resolved }: SectionProps) {
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** Official status note, else the stored exam date (tentative when not yet confirmed); null when neither is known. */
+function examStatusText(exam: ResolvedExamSummary): string | null {
+  if (exam.statusNote) return exam.statusNote;
+  if (exam.examDate) return `Exam date ${formatExamDate(exam.examDate)}${exam.examDateTentative ? " (tentative)" : ""}`;
+  return null;
+}
+
+/** "Choose your exam" beside the hero: one row per public exam (desktop only; the exam cards follow right below on mobile). */
+function HeroExamList({ cards }: { cards: ResolvedExamCard[] }) {
+  return (
+    <nav
+      aria-label="Choose your exam"
+      className="hidden w-full rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-card)] shadow-[var(--shadow-card)] lg:block"
+    >
+      <p className="border-b border-[var(--color-border)] px-6 py-4 text-xs font-medium tracking-[0.08em] text-[var(--color-muted-foreground)] uppercase">
+        Choose your exam
+      </p>
+      <ul className="divide-y divide-[var(--color-border)]">
+        {cards.map(({ summary, shortName }) => {
+          const status = examStatusText(summary);
+          return (
+            <li key={summary.name}>
+              <Link
+                href={summary.hubHref ?? "/exams"}
+                className="group flex items-center justify-between gap-3 px-6 py-4 transition-colors hover:bg-[var(--color-surface)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-primary)]"
+              >
+                <span className="flex min-w-0 flex-col gap-1">
+                  <span className="font-semibold text-[var(--color-foreground)]">{displayExamName(summary.name)}</span>
+                  <span className="text-xs text-[var(--color-muted-foreground)]">
+                    {[
+                      summary.plannedMocks > 0 ? `${summary.plannedMocks} mocks planned` : null,
+                      summary.paperYears > 0 ? `${summary.paperYears} ${summary.paperYears === 1 ? "year" : "years"} of papers` : null,
+                      status,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || shortName}
+                  </span>
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0 text-[var(--color-muted-foreground)] transition-transform group-hover:translate-x-0.5" aria-hidden />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 
@@ -245,6 +297,8 @@ export function FeaturedExamSection({ content, resolved }: SectionProps) {
   const exam = resolved.exam;
   const examStats = resolved.examStats;
   const summary = resolved.examSummary ?? null;
+
+  if (content.allExams === true) return <ExamCardsGrid content={content} cards={resolved.examCards ?? []} />;
 
   // No exam selected from Admin → hide. An unselected "featured exam" must not
   // render marketing copy in place of real exam data.
@@ -336,6 +390,107 @@ export function FeaturedExamSection({ content, resolved }: SectionProps) {
             </ul>
           </nav>
         ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** Every public exam as a card (Exam.order), with real counts, the live price when sold, and exact-name links to its pages. */
+function ExamCardsGrid({ content, cards }: { content: Record<string, unknown>; cards: ResolvedExamCard[] }) {
+  if (cards.length === 0) return null;
+  const heading = str(content, "heading", "Choose your exam");
+  const description = str(content, "description");
+  const ctaText = str(content, "ctaText");
+  return (
+    <section id="exams" aria-labelledby="exams-heading" className="scroll-mt-20 border-t border-[var(--color-border)]">
+      <div className={SECTION_WRAP}>
+        <div className="flex max-w-2xl flex-col gap-3">
+          <h2 id="exams-heading" className="text-2xl tracking-[-0.01em] text-[var(--color-foreground)] sm:text-3xl">
+            {heading}
+          </h2>
+          {description ? <p className="leading-relaxed text-[var(--color-muted-foreground)]">{description}</p> : null}
+        </div>
+        <ul className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {cards.map(({ summary, shortName, authority, price }) => {
+            const name = displayExamName(summary.name);
+            const status = examStatusText(summary);
+            const facts = [
+              summary.plannedMocks > 0 ? { value: summary.plannedMocks, label: "Mocks planned" } : null,
+              summary.paperYears > 0 ? { value: summary.paperYears, label: summary.paperYears === 1 ? "Year of papers" : "Years of papers" } : null,
+              summary.questions > 0 ? { value: summary.questions, label: "Questions" } : null,
+            ].filter((f): f is { value: number; label: string } => f !== null);
+            const links = summary.links.filter((l) => /\/(mock-test-series|previous-year-papers|syllabus)$/.test(l.href));
+            return (
+              <li key={summary.name} className="flex">
+                <article
+                  aria-labelledby={`exam-card-${summary.hubHref ?? name}`}
+                  className="flex w-full flex-col rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-card)] shadow-[var(--shadow-card)]"
+                >
+                  <div className="flex flex-col gap-2 p-5 sm:p-6">
+                    {authority ? (
+                      <p className="text-xs font-medium tracking-[0.08em] text-[var(--color-muted-foreground)] uppercase">{authority.split(/[—,(]/)[0].trim()}</p>
+                    ) : null}
+                    <h3 id={`exam-card-${summary.hubHref ?? name}`} className="text-xl font-semibold text-[var(--color-foreground)]">
+                      {name}
+                    </h3>
+                    {status ? (
+                      <p className="flex items-start gap-2 text-sm text-[var(--color-muted-foreground)]">
+                        <CalendarDays className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                        {summary.statusNote ? <Badge variant="warning" className="whitespace-normal">{status}</Badge> : status}
+                      </p>
+                    ) : null}
+                  </div>
+                  {facts.length > 0 ? (
+                    <dl className={`grid border-y border-[var(--color-border)] ${facts.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+                      {facts.map((f, i) => (
+                        <div key={f.label} className={`flex flex-col gap-1 px-4 py-4 ${i > 0 ? "border-l border-[var(--color-border)]" : ""}`}>
+                          <dt className="order-2 text-xs text-[var(--color-muted-foreground)]">{f.label}</dt>
+                          <dd className="order-1 text-xl leading-none tabular-nums text-[var(--color-foreground)]" style={{ fontFamily: "var(--font-mono)" }}>
+                            {f.value.toLocaleString("en-IN")}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : null}
+                  {price ? (
+                    <p className="px-5 pt-4 text-sm text-[var(--color-muted-foreground)] sm:px-6">
+                      Complete access{" "}
+                      <span className="font-semibold text-[var(--color-foreground)]">{formatInr(price.pricePaise)}</span>
+                      {price.mrpPaise > price.pricePaise ? (
+                        <>
+                          {" "}
+                          <s>{formatInr(price.mrpPaise)}</s> · {price.discountPercent}% off
+                        </>
+                      ) : null}
+                    </p>
+                  ) : null}
+                  {links.length > 0 ? (
+                    <ul className="mt-2 flex flex-col px-2 sm:px-3">
+                      {links.map((l) => (
+                        <li key={l.href}>
+                          <Link
+                            href={l.href}
+                            className="group flex min-h-11 items-center justify-between gap-3 rounded-md px-3 text-sm text-[var(--color-foreground)] transition-colors hover:bg-[var(--color-surface)] focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
+                          >
+                            {l.label.replace(name, shortName)}
+                            <ArrowRight className="h-4 w-4 shrink-0 text-[var(--color-muted-foreground)] transition-transform group-hover:translate-x-0.5" aria-hidden />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {summary.hubHref ? (
+                    <div className="mt-auto p-5 pt-4 sm:p-6 sm:pt-4">
+                      <Button asChild variant="primary" className="min-h-11 w-full">
+                        <Link href={summary.hubHref}>{ctaText ? `${ctaText} ${shortName}` : `Open ${shortName}`}</Link>
+                      </Button>
+                    </div>
+                  ) : null}
+                </article>
+              </li>
+            );
+          })}
+        </ul>
       </div>
     </section>
   );

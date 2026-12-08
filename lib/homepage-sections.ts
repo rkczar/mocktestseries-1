@@ -90,6 +90,11 @@ export const SECTION_META: Record<HomepageSectionKey, SectionMeta> = {
       { key: "loginHref", label: "Student login link", type: "url" },
       { key: "loginButtonText", label: "Login button text", type: "text" },
       { key: "loginButtonVisible", label: "Show login button", type: "boolean" },
+      {
+        key: "examsMenu",
+        label: "Exams menu: the \"/exams\" nav item lists every public exam (from the exam list); Login stays visible on mobile",
+        type: "boolean",
+      },
     ],
     defaultContent: {
       navItems: [["Exams", "/#featured-exam"], ["Test Series", "/#test-series"]],
@@ -114,6 +119,11 @@ export const SECTION_META: Record<HomepageSectionKey, SectionMeta> = {
       {
         key: "showExamCard",
         label: "Show the featured exam card beside the headline (exam date and real counts from the Featured Exam section's exam)",
+        type: "boolean",
+      },
+      {
+        key: "showExamList",
+        label: "Show \"Choose your exam\" beside the headline: every public exam, in exam order (replaces the featured exam card)",
         type: "boolean",
       },
       { key: "panel", label: "Analytics preview panel (shown only when the exam card is off)", type: "analyticsPanel" },
@@ -146,6 +156,11 @@ export const SECTION_META: Record<HomepageSectionKey, SectionMeta> = {
       { key: "secondaryCtaText", label: "Secondary CTA text", type: "text" },
       { key: "secondaryCtaHref", label: "Secondary CTA link", type: "url" },
       { key: "aiExplanationEnabled", label: "Show \"AI Explanations Available\" badge", type: "boolean" },
+      {
+        key: "allExams",
+        label: "Show every public exam as a card (in exam order) instead of one featured exam; uses Heading, Description and CTA text",
+        type: "boolean",
+      },
       { key: "examId", label: "Featured exam", type: "examSingle" },
     ],
     defaultContent: {
@@ -362,6 +377,8 @@ export const SECTION_META: Record<HomepageSectionKey, SectionMeta> = {
       { key: "instagramUrl", label: "Instagram URL", type: "url" },
       { key: "links", label: "Footer links (one per line: Label | /route)", type: "pairlist" },
       { key: "copyrightOverride", label: "Copyright line (blank = © <year> <logo text>)", type: "text" },
+      { key: "examColumns", label: "Exam link columns: one column per public exam (exam page, mock tests, papers, syllabus, pattern)", type: "boolean" },
+      { key: "hideTelegramCta", label: "Hide the Telegram channel button on the homepage (it stays on the RUHS MO exam page)", type: "boolean" },
     ],
     defaultContent: {
       email: "",

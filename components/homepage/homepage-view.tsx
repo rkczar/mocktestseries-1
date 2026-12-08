@@ -84,6 +84,7 @@ export function HomepageView({
           content={(header?.content as Record<string, unknown>) ?? {}}
           growWithUsEnabled={growWithUsEnabled}
           studentSignedIn={studentSignedIn}
+          examNav={header?.resolved?.examNav}
         />
       ) : null}
 
@@ -142,7 +143,7 @@ export function HomepageView({
         })()}
       </main>
 
-      {telegramHref ? <TelegramChannelCta href={telegramHref} /> : null}
+      {telegramHref && (footer?.content as Record<string, unknown> | undefined)?.hideTelegramCta !== true ? <TelegramChannelCta href={telegramHref} /> : null}
 
       {footer?.isEnabled !== false ? (
         <SiteFooter
