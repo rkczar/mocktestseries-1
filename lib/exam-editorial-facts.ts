@@ -9,6 +9,7 @@
 const EXAM_SHORT_NAMES: Record<string, string> = {
   RUHSMO: "RUHS MO",
   "RUHS-FSO": "Rajasthan FSO",
+  CMS: "UPSC CMS",
 };
 
 /** "RUHS MO" for RUHSMO; otherwise the caller's fallback (usually the display name without its year). */
@@ -104,8 +105,32 @@ OFFICIAL_SOURCES["RUHS-FSO"] = [
   },
 ];
 
+// UPSC Combined Medical Services. URLs checked on upsc.gov.in on 2026-12-07 (restructure A5 source register S1, S3, S4, S7).
+OFFICIAL_SOURCES.CMS = [
+  {
+    label: "UPSC Annual Calendar 2027 (Combined Medical Services Examination, 2027: item 16)",
+    url: "https://www.upsc.gov.in/uploads/2026/06/Calendar-Year-2027-Engl-200526.pdf",
+    note: "Tentative schedule: notification 03-03-2027, last date to apply 23-03-2027, examination 18-07-2027 (one day). The 2027 examination notice is not out yet.",
+  },
+  {
+    label: "Combined Medical Services Examination, 2026: Examination Notice No. 9/2026-CMS (11 Mar 2026)",
+    url: "https://www.upsc.gov.in/uploads/2026/05/Combined-Medical-Services-Examination-2026-Notice-E.pdf",
+    note: "The latest notice: 1,358 tentative vacancies, eligibility, the two-paper scheme (250 marks and 120 questions each, 1/3 negative marking), syllabus and pay.",
+  },
+  {
+    label: "Press note: CMS Examination 2026 written result (01 Sep 2026)",
+    url: "https://www.upsc.gov.in/uploads/2026/09/WR-RollList-CMSE-2026-Engl-010926.pdf",
+    note: "Roll numbers of candidates who qualified the 2026 written examination for the Personality Test.",
+  },
+  {
+    label: "UPSC previous exam details (question papers, cut-offs, results)",
+    url: "https://upsc.gov.in/previous-exam-details/",
+    note: "UPSC publishes CMS question papers (2016 onward), cut-off marks and results here.",
+  },
+];
+
 /** Who the official sources come from, for headings ("Official RUHS notices and sources"). */
-const AUTHORITY_SHORT: Record<string, string> = { RUHSMO: "RUHS", "RUHS-FSO": "RPSC" };
+const AUTHORITY_SHORT: Record<string, string> = { RUHSMO: "RUHS", "RUHS-FSO": "RPSC", CMS: "UPSC" };
 
 export function examAuthorityShort(examCode: string): string | null {
   return AUTHORITY_SHORT[examCode] ?? null;

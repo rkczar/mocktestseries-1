@@ -9,8 +9,9 @@ import { paidBenefits, type OfferDisplayRow } from "@/lib/payments/offer-display
 import { RENEWAL_REMINDER_DAYS } from "@/lib/payments/student-access";
 import { isPlatformOpen } from "@/lib/platform-controls";
 import { displayExamName } from "@/lib/exam-display";
+import { examShortName } from "@/lib/exam-editorial-facts";
 import { getExamMockSeries, getSeriesComparison, getSeriesOffer, type SeriesComparison } from "@/lib/mock-series";
-import { getPremiumPolicy, isTillExamProduct, toPolicyRuntime, TILL_EXAM_LABEL, TILL_EXAM_SUPPORT_TEXT, type PremiumPolicy } from "@/lib/premium-policy";
+import { getPolicyForExam, getPremiumPolicy, isTillExamProduct, tillExamSupportText, toPolicyRuntime, TILL_EXAM_LABEL, type PremiumPolicy } from "@/lib/premium-policy";
 import { getFreeOfferingLabels } from "@/lib/premium-trial";
 
 /**
@@ -85,9 +86,13 @@ export interface PremiumAccessSummary {
 }
 
 /** Validity label: "Till Exam" for configured Premium plans once an exam date is set, else the product's own rule. */
-function accessLabel(policy: PremiumPolicy, p: Parameters<typeof describeAccessDuration>[0] & { id: string }): { accessDuration: string; accessNote: string | null } {
+function accessLabel(
+  policy: PremiumPolicy,
+  p: Parameters<typeof describeAccessDuration>[0] & { id: string },
+  otherExamLabel: string | null = null
+): { accessDuration: string; accessNote: string | null } {
   return isTillExamProduct(policy, p.id)
-    ? { accessDuration: TILL_EXAM_LABEL, accessNote: TILL_EXAM_SUPPORT_TEXT }
+    ? { accessDuration: TILL_EXAM_LABEL, accessNote: tillExamSupportText(otherExamLabel) }
     : { accessDuration: describeAccessDuration(p), accessNote: null };
 }
 
@@ -99,7 +104,7 @@ export async function getPublicPlanCatalog(now: Date = new Date()): Promise<Plan
     prisma.product.findMany({
       where: { isActive: true, isVisible: true, purchaseEnabled: true, accessType: "PAID" },
       include: {
-        exam: { select: { id: true, name: true, isActive: true, order: true, publicSlug: true, publicPageEnabled: true } },
+        exam: { select: { id: true, code: true, year: true, name: true, isActive: true, order: true, publicSlug: true, publicPageEnabled: true } },
         testSeries: { select: { status: true, isActive: true } },
         mockTest: { select: { title: true, status: true, accessType: true, durationMinutes: true } },
         grandTest: { select: { title: true, status: true, durationMinutes: true } },
@@ -134,6 +139,8 @@ export async function getPublicPlanCatalog(now: Date = new Date()): Promise<Plan
   const groups = await Promise.all(
     [...byExam.values()].map(async (rows): Promise<CatalogExamGroup & { order: number }> => {
       const exam = rows[0].exam!;
+      const examPolicy = await getPolicyForExam(exam.id);
+      const otherExamLabel = examPolicy.examId === policy.examId ? null : [examShortName(exam.code, displayExamName(exam.name)), exam.year].filter(Boolean).join(" ");
       const series = await getExamMockSeries(exam.id, now);
       const offer = await getSeriesOffer(exam.id, series?.series.id ?? null, now);
       const comparison = series ? await getSeriesComparison(exam.id, series, offer) : null;
@@ -150,7 +157,7 @@ export async function getPublicPlanCatalog(now: Date = new Date()): Promise<Plan
           description: p.description,
           productType: p.productType,
           price: computeProductPrice(p, now),
-          ...accessLabel(policy, p),
+          ...accessLabel(examPolicy, p, otherExamLabel),
           openHref: productHref(p),
           durationMinutes: p.mockTest?.durationMinutes ?? p.grandTest?.durationMinutes ?? null,
           benefits: p.productType === "TEST_SERIES" || p.productType === "EXAM_ACCESS" ? benefits : [],

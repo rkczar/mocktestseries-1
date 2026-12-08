@@ -1,0 +1,75 @@
+{
+  "_note": "Exact Exam field values for code CMS. NOT applied to production. Apply only via the reviewed SQL patch (/root/mts-evidence/cms-2027/phase2/b/cms-exam-content.sql) after owner approval. Does not set isActive / publicPageEnabled / isUpcoming / year / name.",
+  "examCode": "CMS",
+  "checkedOn": "2026-12-07",
+  "exam": {
+    "publicSlug": "upsc-cms",
+    "seoTitle": "UPSC CMS 2027: Exam Date, Syllabus, Pattern & Papers",
+    "seoDescription": "UPSC CMS 2027: exam on 18 Jul 2027 as per UPSC annual calendar (tentative), eligibility, Paper I & II syllabus, exam pattern and previous year papers.",
+    "shortDescription": "Prepare for the UPSC Combined Medical Services Examination 2027 with the official exam pattern, Paper I and II syllabus, eligibility and previous year papers. The exam is on 18 Jul 2027 as per UPSC annual calendar (tentative).",
+    "overview": "The Combined Medical Services (CMS) Examination is conducted by the Union Public Service Commission (UPSC) to recruit medical officers for the Central Health Service (General Duty Medical Officers sub-cadre), the Railways (Assistant Divisional Medical Officer), the New Delhi Municipal Council and the Municipal Corporation of Delhi. Selection is by a written examination of two objective papers of 250 marks each, followed by a Personality Test of 100 marks.\n\nUPSC's annual calendar lists the CMS 2027 notification for 03-03-2027 and the examination for 18-07-2027 (tentative). Until the 2027 notice is published, the eligibility, pattern and syllabus on these pages are taken from the 2026 notice (No. 9/2026-CMS).",
+    "conductingAuthority": "Union Public Service Commission (UPSC)",
+    "eligibility": "As per the 2026 notice (No. 9/2026-CMS), pending the 2027 notice:\n• Education: passed the written and practical parts of the final MBBS examination. Candidates who have appeared or are yet to appear may apply provisionally. Candidates yet to complete the compulsory rotating internship are eligible, but are appointed only after completing it.\n• Age: below 32 years as on 1 August 2026 (up to 35 years for the CHS General Duty Medical Officers sub-cadre), with upper age relaxation of 5 years for SC/ST, 3 years for OBC and 10 years for Persons with Benchmark Disability, among others listed in the notice.\n• Nationality: a citizen of India, or a candidate in the other categories listed in the notice with a certificate of eligibility from the Government of India.",
+    "syllabusDescription": "UPSC CMS syllabus as per the 2026 notice (No. 9/2026-CMS), pending the 2027 notice. Paper I (250 marks, 120 questions): General Medicine (96 questions) and Paediatrics (24 questions). Paper II (250 marks, 120 questions, 40 from each part): Surgery including ENT, Ophthalmology, Traumatology and Orthopaedics; Gynaecology & Obstetrics including family planning; and Preventive & Social Medicine. Both papers are of MBBS standard.",
+    "examPatternInfo": "As per the 2026 notice (No. 9/2026-CMS); the 2027 notice is awaited. The questions and duration shown are per paper; total marks are for the whole examination.\n• Written examination (500 marks): Paper I, General Medicine and Paediatrics; Paper II, Surgery, Gynaecology & Obstetrics and Preventive & Social Medicine. Each paper has 120 questions, carries 250 marks and lasts 2 hours.\n• Objective (multiple choice) questions with four options, set in English only. Calculators are not allowed.\n• Negative marking: one third of the marks assigned to a question is deducted for a wrong answer. More than one answer counts as wrong; a question left blank has no penalty.\n• Personality Test: 100 marks, for candidates who qualify the written examination (total 600 marks).\n• UPSC may fix qualifying marks in either or both papers. The notice does not state marks per question.",
+    "examMode": "Offline, objective MCQ (2 papers)",
+    "totalQuestions": 120,
+    "totalMarks": 600,
+    "durationMinutes": 120,
+    "negativeMarking": 0.3333333333333333,
+    "importantDates": [
+      {
+        "label": "CMS 2027 notification",
+        "date": "03 Mar 2027 (as per UPSC annual calendar, tentative)"
+      },
+      {
+        "label": "Last date to apply",
+        "date": "23 Mar 2027 (as per UPSC annual calendar, tentative)"
+      },
+      {
+        "label": "CMS 2027 written examination",
+        "date": "18 Jul 2027, Sunday (as per UPSC annual calendar, tentative)"
+      }
+    ],
+    "faqItems": [
+      {
+        "question": "When is the UPSC CMS 2027 exam?",
+        "answer": "UPSC's annual calendar lists the Combined Medical Services Examination 2027 on 18 July 2027 (Sunday), with the notification on 3 March 2027 and the last date to apply on 23 March 2027. These dates are tentative until UPSC publishes the CMS 2027 notice."
+      },
+      {
+        "question": "Who is eligible for UPSC CMS?",
+        "answer": "As per the 2026 notice, a candidate must have passed the written and practical parts of the final MBBS examination. Candidates who have appeared or are yet to appear may apply provisionally, and candidates yet to complete the compulsory rotating internship are eligible but are appointed only after completing it. Check the 2027 notice when it is published."
+      },
+      {
+        "question": "What is the age limit for UPSC CMS?",
+        "answer": "In the 2026 notice, candidates had to be below 32 years as on 1 August 2026 (up to 35 years for the Central Health Service General Duty Medical Officers sub-cadre). The upper age limit is relaxed by up to 5 years for SC/ST, 3 years for OBC and 10 years for Persons with Benchmark Disability, among other categories in the notice."
+      },
+      {
+        "question": "What is the UPSC CMS exam pattern?",
+        "answer": "As per the 2026 notice, the written examination has two objective papers in English, each with 120 questions, 250 marks and 2 hours. Candidates who qualify take a Personality Test of 100 marks, for a total of 600 marks."
+      },
+      {
+        "question": "Is there negative marking in UPSC CMS?",
+        "answer": "Yes. One third of the marks assigned to a question is deducted for each wrong answer. Marking more than one answer counts as a wrong answer, and a question left blank has no penalty."
+      },
+      {
+        "question": "Which subjects are in UPSC CMS Paper I and Paper II?",
+        "answer": "Paper I covers General Medicine (96 questions) and Paediatrics (24 questions). Paper II covers Surgery (including ENT, Ophthalmology, Traumatology and Orthopaedics), Gynaecology & Obstetrics, and Preventive & Social Medicine, with 40 questions from each part."
+      },
+      {
+        "question": "How many vacancies were there in UPSC CMS 2026?",
+        "answer": "The 2026 notice listed 1,358 tentative vacancies: 864 in the Central Health Service, 450 Assistant Divisional Medical Officer posts in the Railways, 14 in the New Delhi Municipal Council and 30 in the Municipal Corporation of Delhi. The 2027 vacancies will be known from the 2027 notice."
+      }
+    ]
+  },
+  "sources": {
+    "seoTitle/seoDescription/shortDescription": "Keyword targets from A7 keyword-map.csv (P1 'UPSC CMS 2027' hub); date from A5 S1 (UPSC Annual Calendar 2027, item 16)",
+    "overview": "A5 S3 (Notice 9/2026-CMS: services, scheme pp.18-19) + S1 (calendar 2027)",
+    "conductingAuthority": "Owner decision",
+    "eligibility": "A5 S3 sec.3 (I) Nationality, (II) Age limit, (III) Educational qualification",
+    "syllabusDescription": "A5 S3 Appendix-I pp.19-21",
+    "examPatternInfo/examMode/totalQuestions/totalMarks/durationMinutes/negativeMarking": "A5 S3 Appendix-I (scheme, para 2 objective/English only, para 4 qualifying marks, para 5 penalty, para 6 calculators, para 7 MBBS standard); offline from 'black ball pen for making responses on the Answer Sheet' (Special instructions for objective type tests)",
+    "importantDates": "A5 S1 (UPSC Annual Calendar 2027, row 16)",
+    "faqItems": "A5 S1, S3 (sec.2(a) vacancies, sec.3, Appendix-I)"
+  }
+}

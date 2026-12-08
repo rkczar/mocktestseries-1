@@ -6,15 +6,16 @@ import { isPurchasable, PRODUCT_SELECT } from "@/lib/payments/access";
 import { computeProductPrice } from "@/lib/payments/pricing";
 import { enqueueEmail } from "@/lib/email/queue";
 import { formatIst, istStartOfDay, toIstDateString } from "@/lib/ist-time";
-import { getPremiumPolicy, toPolicyRuntime, type PremiumPolicy, type ReminderKind } from "@/lib/premium-policy";
+import { getPolicyForExam, getPremiumPolicy, toPolicyRuntime, type PremiumPolicy, type ReminderKind } from "@/lib/premium-policy";
 
 /**
  * One-time Premium Trial (Free Access & Trial policy, lib/premium-policy.ts).
  *
  * - Never starts by itself: only startPremiumTrial(), called from the
  *   student's explicit "Start Free Trial" click, creates the row.
- * - One row per student, ever (unique studentId) → atomic + idempotent;
- *   one trial per verified mobile (unique mobile).
+ * - One row per student per exam (unique studentId+examId) → atomic + idempotent;
+ *   one trial per verified mobile per exam (unique mobile+examId).
+ * - examId omitted = the primary (RUHS) policy exam, exactly as before.
  * - The window is server time only: startedAt..endsAt. Logout, another
  *   browser or device never change it.
  * - Access itself is decided in lib/payments/access.ts (paid entitlements
@@ -60,14 +61,19 @@ export async function hasActivePremium(studentId: string, policy: PremiumPolicy,
   return n > 0;
 }
 
-export async function getTrialStatus(studentId: string, now: Date = new Date()): Promise<TrialStatus> {
-  const policy = await getPremiumPolicy();
+/** The policy a trial call works on: the exam's own policy, or the primary policy when no exam is given. */
+function trialPolicy(examId: string | undefined, opts: { fresh?: boolean } = {}): Promise<PremiumPolicy> {
+  return examId ? getPolicyForExam(examId, opts) : getPremiumPolicy(opts);
+}
+
+export async function getTrialStatus(studentId: string, now: Date = new Date(), examId?: string): Promise<TrialStatus> {
+  const policy = await trialPolicy(examId);
   const off: TrialStatus = { phase: "OFF", trial: null, ineligibleReason: null, trialHours: policy.trialHours };
   if (!toPolicyRuntime(policy)) return off;
   if ((await getPaymentModeForStudent(studentId)) === "FREE") return off;
   if (await hasActivePremium(studentId, policy, now)) return { ...off, phase: "PAID" };
 
-  const trial = await prisma.studentPremiumTrial.findUnique({ where: { studentId }, select: { startedAt: true, endsAt: true } });
+  const trial = await prisma.studentPremiumTrial.findUnique({ where: { studentId_examId: { studentId, examId: policy.examId! } }, select: { startedAt: true, endsAt: true } });
   if (trial) {
     const left = trial.endsAt.getTime() - now.getTime();
     return { ...off, trial, phase: left <= 0 ? "EXPIRED" : left <= ENDING_SOON_MS ? "ENDING" : "ACTIVE" };
@@ -82,7 +88,7 @@ async function ineligibility(studentId: string, policy: PremiumPolicy): Promise<
   if (!student || student.status !== "ACTIVE") return "ACCOUNT_INACTIVE";
   const verifiedMobile = student.mobile && student.mobileVerifiedAt ? student.mobile : null;
   if (policy.requireVerifiedMobile && !verifiedMobile) return "MOBILE_NOT_VERIFIED";
-  if (verifiedMobile && (await prisma.studentPremiumTrial.count({ where: { mobile: verifiedMobile, NOT: { studentId } } })) > 0) return "MOBILE_USED";
+  if (verifiedMobile && (await prisma.studentPremiumTrial.count({ where: { mobile: verifiedMobile, examId: policy.examId!, NOT: { studentId } } })) > 0) return "MOBILE_USED";
   return null;
 }
 
@@ -105,11 +111,11 @@ export const INELIGIBLE_MESSAGES: Record<IneligibleReason | "PAID" | "OFF" | "AL
  * Idempotent: a repeated or concurrent click returns the existing window
  * (started=false). The unique keys decide every race at the database.
  */
-export async function startPremiumTrial(studentId: string, now: Date = new Date()): Promise<StartTrialResult> {
+export async function startPremiumTrial(studentId: string, now: Date = new Date(), examId?: string): Promise<StartTrialResult> {
   // Fresh read: the stored expiry must use the duration saved in Admin right now,
   // never a worker's cached copy. The client sends no duration or time.
-  const policy = await getPremiumPolicy({ fresh: true });
-  const status = await getTrialStatus(studentId, now);
+  const policy = await trialPolicy(examId, { fresh: true });
+  const status = await getTrialStatus(studentId, now, examId);
   if (status.trial) {
     return status.phase === "EXPIRED"
       ? { ok: false, reason: "ALREADY_USED", message: INELIGIBLE_MESSAGES.ALREADY_USED }
@@ -125,7 +131,7 @@ export async function startPremiumTrial(studentId: string, now: Date = new Date(
     data: [{ studentId, examId: policy.examId!, mobile: student.mobile && student.mobileVerifiedAt ? student.mobile : null, startedAt: now, endsAt }],
     skipDuplicates: true,
   });
-  const trial = await prisma.studentPremiumTrial.findUnique({ where: { studentId }, select: { id: true, endsAt: true } });
+  const trial = await prisma.studentPremiumTrial.findUnique({ where: { studentId_examId: { studentId, examId: policy.examId! } }, select: { id: true, endsAt: true } });
   if (!trial) return { ok: false, reason: "MOBILE_USED", message: INELIGIBLE_MESSAGES.MOBILE_USED };
   if (inserted.count !== 1) return { ok: true, started: false, endsAt: trial.endsAt };
   await queueTrialReminder(studentId, trial.id, "started", trial.endsAt, policy).catch(() => undefined);
@@ -167,9 +173,9 @@ function popupStateFor(phase: TrialPhase, policy: PremiumPolicy): PopupState | n
  * PM2 workers can never show it twice in a day. `force` (the student came
  * from a Premium lock) shows the current state without using up the slot.
  */
-export async function claimTrialPopup(studentId: string, opts: { force?: boolean } = {}, now: Date = new Date()): Promise<TrialPopupData | null> {
-  const policy = await getPremiumPolicy();
-  const status = await getTrialStatus(studentId, now);
+export async function claimTrialPopup(studentId: string, opts: { force?: boolean; examId?: string } = {}, now: Date = new Date()): Promise<TrialPopupData | null> {
+  const policy = await trialPolicy(opts.examId);
+  const status = await getTrialStatus(studentId, now, opts.examId);
   const state = opts.force ? forcedState(status.phase) : popupStateFor(status.phase, policy);
   if (!state) return null;
 
@@ -193,7 +199,8 @@ export async function claimTrialPopup(studentId: string, opts: { force?: boolean
     buyHref: offer?.href ?? "/plans-and-pricing",
     priceLabel: offer?.priceLabel ?? null,
     free: labels,
-    premium: ["All Previous Year Papers", "All Mock Tests", "All Subject Tests", "Custom Modules", "Premium Live CBT"],
+    // Premium Live CBT exists for the primary (RUHS) exam only; another exam's popup leaves it out.
+    premium: ["All Previous Year Papers", "All Mock Tests", "All Subject Tests", "Custom Modules", ...(policy.examId === (await getPremiumPolicy()).examId ? ["Premium Live CBT"] : [])],
   };
 }
 
@@ -220,13 +227,17 @@ export async function getPremiumOffer(policy: PremiumPolicy, now: Date = new Dat
 /** Human labels for the free-forever offerings (titles from the DB; nothing invented). */
 export async function getFreeOfferingLabels(policy: PremiumPolicy): Promise<string[]> {
   const mockIds = [policy.freeMockTestId, policy.freeSubjectMockTestId].filter((x): x is string => Boolean(x));
-  const [paper, mocks] = await Promise.all([
-    policy.freePyqId ? prisma.previousYearPaper.findUnique({ where: { id: policy.freePyqId }, select: { title: true } }) : null,
+  const pyqIds = [policy.freePyqId, ...policy.freePyqIds].filter((x): x is string => Boolean(x));
+  const [papers, mocks] = await Promise.all([
+    pyqIds.length ? prisma.previousYearPaper.findMany({ where: { id: { in: pyqIds } }, select: { id: true, title: true } }) : [],
     mockIds.length ? prisma.mockTest.findMany({ where: { id: { in: mockIds } }, select: { id: true, title: true } }) : [],
   ]);
   const title = (id: string | null) => (id ? mocks.find((m) => m.id === id)?.title?.trim() : undefined);
   const out: string[] = [];
-  if (paper) out.push(`PYQ: ${paper.title.trim()}`);
+  for (const id of pyqIds) {
+    const paper = papers.find((p) => p.id === id);
+    if (paper) out.push(`PYQ: ${paper.title.trim()}`);
+  }
   const mock = title(policy.freeMockTestId);
   if (mock) out.push(`Mock Test: ${mock}`);
   const subject = title(policy.freeSubjectMockTestId);
@@ -288,7 +299,7 @@ export async function runTrialReminders(now: Date = new Date()): Promise<Reminde
   if (!toPolicyRuntime(policy)) return { skipped: "Premium Access Enforcement is OFF", checked: 0, queued: 0, paidSkipped: 0 };
 
   const trials = await prisma.studentPremiumTrial.findMany({
-    where: { endsAt: { gt: new Date(now.getTime() - EXPIRED_REMINDER_WINDOW_MS) } },
+    where: { examId: policy.examId!, endsAt: { gt: new Date(now.getTime() - EXPIRED_REMINDER_WINDOW_MS) } },
     select: { id: true, studentId: true, startedAt: true, endsAt: true },
   });
   let queued = 0;
@@ -340,6 +351,8 @@ export async function getTrialAnalytics(now: Date = new Date()): Promise<TrialAn
   const policy = await getPremiumPolicy();
   const premiumIds = policy.premiumProductIds;
   const endOfToday = new Date(istStartOfDay(now).getTime() + 24 * HOUR);
+  // Primary (RUHS) exam trials only; other exams' trials are not part of these numbers.
+  const trialWhere = policy.examId ? { examId: policy.examId } : {};
   const activePremiumWhere = {
     productId: { in: premiumIds },
     status: EntitlementStatus.ACTIVE,
@@ -348,15 +361,15 @@ export async function getTrialAnalytics(now: Date = new Date()): Promise<TrialAn
   };
 
   const [trialsStarted, activeTrials, expiringToday, expiredTrials, activePremiumRows, eligibleStudents, conv] = await Promise.all([
-    prisma.studentPremiumTrial.count(),
-    prisma.studentPremiumTrial.count({ where: { endsAt: { gt: now } } }),
-    prisma.studentPremiumTrial.count({ where: { endsAt: { gt: now, lte: endOfToday } } }),
-    prisma.studentPremiumTrial.count({ where: { endsAt: { lte: now } } }),
+    prisma.studentPremiumTrial.count({ where: trialWhere }),
+    prisma.studentPremiumTrial.count({ where: { ...trialWhere, endsAt: { gt: now } } }),
+    prisma.studentPremiumTrial.count({ where: { ...trialWhere, endsAt: { gt: now, lte: endOfToday } } }),
+    prisma.studentPremiumTrial.count({ where: { ...trialWhere, endsAt: { lte: now } } }),
     premiumIds.length ? prisma.studentEntitlement.findMany({ where: activePremiumWhere, select: { studentId: true }, distinct: ["studentId"] }) : [],
     prisma.student.count({
       where: {
         status: "ACTIVE",
-        premiumTrial: null,
+        premiumTrials: { none: trialWhere },
         ...(policy.requireVerifiedMobile ? { mobileVerifiedAt: { not: null } } : {}),
         ...(premiumIds.length ? { entitlements: { none: activePremiumWhere } } : {}),
       },
@@ -366,7 +379,7 @@ export async function getTrialAnalytics(now: Date = new Date()): Promise<TrialAn
           SELECT COUNT(DISTINCT o."studentId") AS students,
                  COALESCE(SUM(p."amountPaise" - p."refundedPaise"), 0) AS revenue
           FROM "PaymentOrder" o
-          JOIN "StudentPremiumTrial" t ON t."studentId" = o."studentId"
+          JOIN "StudentPremiumTrial" t ON t."studentId" = o."studentId" AND t."examId" = ${policy.examId ?? ""}
           JOIN "Payment" p ON p."orderId" = o.id AND p.status IN ('CAPTURED', 'PARTIALLY_REFUNDED') AND p.environment = 'LIVE'
           WHERE o."productId" IN (${Prisma.join(premiumIds)})
             AND o.environment = 'LIVE'

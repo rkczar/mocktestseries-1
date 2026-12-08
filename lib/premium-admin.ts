@@ -33,6 +33,12 @@ export async function validatePremiumPolicy(p: PremiumPolicy): Promise<void> {
     const paper = await prisma.previousYearPaper.findUnique({ where: { id: p.freePyqId }, select: { examId: true } });
     if (!paper || paper.examId !== p.examId) throw new PolicyValidationError("The free PYQ must be a paper of the selected exam.");
   }
+  if (p.freePyqIds.length) {
+    // Active or inactive: an exam policy is prepared while the exam (and its papers) are still closed.
+    const papers = await prisma.previousYearPaper.findMany({ where: { id: { in: p.freePyqIds } }, select: { examId: true } });
+    if (papers.length !== p.freePyqIds.length || papers.some((x) => x.examId !== p.examId))
+      throw new PolicyValidationError("Free PYQs must be papers of the selected exam.");
+  }
   const mockIds = [p.freeMockTestId, p.freeSubjectMockTestId, ...p.freeLiveCbtMockTestIds].filter((x): x is string => Boolean(x));
   if (mockIds.length) {
     // Live CBT exceptions may be any test of the exam: a past Live CBT can have its enrollment switched off.
@@ -49,6 +55,14 @@ export function enforcementBlockers(p: PremiumPolicy): string[] {
   if (!p.freePyqId) out.push("Select the free PYQ.");
   if (!p.freeMockTestId) out.push("Select the free Mock Test.");
   if (!p.freeSubjectMockTestId) out.push("Select the free Subject Mock Test.");
+  return out;
+}
+
+/** Exam policy (not the primary): ready when complete and at least one PYQ is free. Free mocks are optional. */
+export function examPolicyBlockers(p: PremiumPolicy): string[] {
+  const out: string[] = [];
+  if (!isPolicyComplete(p)) out.push("Choose at least one Premium product of this exam.");
+  if (!p.freePyqId && p.freePyqIds.length === 0) out.push("Select at least one free PYQ paper.");
   return out;
 }
 

@@ -60,6 +60,12 @@ export function normalizeStudentCode(q: string): string | null {
   return m ? `MTS-${m[1].padStart(6, "0")}` : null;
 }
 
+/** TRIAL label/filter: the primary (RUHS) policy exam's trial only, matching the Premium column (its products). */
+async function primaryTrialWhere(): Promise<Prisma.StudentPremiumTrialWhereInput> {
+  const examId = (await getPremiumPolicy().catch(() => null))?.examId;
+  return examId ? { examId } : {};
+}
+
 /** Which product ids count as "Premium": the policy's Premium products, else any paid/granted entitlement. */
 async function premiumEntitlementWhere(now: Date): Promise<Prisma.StudentEntitlementWhereInput> {
   const policy = await getPremiumPolicy().catch(() => null);
@@ -110,7 +116,7 @@ export async function buildStudentWhere(p: StudentListParams, now: Date, scope?:
 
   if (p.access !== "all" && !scope) {
     const premium: Prisma.StudentWhereInput = { entitlements: { some: await premiumEntitlementWhere(now) } };
-    const trial: Prisma.StudentWhereInput = { premiumTrial: { is: { startedAt: { lte: now }, endsAt: { gt: now } } } };
+    const trial: Prisma.StudentWhereInput = { premiumTrials: { some: { ...(await primaryTrialWhere()), startedAt: { lte: now }, endsAt: { gt: now } } } };
     if (p.access === "premium") and.push(premium);
     if (p.access === "trial") and.push(trial, { NOT: premium });
     if (p.access === "free") and.push({ NOT: premium }, { NOT: trial });
@@ -147,7 +153,7 @@ export async function loadStudentList(p: StudentListParams, now: Date = new Date
       lastLoginAt: true,
       _count: { select: { testAttempts: true } },
       examEnrollments: { select: { exam: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } },
-      premiumTrial: { select: { startedAt: true, endsAt: true } },
+      premiumTrials: { where: await primaryTrialWhere(), select: { startedAt: true, endsAt: true } },
     },
   });
 
@@ -171,7 +177,7 @@ export async function loadStudentList(p: StudentListParams, now: Date = new Date
   const seenMap = new Map(seen.map((r) => [r.studentId, r._max.lastSeenAt]));
 
   const rows = students.map((s) => {
-    const trialActive = Boolean(s.premiumTrial && s.premiumTrial.startedAt <= now && s.premiumTrial.endsAt > now);
+    const trialActive = s.premiumTrials.some((t) => t.startedAt <= now && t.endsAt > now);
     const access: StudentAccessLabel | null = scope ? null : premiumIds.has(s.id) ? "PREMIUM" : trialActive ? "TRIAL" : "FREE";
     const lastSeen = seenMap.get(s.id) ?? null;
     const lastActivity = [lastSeen, s.lastLoginAt].filter((d): d is Date => d instanceof Date).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;

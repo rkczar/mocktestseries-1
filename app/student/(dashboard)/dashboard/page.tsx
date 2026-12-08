@@ -45,7 +45,8 @@ export const metadata = { title: "Dashboard — Mock Test Series.in" };
 export default async function StudentDashboardPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const student = await requireStudentOrLogin();
   // Arrived from a Premium lock: show trial / upgrade options right away.
-  const premiumLocked = (await searchParams).premium === "locked";
+  const sp = await searchParams;
+  const premiumLocked = sp.premium === "locked";
   const cookieStore = await cookies();
   const requestedExamId = cookieStore.get(ACTIVE_EXAM_COOKIE)?.value;
 
@@ -76,6 +77,8 @@ export default async function StudentDashboardPage({ searchParams }: { searchPar
   // If only one Exam is enrolled it's auto-selected; if multiple, the cookie
   // (last switch, if it's still one of this student's enrollments) wins;
   // otherwise the oldest active enrollment (getEnrolledExams order) is the default.
+  // Another exam's Premium lock names its exam (lib/payments/access.ts premiumLockedHref); enrolled exams only.
+  const lockedExamId = premiumLocked && typeof sp.exam === "string" && enrolledExams.some((e) => e.id === sp.exam) ? sp.exam : null;
   const activeExamId =
     requestedExamId && enrolledExams.some((e) => e.id === requestedExamId) ? requestedExamId : (enrolledExams[0]?.id ?? null);
 
@@ -107,18 +110,21 @@ export default async function StudentDashboardPage({ searchParams }: { searchPar
     getTrialStatus(student.id).catch(() => null),
     getPremiumPolicy(),
   ]);
+  // Each exam has its own trial: the primary policy exam's (above) and, on another exam's dashboard, that exam's.
+  const trialByExam = new Map<string, Awaited<ReturnType<typeof getTrialStatus>> | null>();
+  if (premiumPolicy.examId) trialByExam.set(premiumPolicy.examId, trialStatus);
+  if (activeExamId && activeExamId !== premiumPolicy.examId) trialByExam.set(activeExamId, await getTrialStatus(student.id, undefined, activeExamId).catch(() => null));
   // Server-rendered per exam; the client picks the active exam's card, so an
   // exam switch never shows another exam's access state.
-  // The trial belongs to the Premium policy exam only.
   const upgradeBlockVisible = layout.some((b) => b.id === "premium-upgrade" && b.visible);
   const showsUpgrade = (s: (typeof accessSummaries)[number]) =>
-    upgradeBlockVisible && shouldShowUpgradeBanner(s, s.exam.id === premiumPolicy.examId ? trialStatus : null);
+    upgradeBlockVisible && shouldShowUpgradeBanner(s, trialByExam.get(s.exam.id) ?? null);
   const accessPanels = Object.fromEntries(
     accessSummaries.map((s) => [s.exam.id, <AccessPanel key={s.exam.id} summary={s} upsellElsewhere={showsUpgrade(s)} />])
   );
   const upgradeBanners = Object.fromEntries(
     accessSummaries.flatMap((s) =>
-      showsUpgrade(s) ? [[s.exam.id, <UpgradeBanner key={s.exam.id} summary={s} trial={s.exam.id === premiumPolicy.examId ? trialStatus : null} />]] : []
+      showsUpgrade(s) ? [[s.exam.id, <UpgradeBanner key={s.exam.id} summary={s} trial={trialByExam.get(s.exam.id) ?? null} />]] : []
     )
   );
   const coveredProductIds = accessSummaries.flatMap((s) => (s.state === "ACTIVE" ? (s.entitlement?.productIds ?? []) : []));
@@ -194,9 +200,10 @@ export default async function StudentDashboardPage({ searchParams }: { searchPar
       {/* GA4 sign_up once per new account (server-claimed, lib/signup-tracking.ts), tagged with the exam it landed in. */}
       {signup ? <TrackOnce event="sign_up" onceKey={`sign_up:${student.id}`} params={{ exam_code: enrolledExams.find((e) => e.id === activeExamId)?.code ?? null }} /> : null}
       {/* Keyed: arriving at ?premium=locked from the dashboard itself must remount it, or the once-per-mount claim never runs. */}
-      {/* The trial belongs to the Premium policy exam: never prompt on another exam's dashboard. */}
+      {/* The primary policy exam keeps its entry popup; another exam (its own trial, if its policy has one) is offered only from its Premium lock. */}
       {needsExamChoice ? <ExamEnrollPopup exams={popupExams} /> : null}
-      {!needsExamChoice && (!activeExamId || !premiumPolicy.examId || activeExamId === premiumPolicy.examId) ? <TrialPopup key={premiumLocked ? "locked" : "entry"} force={premiumLocked} /> : null}
+      {!needsExamChoice && !(lockedExamId && lockedExamId !== premiumPolicy.examId) && (!activeExamId || !premiumPolicy.examId || activeExamId === premiumPolicy.examId) ? <TrialPopup key={premiumLocked ? "locked" : "entry"} force={premiumLocked} /> : null}
+      {!needsExamChoice && lockedExamId && lockedExamId !== premiumPolicy.examId ? <TrialPopup key={`locked-${lockedExamId}`} force examId={lockedExamId} /> : null}
     </div>
   );
 }

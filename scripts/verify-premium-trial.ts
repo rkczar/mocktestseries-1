@@ -229,7 +229,7 @@ async function main() {
   check("From a Premium lock (force): popup shows current state", (await trialLib.claimTrialPopup(N.id, { force: true }))?.state === "WELCOME");
   const t0 = Date.now();
   const started = await trialLib.startPremiumTrial(N.id);
-  const row = await prisma.studentPremiumTrial.findUniqueOrThrow({ where: { studentId: N.id } });
+  const row = await prisma.studentPremiumTrial.findFirstOrThrow({ where: { studentId: N.id } });
   check("Explicit start: trial created", started.ok && started.started === true);
   check("Exactly 48 hours from activation", row.endsAt.getTime() - row.startedAt.getTime() === 48 * HOUR && row.startedAt.getTime() >= t0 - 1000);
   check("Verified mobile stored for one-trial-per-number", row.mobile === N.mobile);
@@ -237,7 +237,7 @@ async function main() {
   check("Trial unlocks Subject Test, Custom Module, Live CBT, legacy mock", (await allowed(N.id, D("SUBJECT_TEST", null))) && (await allowed(N.id, D("CUSTOM_MODULE", null, { testSeriesId: null, accessType: "FREE" }))) && (await allowed(N.id, D("MOCK_TEST", liveCbt.id, liveCbt))) && (await allowed(N.id, D("MOCK_TEST", legacyFreeMock.id, legacyFreeMock))));
   const again = await trialLib.startPremiumTrial(N.id);
   check("Second click: same trial, not restarted", again.ok && again.started === false && again.endsAt.getTime() === row.endsAt.getTime());
-  check("Trial is server-side (a fresh access load sees the same window)", (await access.loadAccessContext(N.id)).trial?.endsAt.getTime() === row.endsAt.getTime());
+  check("Trial is server-side (a fresh access load sees the same window)", (await access.loadAccessContext(N.id)).trials?.[0]?.endsAt.getTime() === row.endsAt.getTime());
   const conc = await Promise.all(Array.from({ length: 6 }, () => trialLib.startPremiumTrial(X.id)));
   const xRows = await prisma.studentPremiumTrial.findMany({ where: { studentId: X.id } });
   check("Concurrent activation (6 at once): exactly one row", xRows.length === 1);
@@ -275,7 +275,7 @@ async function main() {
   check("Trial student started a timed Premium PYQ and an untimed Subject Test", Boolean(timed.id) && Boolean(untimed.id));
   const shift = async (endedMinutesAgo: number, durationMinutes = 600) => {
     const endsAt = new Date(Date.now() - endedMinutesAgo * 60_000);
-    await prisma.studentPremiumTrial.update({ where: { studentId: G.id }, data: { startedAt: new Date(endsAt.getTime() - 48 * HOUR), endsAt } });
+    await prisma.studentPremiumTrial.updateMany({ where: { studentId: G.id }, data: { startedAt: new Date(endsAt.getTime() - 48 * HOUR), endsAt } });
     // the attempts started 10 min before the trial ended; give the timed one a long limit so it hasn't timed out
     await prisma.testAttempt.update({ where: { id: timed.id }, data: { startedAt: new Date(endsAt.getTime() - 10 * 60_000), durationMinutes } });
     await prisma.testAttempt.update({ where: { id: untimed.id }, data: { startedAt: new Date(endsAt.getTime() - 10 * 60_000) } });
@@ -331,7 +331,7 @@ async function main() {
   check("During the trial: save works", (await save(A.id, aTimed.id, qT)) === "OK");
   const shiftA = async (endedMinutesAgo: number, startedBeforeEndMinutes = 10, timedLimit = 600) => {
     const endsAt = new Date(Date.now() - endedMinutesAgo * 60_000);
-    await prisma.studentPremiumTrial.update({ where: { studentId: A.id }, data: { startedAt: new Date(endsAt.getTime() - 48 * HOUR), endsAt } });
+    await prisma.studentPremiumTrial.updateMany({ where: { studentId: A.id }, data: { startedAt: new Date(endsAt.getTime() - 48 * HOUR), endsAt } });
     const startedAt = new Date(endsAt.getTime() - startedBeforeEndMinutes * 60_000);
     await prisma.testAttempt.update({ where: { id: aTimed.id }, data: { startedAt, durationMinutes: timedLimit } });
     await prisma.testAttempt.update({ where: { id: aUntimed.id }, data: { startedAt } });
@@ -386,7 +386,7 @@ async function main() {
   check("Pre-enforcement attempt keeps continuing (access allowed via grace)", (await access.getAttemptAnswerAccess(S.id, { ...(await attemptRow(legacyAttempt.id)), id: legacyAttempt.id })) === null && preQ === 0);
 
   console.log("\n8. Expired trial popups and results");
-  await prisma.studentPremiumTrial.update({ where: { studentId: N.id }, data: { startedAt: new Date(Date.now() - 50 * HOUR), endsAt: new Date(Date.now() - 2 * HOUR) } });
+  await prisma.studentPremiumTrial.updateMany({ where: { studentId: N.id }, data: { startedAt: new Date(Date.now() - 50 * HOUR), endsAt: new Date(Date.now() - 2 * HOUR) } });
   await prisma.studentTrialNotice.deleteMany({ where: { studentId: N.id, kind: { startsWith: "POPUP" } } });
   check("Expired trial: EXPIRED popup", (await trialLib.claimTrialPopup(N.id))?.state === "EXPIRED");
   check("…at most once per day", (await trialLib.claimTrialPopup(N.id)) === null);
@@ -410,7 +410,7 @@ async function main() {
   await trialLib.runTrialReminders();
   check("Sweeps don't duplicate 'started'", (await prisma.emailDeliveryLog.count({ where: { studentId: R.id, templateKey: "TRIAL_STARTED" } })) === 1);
   check("No countdown email while > 24h left", (await prisma.emailDeliveryLog.count({ where: { studentId: R.id, templateKey: { in: ["TRIAL_ENDS_24H", "TRIAL_ENDS_6H", "TRIAL_ENDS_1H"] } } })) === 0);
-  const rRow = await prisma.studentPremiumTrial.findUniqueOrThrow({ where: { studentId: R.id } });
+  const rRow = await prisma.studentPremiumTrial.findFirstOrThrow({ where: { studentId: R.id } });
   await prisma.studentPremiumTrial.update({ where: { id: rRow.id }, data: { startedAt: new Date(Date.now() - 43 * HOUR), endsAt: new Date(Date.now() + 5 * HOUR) } });
   await trialLib.runTrialReminders();
   check("Late sweep at 5h left: only the 6h email (24h recorded silently)", (await prisma.emailDeliveryLog.count({ where: { studentId: R.id, templateKey: "TRIAL_ENDS_6H" } })) === 1 && (await prisma.emailDeliveryLog.count({ where: { studentId: R.id, templateKey: "TRIAL_ENDS_24H" } })) === 0);
@@ -426,7 +426,7 @@ async function main() {
   check("Email carries the student's real trial end time", typeof (rLog.variables as { trialEndsAt?: string })?.trialEndsAt === "string");
   check("Students without a trial get no trial email", (await prisma.emailDeliveryLog.count({ where: { studentId: { in: [S.id, U.id, M.id] }, templateKey: { in: ["TRIAL_STARTED", "TRIAL_ENDS_24H", "TRIAL_ENDS_6H", "TRIAL_ENDS_1H", "TRIAL_EXPIRED"] } } })) === 0);
   // paid during trial → no reminders
-  await prisma.studentPremiumTrial.update({ where: { studentId: X.id }, data: { startedAt: new Date(Date.now() - 40 * HOUR), endsAt: new Date(Date.now() + 8 * HOUR) } });
+  await prisma.studentPremiumTrial.updateMany({ where: { studentId: X.id }, data: { startedAt: new Date(Date.now() - 40 * HOUR), endsAt: new Date(Date.now() + 8 * HOUR) } });
   await prisma.studentEntitlement.create({ data: { studentId: X.id, productId: premium.id, source: "PURCHASE", startsAt: new Date(), expiresAt: new Date(Date.now() + 100 * 24 * HOUR) } });
   const beforeX = await prisma.emailDeliveryLog.count({ where: { studentId: X.id, templateKey: { in: ["TRIAL_ENDS_24H", "TRIAL_ENDS_6H", "TRIAL_ENDS_1H", "TRIAL_EXPIRED"] } } });
   const sweep = await trialLib.runTrialReminders();
@@ -434,7 +434,7 @@ async function main() {
   check("Paid during trial: phase PAID, no popup", (await trialLib.getTrialStatus(X.id)).phase === "PAID" && (await trialLib.claimTrialPopup(X.id, { force: true })) === null);
   await setPolicy({ reminders: { started: true, h24: true, h6: false, h1: true, expired: true } });
   const sTrial = await trialLib.startPremiumTrial(S.id);
-  await prisma.studentPremiumTrial.update({ where: { studentId: S.id }, data: { startedAt: new Date(Date.now() - 44 * HOUR), endsAt: new Date(Date.now() + 4 * HOUR) } });
+  await prisma.studentPremiumTrial.updateMany({ where: { studentId: S.id }, data: { startedAt: new Date(Date.now() - 44 * HOUR), endsAt: new Date(Date.now() + 4 * HOUR) } });
   await trialLib.runTrialReminders();
   check("Disabled reminder type (6h) is not emailed", sTrial.ok && (await prisma.emailDeliveryLog.count({ where: { studentId: S.id, templateKey: "TRIAL_ENDS_6H" } })) === 0);
   await setPolicy({ reminders: { started: true, h24: true, h6: true, h1: true, expired: true } });

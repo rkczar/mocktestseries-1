@@ -37,7 +37,7 @@ export function PremiumAccessComparison({ summary, className }: { summary: Premi
       key: "validity",
       feature: "Validity",
       free: "Forever",
-      trial: t(`${trialLengthText(summary.trialHours)}, once per student`),
+      trial: t(`${trialLengthText(summary.trialHours)}, once per student per exam`),
       premium: summary.premiumPlan?.accessDuration ?? "—",
     },
     ...(freeTests.length > 0 ? [{ key: "free-tests", feature: `Selected free tests (${freeTests.join(" · ")})`, free: true, trial: t(true), premium: true } as Row] : []),

@@ -3,7 +3,7 @@ import { isPlatformOpen } from "@/lib/platform-controls";
 import { EntitlementStatus, type Product, type StudentEntitlement } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getPaymentModeForStudent, type PaymentMode } from "@/lib/payments/settings";
-import { getPremiumPolicyRuntime, type PremiumPolicyRuntime } from "@/lib/premium-policy";
+import { getExamPolicyRuntimes, getPremiumPolicyRuntime, type PremiumPolicyRuntime } from "@/lib/premium-policy";
 import { PREMIUM_LOCKED_HREF } from "@/lib/plans-path";
 
 /**
@@ -79,6 +79,8 @@ export interface AccessResult {
   viaGrace?: boolean;
   /** Premium denial for a student who has never started the one-time trial while the trial is ON (the dashboard popup can offer it). */
   trialUnused?: boolean;
+  /** Set only for another exam's policy (not the primary): the exam whose own trial the lock offers. */
+  trialExamId?: string;
 }
 
 export type ProductRow = Pick<
@@ -96,8 +98,10 @@ export interface AccessContext {
   purchasesPaused?: boolean;
   /** Premium Access Enforcement in force (null/absent = legacy rules only). */
   policy?: PremiumPolicyRuntime | null;
-  /** The student's one-time Premium Trial window, if ever started (only loaded while enforcement is ON). */
-  trial?: TrialWindow | null;
+  /** Exam policies in force for other exams (e.g. UPSC CMS), keyed by exam id. Never the primary policy's exam. */
+  examPolicies?: ReadonlyMap<string, PremiumPolicyRuntime> | null;
+  /** The student's Premium Trial windows, at most one per exam (only loaded while a policy is ON). */
+  trials?: readonly TrialWindow[] | null;
 }
 
 export interface TrialWindow {
@@ -136,10 +140,16 @@ export async function loadAccessContext(studentId: string, now: Date = new Date(
     isPlatformOpen("payments"),
     getPremiumPolicyRuntime(),
   ]);
-  const trial = policy
-    ? await prisma.studentPremiumTrial.findUnique({ where: { studentId }, select: { examId: true, startedAt: true, endsAt: true } })
-    : null;
-  return { mode, products, entitlements, now, purchasesPaused: !paymentsOpen, policy, trial };
+  const examPolicies = await getExamPolicyRuntimes(policy);
+  const trials = policy || examPolicies.size > 0 ? await prisma.studentPremiumTrial.findMany({ where: { studentId }, select: { examId: true, startedAt: true, endsAt: true } }) : null;
+  return { mode, products, entitlements, now, purchasesPaused: !paymentsOpen, policy, trials, examPolicies };
+}
+
+/** The Premium policy in force for `examId`: the primary policy if it is that exam's, else that exam's own policy. */
+export function policyFor(ctx: Pick<AccessContext, "policy" | "examPolicies">, examId: string): PremiumPolicyRuntime | null {
+  if (ctx.policy?.active && ctx.policy.examId === examId) return ctx.policy;
+  const p = ctx.examPolicies?.get(examId);
+  return p?.active ? p : null;
 }
 
 /** Does `product` unlock `content`? */
@@ -180,7 +190,8 @@ function ref(p: ProductRow): AccessProductRef {
 export function evaluateContentAccess(ctx: AccessContext, c: ContentDescriptor): AccessResult {
   const base = { mode: ctx.mode, products: [] as AccessProductRef[], expiresAt: null, purchasesPaused: false };
   if (ctx.mode === "FREE") return { ...base, status: "FREE_ACCESS", allowed: true };
-  if (ctx.policy?.active && c.examId === ctx.policy.examId) return evaluatePremiumPolicy(ctx, ctx.policy, c);
+  const policy = policyFor(ctx, c.examId);
+  if (policy) return evaluatePremiumPolicy(ctx, policy, c);
 
   const covering = ctx.products.filter((p) => productCovers(p, c));
   if (covering.some((p) => p.accessType === "FREE")) return { ...base, status: "FREE_ACCESS", allowed: true };
@@ -225,9 +236,14 @@ export function evaluateContentAccess(ctx: AccessContext, c: ContentDescriptor):
 
 /** Is this item one of the admin-selected free offerings? */
 export function isPolicyFreeContent(policy: PremiumPolicyRuntime, c: ContentDescriptor): boolean {
-  if (c.kind === "PREVIOUS_YEAR_PAPER") return Boolean(c.id) && c.id === policy.freePyqId;
+  if (c.kind === "PREVIOUS_YEAR_PAPER") return Boolean(c.id) && (c.id === policy.freePyqId || (policy.freePyqIds?.has(c.id!) ?? false));
   if (c.kind === "MOCK_TEST") return Boolean(c.id) && policy.freeMockTestIds.has(c.id!);
   return false;
+}
+
+/** The student's trial for this exam (one per exam), if ever started. */
+export function trialFor(ctx: Pick<AccessContext, "trials">, examId: string): TrialWindow | null {
+  return ctx.trials?.find((t) => t.examId === examId) ?? null;
 }
 
 export function trialIsActive(trial: TrialWindow | null | undefined, examId: string, now: Date): trial is TrialWindow {
@@ -261,12 +277,15 @@ function evaluatePremiumPolicy(ctx: AccessContext, policy: PremiumPolicyRuntime,
     .filter((p) => isPurchasable(p, ctx.now))
     .sort((a, b) => Number(policy.premiumProductIds.has(b.id)) - Number(policy.premiumProductIds.has(a.id)))
     .map(ref);
-  if (trialIsActive(ctx.trial, policy.examId, ctx.now)) {
-    return { ...base, status: "ACTIVE_SUBSCRIPTION", allowed: true, viaTrial: true, expiresAt: ctx.trial.endsAt, products: purchasable };
+  const trial = trialFor(ctx, policy.examId);
+  if (trialIsActive(trial, policy.examId, ctx.now)) {
+    return { ...base, status: "ACTIVE_SUBSCRIPTION", allowed: true, viaTrial: true, expiresAt: trial.endsAt, products: purchasable };
   }
 
   const purchasesPaused = ctx.mode === "MAINTENANCE" || ctx.purchasesPaused === true;
-  const trialUnused = policy.trialEnabled && !ctx.trial;
+  const trialUnused = policy.trialEnabled && !trial;
+  // The primary (RUHS) lock link stays exactly as before; another exam's lock names its exam.
+  const trialExamId = trialUnused && ctx.policy !== policy ? policy.examId : undefined;
   const expired = ents.filter((e) => e.expiresAt !== null && e.expiresAt <= ctx.now);
   if (expired.length > 0) {
     return {
@@ -278,8 +297,8 @@ function evaluatePremiumPolicy(ctx: AccessContext, policy: PremiumPolicyRuntime,
       products: purchasable,
     };
   }
-  if (purchasable.length > 0) return { ...base, status: "PAYMENT_REQUIRED", allowed: false, purchasesPaused, products: purchasable, trialUnused };
-  return { ...base, status: "NOT_AVAILABLE", allowed: false, purchasesPaused, trialUnused };
+  if (purchasable.length > 0) return { ...base, status: "PAYMENT_REQUIRED", allowed: false, purchasesPaused, products: purchasable, trialUnused, trialExamId };
+  return { ...base, status: "NOT_AVAILABLE", allowed: false, purchasesPaused, trialUnused, trialExamId };
 }
 
 /** Minimal attempt shape the grace rules need (TestAttempt rows satisfy it). */
@@ -304,14 +323,16 @@ export const DEFAULT_ATTEMPT_GRACE_MINUTES = 60;
  * minutes after the cut-off. Never starts anything new.
  */
 export function attemptGraceAllows(ctx: AccessContext, c: ContentDescriptor, attempt: GraceAttempt, denied?: AccessResult): boolean {
-  const policy = ctx.policy?.active && c.examId === ctx.policy.examId ? ctx.policy : null;
+  const policy = policyFor(ctx, c.examId);
   const untimed = attempt.durationMode === "UNLIMITED";
   const graceMs = (policy?.attemptGraceMinutes ?? DEFAULT_ATTEMPT_GRACE_MINUTES) * 60_000;
   const within = (cutoff: Date) => attempt.startedAt < cutoff && (!untimed || ctx.now.getTime() < cutoff.getTime() + graceMs);
   if (policy) {
-    const trial = ctx.trial;
+    const trial = trialFor(ctx, policy.examId);
     if (trial && trial.examId === policy.examId && attempt.startedAt >= trial.startedAt && within(trial.endsAt)) return true;
-    if (policy.enforcedSince && within(policy.enforcedSince) && evaluateContentAccess({ ...ctx, policy: null, trial: null }, c).allowed) return true;
+    // Legacy rules for this exam only (other exams' policies stay as they are).
+    const legacy = { ...ctx, trials: null, policy: ctx.policy === policy ? null : ctx.policy, examPolicies: ctx.policy === policy ? ctx.examPolicies : null };
+    if (policy.enforcedSince && within(policy.enforcedSince) && evaluateContentAccess(legacy, c).allowed) return true;
   }
   const result = denied ?? evaluateContentAccess(ctx, c);
   if (result.status === "EXPIRED" && result.expiresAt && within(result.expiresAt)) return true;
@@ -476,11 +497,11 @@ export async function canStudentAccessProduct(studentId: string, productId: stri
     const ctx = await loadAccessContext(studentId, now);
     const content0 = { kind: "MOCK_TEST" as const, id: mock.id, examId: mock.examId, testSeriesId: mock.testSeriesId, accessType: mock.accessType };
     // Under Premium Access Enforcement only the admin-selected free offerings are free; the legacy flag is ignored.
-    const underPolicy = Boolean(ctx.policy?.active && mock.examId === ctx.policy.examId);
-    if (underPolicy ? isPolicyFreeContent(ctx.policy!, content0) : mock.accessType === "FREE") return { ...base, status: "FREE_ACCESS", allowed: true };
+    const examPolicy = policyFor(ctx, mock.examId);
+    if (examPolicy ? isPolicyFreeContent(examPolicy, content0) : mock.accessType === "FREE") return { ...base, status: "FREE_ACCESS", allowed: true };
     // A trial never counts as "already covered": trial students can still buy.
     const content = evaluateContentAccess(
-      { ...ctx, trial: null, products: ctx.products.filter((p) => p.id !== product.id) },
+      { ...ctx, trials: null, products: ctx.products.filter((p) => p.id !== product.id) },
       content0
     );
     if (content.status === "ACTIVE_SUBSCRIPTION") {
@@ -504,6 +525,11 @@ export async function canStudentAccessProduct(studentId: string, productId: stri
   return { ...base, status: "PAYMENT_REQUIRED", allowed: false };
 }
 
+/** The dashboard trial/Premium popup for this lock: the primary exam's (unchanged URL) or another exam's own. */
+export function premiumLockedHref(a: Pick<AccessResult, "trialExamId">): string {
+  return a.trialExamId ? `${PREMIUM_LOCKED_HREF}&exam=${encodeURIComponent(a.trialExamId)}` : PREMIUM_LOCKED_HREF;
+}
+
 /** Where to send a student who was denied: the single unlocking product's checkout, else the plans list. */
 export function paywallHref(a: AccessResult, content?: ContentDescriptor): string {
   // Premium content. Trial never used: the dashboard popup offers the free
@@ -512,7 +538,7 @@ export function paywallHref(a: AccessResult, content?: ContentDescriptor): strin
   // to the Premium plan's checkout (products are sorted Premium-first;
   // checkout shows "Continue" to an owner, so nobody re-buys), else the plans.
   if (a.premium && (a.status === "PAYMENT_REQUIRED" || a.status === "NOT_AVAILABLE")) {
-    if (a.trialUnused) return PREMIUM_LOCKED_HREF;
+    if (a.trialUnused) return premiumLockedHref(a);
     return !a.purchasesPaused && a.products.length > 0 ? `/student/checkout/${encodeURIComponent(a.products[0].code)}` : "/student/plans?locked=1";
   }
   if (!a.purchasesPaused && a.products.length === 1) return `/student/checkout/${encodeURIComponent(a.products[0].code)}`;

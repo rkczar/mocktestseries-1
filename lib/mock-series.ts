@@ -2,8 +2,8 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { getPaymentMode, getPaymentModeForStudent, type PaymentMode } from "@/lib/payments/settings";
 import { computeProductPrice, describeAccessDuration, type ProductPrice } from "@/lib/payments/pricing";
-import { canStudentAccessProduct, evaluateContentAccess, loadAccessContext, type AccessContext } from "@/lib/payments/access";
-import { getPremiumPolicy, getPremiumPolicyRuntime } from "@/lib/premium-policy";
+import { canStudentAccessProduct, evaluateContentAccess, loadAccessContext, policyFor, type AccessContext } from "@/lib/payments/access";
+import { getExamPolicyRuntimes, getPolicyForExam, getPremiumPolicyRuntime } from "@/lib/premium-policy";
 import { deriveMockTestAvailability, type MockTestAvailability } from "@/lib/mock-test-schedule";
 import { getAiSettings } from "@/lib/ai-settings";
 import { formatInr } from "@/lib/payments/money";
@@ -72,8 +72,9 @@ export async function getExamMockSeries(examId: string, now: Date = new Date()):
   // Premium Access Enforcement: a test's displayed access is the policy's (only the
   // selected free tests are Free), never the legacy per-test flag. FREE payment mode
   // keeps the flags as before.
-  const policy = await getPremiumPolicyRuntime();
-  const policyFree = policy && policy.examId === examId && (await getPaymentMode()) !== "FREE" ? policy.freeMockTestIds : null;
+  const primary = await getPremiumPolicyRuntime();
+  const policy = primary?.examId === examId ? primary : ((await getExamPolicyRuntimes(primary)).get(examId) ?? null);
+  const policyFree = policy && (await getPaymentMode()) !== "FREE" ? policy.freeMockTestIds : null;
 
   const mocks = await prisma.mockTest.findMany({
     where: { testSeriesId: series.id, status: "PUBLISHED" },
@@ -284,11 +285,20 @@ export async function getPlanComparison(
         })
       : base.products;
   // Premium Access Enforcement applies to this public summary too (no trial: a visitor has none).
-  const ctx: AccessContext = { mode: "PAID", products, entitlements: [], now: new Date(), policy: base.policy ?? (await getPremiumPolicyRuntime()), trial: null };
+  const primaryPolicy = base.policy ?? (await getPremiumPolicyRuntime());
+  const ctx: AccessContext = {
+    mode: "PAID",
+    products,
+    entitlements: [],
+    now: new Date(),
+    policy: primaryPolicy,
+    examPolicies: base.examPolicies ?? (await getExamPolicyRuntimes(primaryPolicy)),
+    trials: null,
+  };
   const freeFor = (c: Parameters<typeof evaluateContentAccess>[1]) => evaluateContentAccess(ctx, c).allowed;
 
   // Premium Access Enforcement: exactly the admin-selected free paper is free (if any).
-  const underPolicy = Boolean(ctx.policy?.active && ctx.policy.examId === examId);
+  const underPolicy = Boolean(policyFor(ctx, examId));
   const freePaperRows = underPolicy ? papers.filter((p) => freeFor({ kind: "PREVIOUS_YEAR_PAPER", id: p.id, examId })) : [];
   const freePapers = underPolicy ? freePaperRows.length : null;
   // Titles for accurate "free" wording (homepage cards): the free paper(s) and the fixed free Subject Mock.
@@ -359,7 +369,7 @@ export interface PolicyFreeTitles {
 }
 
 async function getPolicyFreeTitles(paperIds: string[], examId: string): Promise<PolicyFreeTitles> {
-  const policy = await getPremiumPolicy();
+  const policy = await getPolicyForExam(examId);
   const [papers, subject] = await Promise.all([
     paperIds.length ? prisma.previousYearPaper.findMany({ where: { id: { in: paperIds } }, select: { title: true } }) : [],
     policy.freeSubjectMockTestId

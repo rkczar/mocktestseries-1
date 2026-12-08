@@ -35,6 +35,8 @@ export interface PremiumPolicy {
   /** Products whose active entitlement counts as Premium (unlocks every test of the exam). */
   premiumProductIds: string[];
   freePyqId: string | null;
+  /** Additional free PYQ papers (exam policies, e.g. UPSC CMS 2026 Paper I + II). The primary policy leaves this empty. */
+  freePyqIds: string[];
   freeMockTestId: string | null;
   freeSubjectMockTestId: string | null;
   /** Extra Live CBT tests (enrollment-enabled mocks) that stay free; every other Live CBT is Premium. */
@@ -60,6 +62,7 @@ export const DEFAULT_PREMIUM_POLICY: PremiumPolicy = {
   examId: null,
   premiumProductIds: [],
   freePyqId: null,
+  freePyqIds: [],
   freeMockTestId: null,
   freeSubjectMockTestId: null,
   freeLiveCbtMockTestIds: [],
@@ -102,6 +105,7 @@ export function parsePremiumPolicy(raw: unknown): PremiumPolicy {
     examId: strOrNull(r.examId),
     premiumProductIds: strList(r.premiumProductIds),
     freePyqId: strOrNull(r.freePyqId),
+    freePyqIds: strList(r.freePyqIds),
     freeMockTestId: strOrNull(r.freeMockTestId),
     freeSubjectMockTestId: strOrNull(r.freeSubjectMockTestId),
     freeLiveCbtMockTestIds: strList(r.freeLiveCbtMockTestIds),
@@ -129,6 +133,7 @@ export interface PremiumPolicyRuntime {
   examId: string;
   premiumProductIds: ReadonlySet<string>;
   freePyqId: string | null;
+  freePyqIds: ReadonlySet<string>;
   freeMockTestIds: ReadonlySet<string>;
   enforcedSince: Date | null;
   attemptGraceMinutes: number;
@@ -148,6 +153,7 @@ export function toPolicyRuntime(p: PremiumPolicy): PremiumPolicyRuntime | null {
     examId: p.examId!,
     premiumProductIds: new Set(p.premiumProductIds),
     freePyqId: p.freePyqId,
+    freePyqIds: new Set(p.freePyqIds),
     freeMockTestIds: new Set(free),
     enforcedSince: p.enforcedSince ? new Date(p.enforcedSince) : null,
     attemptGraceMinutes: p.attemptGraceMinutes,
@@ -159,6 +165,7 @@ let cache: { at: number; value: PremiumPolicy } | null = null;
 
 export function bumpPremiumPolicyCache() {
   cache = null;
+  examCache = null;
 }
 
 /**
@@ -187,6 +194,76 @@ export async function savePremiumPolicy(next: PremiumPolicy, actorId: string | u
 }
 
 /**
+ * Exam policies: one extra Setting row per additional exam
+ * (`access.premium_policy.exam.<examId>`), same JSON shape and parser as the
+ * primary row. An exam policy may run its own Free Trial (one per student per
+ * exam, offered from that exam's Premium lock) and its own "Till Exam" date and
+ * plans; popups and reminders stay with the primary row and are always OFF
+ * here, so the primary policy (RUHS) behaves exactly as before. A row whose exam is the
+ * primary policy's exam is ignored (the primary row wins).
+ */
+export const EXAM_POLICY_KEY_PREFIX = `${PREMIUM_POLICY_KEY}.exam.`;
+
+export function examPolicyKey(examId: string): string {
+  return `${EXAM_POLICY_KEY_PREFIX}${examId}`;
+}
+
+/** Parse an exam-policy row: exam fixed by the key, popups and reminders forced off. */
+export function parseExamPolicy(examId: string, raw: unknown): PremiumPolicy {
+  const p = parsePremiumPolicy(raw);
+  return {
+    ...p,
+    examId,
+    popups: { ...p.popups, welcome: false, activeDaily: false, expired: false },
+    reminders: Object.fromEntries(REMINDER_KINDS.map((k) => [k, false])) as Record<ReminderKind, boolean>,
+  };
+}
+
+let examCache: { at: number; value: Map<string, PremiumPolicy> } | null = null;
+
+/** Every exam-policy row (not the primary), keyed by exam id. Cached like the primary policy. */
+export async function getExamPolicies(opts: { fresh?: boolean } = {}): Promise<Map<string, PremiumPolicy>> {
+  if (!opts.fresh && examCache && Date.now() - examCache.at < CACHE_TTL_MS) return examCache.value;
+  const rows = await prisma.setting.findMany({ where: { key: { startsWith: EXAM_POLICY_KEY_PREFIX } } });
+  const value = new Map<string, PremiumPolicy>();
+  for (const r of rows) {
+    const examId = r.key.slice(EXAM_POLICY_KEY_PREFIX.length).trim();
+    if (examId) value.set(examId, parseExamPolicy(examId, r.value));
+  }
+  examCache = { at: Date.now(), value };
+  return value;
+}
+
+/** Runtimes of the exam policies in force, excluding the primary policy's exam. */
+export async function getExamPolicyRuntimes(primary?: PremiumPolicyRuntime | null): Promise<Map<string, PremiumPolicyRuntime>> {
+  // The primary policy's stored exam is never governed by an exam-policy row, even while its enforcement is OFF.
+  const primaryExamId = primary?.examId ?? (await getPremiumPolicy()).examId;
+  const out = new Map<string, PremiumPolicyRuntime>();
+  for (const [examId, p] of await getExamPolicies()) {
+    if (examId === primaryExamId) continue;
+    const rt = toPolicyRuntime(p);
+    if (rt) out.set(examId, rt);
+  }
+  return out;
+}
+
+/** The policy that governs `examId`: the primary one if it is that exam's, else its exam policy (may be unset/default). */
+export async function getPolicyForExam(examId: string, opts: { fresh?: boolean } = {}): Promise<PremiumPolicy> {
+  const primary = await getPremiumPolicy(opts);
+  if (primary.examId === examId) return primary;
+  return (await getExamPolicies(opts)).get(examId) ?? parseExamPolicy(examId, null);
+}
+
+export async function saveExamPolicy(examId: string, next: PremiumPolicy, actorId: string | undefined): Promise<PremiumPolicy> {
+  const value = { ...parseExamPolicy(examId, next), updatedAt: new Date().toISOString(), updatedBy: actorId ?? null };
+  const json = JSON.parse(JSON.stringify(value)) as object;
+  const key = examPolicyKey(examId);
+  await prisma.setting.upsert({ where: { key }, update: { value: json }, create: { key, value: json } });
+  examCache = null;
+  return value;
+}
+
+/**
  * End of the configured exam day in IST (23:59:59.999 IST) as a UTC instant,
  * or null when no exam date is configured. "Till Exam" access runs until
  * this instant — the whole exam day is included.
@@ -208,3 +285,7 @@ export function isTillExamProduct(policy: PremiumPolicy, productId: string, now:
 
 export const TILL_EXAM_LABEL = "Till Exam";
 export const TILL_EXAM_SUPPORT_TEXT = "Full Premium Access Until RUHS MO 2026 Exam";
+/** Till-Exam note: the primary (RUHS) text unchanged; another exam's plan names that exam (e.g. "UPSC CMS 2027"). */
+export function tillExamSupportText(otherExamLabel: string | null): string {
+  return otherExamLabel ? `Full Premium Access Until ${otherExamLabel} Exam` : TILL_EXAM_SUPPORT_TEXT;
+}

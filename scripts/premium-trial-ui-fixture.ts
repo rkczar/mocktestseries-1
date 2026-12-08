@@ -181,7 +181,7 @@ async function main() {
   else if (cmd === "cleanup") await cleanup();
   else if (cmd === "policy") await setPolicy(arg === "on");
   else if (cmd === "trial") {
-    const t = await prisma.studentPremiumTrial.findUnique({ where: { studentId: arg } });
+    const t = await prisma.studentPremiumTrial.findFirst({ where: { studentId: arg } });
     console.log(JSON.stringify(t ? { startedAt: t.startedAt, endsAt: t.endsAt, hours: (t.endsAt.getTime() - t.startedAt.getTime()) / HOUR } : null));
   } else {
     console.error("usage: setup | cleanup | policy <on|off> | trial <studentDbId>");

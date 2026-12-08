@@ -625,7 +625,7 @@ model Student {
   paymentOrders     PaymentOrder[]
   payments          Payment[]
   invoices          Invoice[]
-  premiumTrial      StudentPremiumTrial?
+  premiumTrials     StudentPremiumTrial[]
   trialNotices      StudentTrialNotice[]
 
   @@index([status])
@@ -3660,15 +3660,17 @@ model InstagramInsightReport {
 // Access is derived from endsAt vs server time — nothing "expires" a row.
 model StudentPremiumTrial {
   id        String   @id @default(cuid())
-  studentId String   @unique
+  studentId String
   student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  // The exam whose Premium content the trial unlocks (the policy exam at activation).
+  // The exam whose Premium content the trial unlocks. One trial per student per exam.
   examId    String
-  mobile    String?  @unique
+  mobile    String?
   startedAt DateTime @default(now())
   endsAt    DateTime
   createdAt DateTime @default(now())
 
+  @@unique([studentId, examId])
+  @@unique([mobile, examId])
   @@index([endsAt])
 }
 

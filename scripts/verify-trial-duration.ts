@@ -115,7 +115,7 @@ async function main() {
   const D = { kind: "MOCK_TEST", id: paidMock.id, examId: exam.id, testSeriesId: series.id, accessType: "PAID" } as Parameters<typeof access.getContentAccess>[1];
   const allowedAt = async (sid: string, at: Date) => access.evaluateContentAccess(await access.loadAccessContext(sid, at), D).allowed;
   const hoursOf = (r: { startedAt: Date; endsAt: Date }) => (r.endsAt.getTime() - r.startedAt.getTime()) / HOUR;
-  const trialRow = (sid: string) => prisma.studentPremiumTrial.findUniqueOrThrow({ where: { studentId: sid } });
+  const trialRow = (sid: string) => prisma.studentPremiumTrial.findFirstOrThrow({ where: { studentId: sid } });
 
   // An "old" 48-hour trial, started before the admin change (as in production).
   await setPolicy({ examId: exam.id, premiumProductIds: [premium.id], freePyqId: paper.id, freeMockTestId: freeMock.id, trialEnabled: true, trialHours: 48, requireVerifiedMobile: true, enforcementEnabled: true, enforcedSince: new Date(Date.now() - 24 * HOUR).toISOString() });
@@ -197,10 +197,11 @@ async function main() {
   // ---------------- 9. client cannot manipulate ----------------
   console.log("\n9. Client cannot choose the duration or the time");
   const actionSrc = readFileSync(join(__dirname, "../app/student/(dashboard)/dashboard/trial-actions.ts"), "utf8");
-  check("startTrialAction takes no arguments", /export async function startTrialAction\(\)\s*:/.test(actionSrc));
-  check("startTrialAction calls startPremiumTrial(student.id) only (server time)", /startPremiumTrial\(student\.id\)/.test(actionSrc) && !/startPremiumTrial\(student\.id,/.test(actionSrc));
+  // Per-exam trials: the only client argument is which exam (validated id); never a duration or time.
+  check("startTrialAction takes only an optional exam id", /export async function startTrialAction\(examId\?: string\)\s*:/.test(actionSrc));
+  check("startTrialAction passes server time (undefined) to startPremiumTrial", /startPremiumTrial\(student\.id, undefined, exam\)/.test(actionSrc) && /const exam = examArg\(examId\)/.test(actionSrc) && !/startPremiumTrial\(student\.id, (?!undefined)/.test(actionSrc));
   const trialSrc = readFileSync(join(__dirname, "../lib/premium-trial.ts"), "utf8");
-  check("Expiry formula = now + policy.trialHours (fresh policy read)", /endsAt = new Date\(now\.getTime\(\) \+ policy\.trialHours \* HOUR\)/.test(trialSrc) && /getPremiumPolicy\(\{ fresh: true \}\)/.test(trialSrc));
+  check("Expiry formula = now + policy.trialHours (fresh policy read)", /endsAt = new Date\(now\.getTime\(\) \+ policy\.trialHours \* HOUR\)/.test(trialSrc) && /trialPolicy\(examId, \{ fresh: true \}\)/.test(trialSrc) && /examId \? getPolicyForExam\(examId, opts\) : getPremiumPolicy\(opts\)/.test(trialSrc));
 
   // ---------------- 10. premium entitlements ----------------
   console.log("\n10. Premium entitlements are unaffected");

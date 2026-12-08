@@ -12,6 +12,7 @@ import { GroupDiscountPanel, ProductsPanel, CouponsPanel, SubscriptionsPanel, In
 import { GatewayPanel, WebhooksPanel, ReconciliationPanel, AuditPanel, SettingsPanel } from "./_components/panels-ops";
 import { ReadinessPanel } from "./_components/panels-readiness";
 import { FreeAccessPanel } from "./_components/panel-free-access";
+import { ExamPoliciesPanel } from "./_components/panel-exam-policies";
 
 export const metadata = { title: "Payments — Mock Test Series.in Admin" };
 export const dynamic = "force-dynamic";
@@ -76,7 +77,12 @@ export default async function PaymentsControlCenter({ searchParams }: { searchPa
       case "subscriptions":
         return <SubscriptionsPanel filters={filters} />;
       case "free-access":
-        return <FreeAccessPanel canManage={canManage} />;
+        return (
+          <>
+            <FreeAccessPanel canManage={canManage} />
+            <ExamPoliciesPanel canManage={canManage} selectedExamId={typeof sp.policyExam === "string" ? sp.policyExam : null} />
+          </>
+        );
       case "coupons":
         return <CouponsPanel canManage={canManage} />;
       case "invoices":

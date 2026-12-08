@@ -4,7 +4,7 @@ import { getRazorpayConfig } from "@/lib/razorpay-config";
 import { evaluateContentAccess, loadAccessContext, type AccessContext } from "@/lib/payments/access";
 import { getExamMockSeries, getSeriesComparison, getSeriesOffer, mockSeriesPath, type SeriesOffer } from "@/lib/mock-series";
 import { paidBenefits, type OfferDisplayConfig, type OfferDisplayRow } from "@/lib/payments/offer-display-shared";
-import { getPremiumPolicy, isTillExamProduct, TILL_EXAM_LABEL } from "@/lib/premium-policy";
+import { getPolicyForExam, isTillExamProduct, TILL_EXAM_LABEL } from "@/lib/premium-policy";
 
 /**
  * Per-exam Free / Complete / Expired state for the logged-in student — the
@@ -77,7 +77,7 @@ async function summarise(
   const rawOffer = await getSeriesOffer(exam.id, mockSeries?.series.id ?? null, now, studentId);
   // Student-side only: a "Till Exam" Premium plan shows that validity here (the
   // shared offer — homepage included — keeps the product's own label).
-  const policy = await getPremiumPolicy();
+  const policy = await getPolicyForExam(exam.id);
   const offer =
     rawOffer && isTillExamProduct(policy, rawOffer.product.id)
       ? { ...rawOffer, product: { ...rawOffer.product, accessDuration: TILL_EXAM_LABEL } }
@@ -108,7 +108,7 @@ async function summarise(
   // The trial is shown by the dashboard trial popup, never as a purchase here:
   // a trial student still sees this card's Free/Buy state.
   const access = evaluateContentAccess(
-    { ...ctx, trial: null },
+    { ...ctx, trials: null },
     mockSeries
       ? { kind: "MOCK_TEST", id: "__complete_access__", examId: exam.id, testSeriesId: mockSeries.series.id, accessType: "PAID" }
       : { kind: "SUBJECT_TEST", id: null, examId: exam.id }

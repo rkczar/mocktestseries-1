@@ -17,7 +17,8 @@ import { prisma } from "@/lib/prisma";
 import { getRazorpayConfig, getRazorpayCredentials } from "@/lib/razorpay-config";
 import { getPaymentModeForStudent, getPaymentPolicy } from "@/lib/payments/settings";
 import { computeProductPrice, computeAccessWindow, describeAccessDuration, type ProductPrice } from "@/lib/payments/pricing";
-import { examDayEnd, getPremiumPolicy, isTillExamProduct, parsePremiumPolicy, PREMIUM_POLICY_KEY, TILL_EXAM_LABEL, TILL_EXAM_SUPPORT_TEXT } from "@/lib/premium-policy";
+import { examShortName } from "@/lib/exam-editorial-facts";
+import { examDayEnd, examPolicyKey, getPolicyForExam, getPremiumPolicy, isTillExamProduct, parseExamPolicy, parsePremiumPolicy, PREMIUM_POLICY_KEY, tillExamSupportText, TILL_EXAM_LABEL } from "@/lib/premium-policy";
 import { evaluateCoupon, lockCoupon, normalizeCouponCode, COUPON_REJECTION_MESSAGES, type CouponRejection } from "@/lib/payments/coupons";
 import { canStudentAccessProduct, type AccessResult } from "@/lib/payments/access";
 import { issueInvoiceTx } from "@/lib/payments/invoices";
@@ -151,12 +152,13 @@ export function renewalPreview(
 }
 
 export async function getCheckoutQuote(studentId: string, productCode: string, couponInput?: string | null): Promise<CheckoutQuote | null> {
-  const product = await prisma.product.findUnique({ where: { code: productCode }, include: { exam: { select: { name: true } } } });
+  const product = await prisma.product.findUnique({ where: { code: productCode }, include: { exam: { select: { name: true, code: true, year: true } } } });
   if (!product || !product.isActive || !product.isVisible) return null;
   const now = new Date();
   const price = computeProductPrice(product, now);
   const access = await canStudentAccessProduct(studentId, product.id, now);
   const rzp = await getRazorpayConfig();
+  const [primaryPolicy, examPolicy] = await Promise.all([getPremiumPolicy(), product.examId ? getPolicyForExam(product.examId) : getPremiumPolicy()]);
 
   let coupon: CheckoutQuote["coupon"] = null;
   let couponError: string | null = null;
@@ -175,8 +177,8 @@ export async function getCheckoutQuote(studentId: string, productCode: string, c
       code: product.code,
       name: product.name,
       description: product.description,
-      accessLabel: isTillExamProduct(await getPremiumPolicy(), product.id)
-        ? `${TILL_EXAM_LABEL} — ${TILL_EXAM_SUPPORT_TEXT}`
+      accessLabel: isTillExamProduct(examPolicy, product.id)
+        ? `${TILL_EXAM_LABEL} — ${tillExamSupportText(examPolicy.examId === primaryPolicy.examId ? null : [examShortName(product.exam?.code ?? "", product.exam?.name ?? ""), product.exam?.year].filter(Boolean).join(" "))}`
         : describeAccessDuration(product),
       examName: product.exam?.name ?? null,
       couponsAllowed: product.couponsAllowed,
@@ -490,7 +492,13 @@ async function grantEntitlementTx(tx: Prisma.TransactionClient, orderId: string,
 
 async function tillExamFloor(tx: Prisma.TransactionClient, productId: string): Promise<Date | null> {
   const row = await tx.setting.findUnique({ where: { key: PREMIUM_POLICY_KEY } });
-  const policy = parsePremiumPolicy(row?.value ?? null);
+  let policy = parsePremiumPolicy(row?.value ?? null);
+  // Another exam's product (e.g. UPSC CMS) follows that exam's own policy and exam date.
+  const examId = (await tx.product.findUnique({ where: { id: productId }, select: { examId: true } }))?.examId;
+  if (examId && examId !== policy.examId) {
+    const examRow = await tx.setting.findUnique({ where: { key: examPolicyKey(examId) } });
+    policy = parseExamPolicy(examId, examRow?.value ?? null);
+  }
   return isTillExamProduct(policy, productId) ? examDayEnd(policy.examDate) : null;
 }
 

@@ -7,14 +7,17 @@ import { logPaymentAudit } from "@/lib/payments/audit";
 import { revalidateMockSeriesSurfaces } from "@/lib/mock-series-revalidate";
 import {
   GRACE_MINUTES_MAX,
+  getExamPolicies,
   getPremiumPolicy,
+  parseExamPolicy,
   REMINDER_KINDS,
+  saveExamPolicy,
   savePremiumPolicy,
   TRIAL_HOURS_MAX,
   TRIAL_HOURS_MIN,
   type PremiumPolicy,
 } from "@/lib/premium-policy";
-import { enforcementBlockers, extendTillExamAccess, PolicyValidationError, validatePremiumPolicy } from "@/lib/premium-admin";
+import { enforcementBlockers, examPolicyBlockers, extendTillExamAccess, PolicyValidationError, validatePremiumPolicy } from "@/lib/premium-admin";
 import type { FormState } from "./actions";
 
 /**
@@ -57,8 +60,7 @@ export async function savePremiumPolicyAction(_prev: FormState, fd: FormData): P
   try {
     const session = await manage();
     const before = await getPremiumPolicy();
-    const examDate = str(fd, "examDate");
-    if (examDate && !/^\d{4}-\d{2}-\d{2}$/.test(examDate)) throw new PolicyValidationError("Exam date must be a date.");
+    const examDate = examDateField(fd);
     const next: PremiumPolicy = {
       ...before,
       examId: optId(fd, "examId"),
@@ -78,7 +80,7 @@ export async function savePremiumPolicyAction(_prev: FormState, fd: FormData): P
         expiredEveryDays: int(fd, "expiredEveryDays", "Expired-trial popup frequency (days)", 1, 30),
       },
       reminders: Object.fromEntries(REMINDER_KINDS.map((k) => [k, bool(fd, `reminder_${k}`)])) as PremiumPolicy["reminders"],
-      examDate: examDate || null,
+      examDate,
       tillExamProductIds: ids(fd, "tillExamProductIds"),
     };
     await validatePremiumPolicy(next);
@@ -126,12 +128,19 @@ export async function setPremiumEnforcementAction(_prev: FormState, fd: FormData
   }
 }
 
+function examDateField(fd: FormData): string | null {
+  const examDate = str(fd, "examDate");
+  if (examDate && !/^\d{4}-\d{2}-\d{2}$/.test(examDate)) throw new PolicyValidationError("Exam date must be a date.");
+  return examDate || null;
+}
+
 /** Exam postponed: move ACTIVE "Till Exam" expiries up to the end of the configured exam day. Typed confirmation required. */
 export async function extendTillExamAccessAction(_prev: FormState, fd: FormData): Promise<FormState> {
   try {
     const session = await manage();
     if (str(fd, "confirm").toUpperCase() !== "EXTEND") return { error: "Type EXTEND to confirm." };
-    const policy = await getPremiumPolicy();
+    // With an exam id: that exam's own policy (never the primary exam's); without: the primary policy, as before.
+    const policy = fd.has("examId") ? (await examPolicyTarget(fd)).before : await getPremiumPolicy();
     const result = await extendTillExamAccess(policy, { apply: true });
     if (!result.target) return { error: "Set the exam date and the “Till Exam” plans first." };
     await logPaymentAudit(session.user.id, "TILL_EXAM_ACCESS_EXTENDED", "StudentEntitlement", null, {
@@ -142,6 +151,78 @@ export async function extendTillExamAccessAction(_prev: FormState, fd: FormData)
     });
     revalidateAccessSurfaces();
     return { success: result.count ? `Extended ${result.count} active subscription(s) to the end of ${policy.examDate} (IST).` : "No active subscription needed an extension." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * Exam access policy for an exam other than the primary one (e.g. UPSC CMS):
+ * free PYQ papers, free mocks and Premium products only — trial, popups,
+ * reminders and "Till Exam" stay with the primary policy. Saved in its own
+ * Setting row, so the primary (RUHS) policy row is never written here.
+ */
+async function examPolicyTarget(fd: FormData): Promise<{ examId: string; before: PremiumPolicy }> {
+  const examId = optId(fd, "examId");
+  if (!examId) throw new PolicyValidationError("Choose the exam.");
+  if ((await getPremiumPolicy()).examId === examId) throw new PolicyValidationError("This exam uses the main Free Access & Trial policy above.");
+  return { examId, before: (await getExamPolicies({ fresh: true })).get(examId) ?? parseExamPolicy(examId, null) };
+}
+
+export async function saveExamPolicyAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const session = await manage();
+    const { examId, before } = await examPolicyTarget(fd);
+    const next: PremiumPolicy = {
+      ...before,
+      premiumProductIds: ids(fd, "premiumProductIds"),
+      freePyqId: null,
+      freePyqIds: ids(fd, "freePyqIds"),
+      freeMockTestId: optId(fd, "freeMockTestId"),
+      freeSubjectMockTestId: optId(fd, "freeSubjectMockTestId"),
+      freeLiveCbtMockTestIds: [],
+      attemptGraceMinutes: int(fd, "attemptGraceMinutes", "Grace for untimed attempts (minutes)", 0, GRACE_MINUTES_MAX),
+      trialEnabled: bool(fd, "trialEnabled"),
+      trialHours: int(fd, "trialHours", "Trial duration (hours)", TRIAL_HOURS_MIN, TRIAL_HOURS_MAX),
+      requireVerifiedMobile: bool(fd, "requireVerifiedMobile"),
+      examDate: examDateField(fd),
+      tillExamProductIds: ids(fd, "tillExamProductIds"),
+    };
+    await validatePremiumPolicy(next);
+    if (before.enforcementEnabled && examPolicyBlockers(next).length)
+      throw new PolicyValidationError(`Enforcement is ON, so this would leave the policy incomplete: ${examPolicyBlockers(next).join(" ")}`);
+    const saved = await saveExamPolicy(examId, next, session.user.id);
+    await logPaymentAudit(session.user.id, "PREMIUM_POLICY_UPDATED", "PaymentSettings", `access.premium_policy.exam.${examId}`, { before, after: saved });
+    revalidateAccessSurfaces();
+    return { success: "Exam access policy saved." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function setExamPolicyEnforcementAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const session = await manage();
+    const { examId, before } = await examPolicyTarget(fd);
+    const enable = str(fd, "enforcement") === "ON";
+    if (str(fd, "confirm").toUpperCase() !== (enable ? "ENABLE" : "DISABLE")) return { error: `Type ${enable ? "ENABLE" : "DISABLE"} to confirm.` };
+    if (enable) {
+      const blockers = examPolicyBlockers(before);
+      if (blockers.length) return { error: `Not ready: ${blockers.join(" ")}` };
+      await validatePremiumPolicy(before);
+    }
+    if (before.enforcementEnabled === enable) return { success: `Enforcement for this exam is already ${enable ? "ON" : "OFF"}.` };
+    const saved = await saveExamPolicy(
+      examId,
+      { ...before, enforcementEnabled: enable, enforcedSince: enable ? new Date().toISOString() : before.enforcedSince },
+      session.user.id
+    );
+    await logPaymentAudit(session.user.id, "PREMIUM_ENFORCEMENT_CHANGED", "PaymentSettings", `access.premium_policy.exam.${examId}`, {
+      before: { enforcementEnabled: before.enforcementEnabled, enforcedSince: before.enforcedSince },
+      after: { enforcementEnabled: saved.enforcementEnabled, enforcedSince: saved.enforcedSince },
+    });
+    revalidateAccessSurfaces();
+    return { success: enable ? "Enforcement for this exam is ON." : "Enforcement for this exam is OFF." };
   } catch (e) {
     return fail(e);
   }

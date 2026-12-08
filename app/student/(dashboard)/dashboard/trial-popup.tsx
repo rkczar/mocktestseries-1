@@ -30,7 +30,8 @@ export function formatRemaining(ms: number): string {
  * The countdown is anchored to the SERVER clock (serverNow), so a wrong
  * device clock can't change what the student sees.
  */
-export function TrialPopup({ force }: { force: boolean }) {
+/** `examId` omitted = the primary (RUHS) policy exam; another exam's trial is offered only from its Premium lock. */
+export function TrialPopup({ force, examId }: { force: boolean; examId?: string }) {
   const router = useRouter();
   const [data, setData] = useState<TrialPopupData | null>(null);
   const [open, setOpen] = useState(false);
@@ -45,7 +46,7 @@ export function TrialPopup({ force }: { force: boolean }) {
   // Unlock click never does nothing.
   const claim = useCallback(
     (forced: boolean) => {
-      claimTrialPopupAction(forced)
+      claimTrialPopupAction(forced, examId)
         .then((d) => {
           if (!d) return;
           if ("redirect" in d) {
@@ -59,7 +60,7 @@ export function TrialPopup({ force }: { force: boolean }) {
         })
         .catch(() => undefined);
     },
-    [router]
+    [router, examId]
   );
 
   useEffect(() => {
@@ -89,7 +90,7 @@ export function TrialPopup({ force }: { force: boolean }) {
     setError(null);
     startTransition(async () => {
       try {
-        const r = await startTrialAction();
+        const r = await startTrialAction(examId);
         if (!r.ok) {
           setError(r.message);
           return;

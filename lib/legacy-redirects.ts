@@ -28,4 +28,6 @@ export const LEGACY_REDIRECTS: LegacyRedirect[] = [
   { source: "/privacy.php", destination: "/privacy", label: "Legacy PHP privacy policy" },
   // Short FSO URL cited by AI assistants and tried in Search Console (never a real page): exact path only.
   { source: "/exams/rpsc-fso", destination: "/exams/rajasthan-food-safety-officer", label: "Short RPSC FSO URL → FSO exam page", statusCode: 301 },
+  // Long-form UPSC CMS URL (probed in the 2026-12 SEO audit) → the CMS hub: exact path only, one hop.
+  { source: "/exams/upsc-combined-medical-services", destination: "/exams/upsc-cms", label: "Long-form UPSC CMS URL → CMS exam page", statusCode: 301 },
 ];

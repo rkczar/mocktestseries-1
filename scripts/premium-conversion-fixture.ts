@@ -207,7 +207,7 @@ async function main() {
     await prisma.savedQuestion.create({ data: { studentId: students.trialExpired, questionId: qPaid[0] } });
     await prisma.savedQuestion.create({ data: { studentId: students.trialExpired, questionId: qFree[0] } });
     // …then the trial ends (started 50h ago, 48h long).
-    await prisma.studentPremiumTrial.update({ where: { studentId: students.trialExpired }, data: { startedAt: new Date(now - 50 * HOUR), endsAt: new Date(now - 2 * HOUR) } });
+    await prisma.studentPremiumTrial.updateMany({ where: { studentId: students.trialExpired }, data: { startedAt: new Date(now - 50 * HOUR), endsAt: new Date(now - 2 * HOUR) } });
     await backdate(attempts.trialExpiredPaid, 49);
     await backdate(attempts.trialExpiredFree, 48);
 
