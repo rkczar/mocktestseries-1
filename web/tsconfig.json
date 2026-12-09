@@ -20,9 +20,9 @@
     ],
     "paths": {
       "@/*": ["./*"],
-      "@mts/api-contracts": [
-        "../packages/api-contracts/src/index.ts",
-        "./packages/api-contracts/src/index.ts"
+      "@mts/*": [
+        "../packages/*/src/index.ts",
+        "./packages/*/src/index.ts"
       ]
     }
   },
