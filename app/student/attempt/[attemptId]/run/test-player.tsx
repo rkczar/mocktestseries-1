@@ -221,6 +221,7 @@ export function TestPlayer({
   attemptId,
   title,
   initialRemainingSeconds,
+  serverNowMs,
   instantMode = false,
   questions,
   bilingual = false,
@@ -231,6 +232,8 @@ export function TestPlayer({
   bilingual?: boolean;
   /** null = unlimited time (no countdown, no time-based auto-submit). */
   initialRemainingSeconds: number | null;
+  /** Server clock at render: answer save sequences use server-corrected time, so a wrong device clock can't reorder saves. */
+  serverNowMs?: number;
   instantMode?: boolean;
   questions: PlayerQuestion[];
 }) {
@@ -280,6 +283,10 @@ export function TestPlayer({
   const submittedRef = useRef(false);
   const finishRef = useRef<(reason: "manual" | "auto") => void>(() => {});
   const queueRef = useRef<AnswerSaveQueue | null>(null);
+  const mountClientMsRef = useRef(0);
+  useEffect(() => {
+    if (!mountClientMsRef.current) mountClientMsRef.current = Date.now();
+  }, []);
 
   const commitStates = useCallback((next: Record<string, QuestionState>) => {
     statesRef.current = next;
@@ -289,7 +296,12 @@ export function TestPlayer({
   /** The save queue lives outside React state (created once, used only from handlers/effects). */
   const getQueue = useCallback((): AnswerSaveQueue => {
     if (!queueRef.current) {
+      // The queue may be created by a mount effect that runs before the one above: take the mount time now.
+      if (!mountClientMsRef.current) mountClientMsRef.current = Date.now();
+      // shortcut: offset measured once at mount (lags server time by render→hydrate latency, ~seconds); fine for ordering.
+      const clockOffset = serverNowMs === undefined ? 0 : serverNowMs - mountClientMsRef.current;
       queueRef.current = new AnswerSaveQueue({
+        now: () => Date.now() + clockOffset,
         send: async (questionId, value, seq) =>
           value.labels
             ? saveAnswerLabelsAction(attemptId, questionId, value.labels, value.marked, seq)
@@ -330,7 +342,7 @@ export function TestPlayer({
       });
     }
     return queueRef.current;
-  }, [attemptId, router]);
+  }, [attemptId, router, serverNowMs]);
 
   const retryAllSaves = useCallback(() => {
     setProblem(null);

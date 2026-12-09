@@ -38,6 +38,8 @@ export default async function LoginPage({
         ? pausedMessage(platform, "login")
         : error === "RegistrationPaused"
           ? pausedMessage(platform, "registrations")
+          : error === "GoogleLinkUnverified"
+            ? "An account with this email already exists. Sign in with your mobile number or password, verify your email in your profile, then you can use Google sign-in."
           : error
             ? "Sign-in didn't complete. Please try again."
             : undefined;

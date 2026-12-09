@@ -142,7 +142,7 @@ await t("detail outcome: inactive, auth revoked, history retained", async () => 
 });
 let googleNew: { id: string; studentId: string } | undefined;
 await t("I Google re-registration -> NEW account", async () => {
-  const res = await L.resolveGoogleStudent({ providerAccountId: GOOGLE_ID, email: EMAIL, name: "Ramesh Kumar", picture: null });
+  const res = await L.resolveGoogleStudent({ providerAccountId: GOOGLE_ID, email: EMAIL, emailVerified: true, name: "Ramesh Kumar", picture: null });
   assert.ok(res && res.created);
   googleNew = res!.student;
   assert.notEqual(googleNew.id, old.id); assert.notEqual(googleNew.studentId, code);
@@ -151,14 +151,14 @@ await t("I Google re-registration -> NEW account", async () => {
 await t("I' legacy stale Google link (pre-fix approval) -> NEW account, not AccessDenied", async () => {
   const dead = await prisma.student.create({ data: { studentId: await nextStudentId(), name: "Deleted Student", authProvider: "GOOGLE", status: "DELETED" } });
   await prisma.studentOAuthAccount.create({ data: { studentId: dead.id, provider: "GOOGLE", providerAccountId: `g-legacy-${RUN}`, email: `ann.${RUN}@example.com` } });
-  const res = await L.resolveGoogleStudent({ providerAccountId: `g-legacy-${RUN}`, email: `ann.${RUN}@example.com`, name: "Ann", picture: null });
+  const res = await L.resolveGoogleStudent({ providerAccountId: `g-legacy-${RUN}`, email: `ann.${RUN}@example.com`, emailVerified: true, name: "Ann", picture: null });
   assert.ok(res && res.created && res.student.id !== dead.id);
   assert.equal(await prisma.studentOAuthAccount.count({ where: { studentId: dead.id } }), 0);
 });
 await t("SUSPENDED Google account stays blocked (deletion != ban, ban != released)", async () => {
   const sus = await prisma.student.create({ data: { studentId: await nextStudentId(), name: "Sus", email: `sus.${RUN}@example.com`, authProvider: "GOOGLE", status: "SUSPENDED" } });
   await prisma.studentOAuthAccount.create({ data: { studentId: sus.id, provider: "GOOGLE", providerAccountId: `g-sus-${RUN}`, email: `sus.${RUN}@example.com` } });
-  const res = await L.resolveGoogleStudent({ providerAccountId: `g-sus-${RUN}`, email: `sus.${RUN}@example.com`, name: null, picture: null });
+  const res = await L.resolveGoogleStudent({ providerAccountId: `g-sus-${RUN}`, email: `sus.${RUN}@example.com`, emailVerified: true, name: null, picture: null });
   assert.equal(res?.student.id, sus.id); assert.equal(L.isStudentAuthEligible(res?.student.status), false);
 });
 await t("J/K email+phone released for password/OTP registration (registration guards find nothing)", async () => {
@@ -195,7 +195,7 @@ await t("15-17 + multi-cycle: re-registered account deleted again -> 2nd indepen
   assert.deepEqual(both[1].authMethodsSnapshot, ["GOOGLE"]);
   assert.equal(JSON.stringify(await prisma.deletionRequest.findUniqueOrThrow({ where: { id: secondReq.id } })), approvedRecordBefore);
   // And the same Google identity can come back a third time as yet another account.
-  const third = await L.resolveGoogleStudent({ providerAccountId: GOOGLE_ID, email: EMAIL, name: "Ramesh Kumar", picture: null });
+  const third = await L.resolveGoogleStudent({ providerAccountId: GOOGLE_ID, email: EMAIL, emailVerified: true, name: "Ramesh Kumar", picture: null });
   assert.ok(third?.created && third.student.id !== old.id && third.student.id !== googleNew!.id);
 });
 await t("record outlives a hard-deleted Student row (FK SET NULL)", async () => {

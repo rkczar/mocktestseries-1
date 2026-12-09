@@ -300,6 +300,21 @@ async function main() {
       check("25 concurrent saves: deterministic final = highest seq", row?.selectedOptionLabel === labelFor(1024) && row?.saveSeq === 1024, row);
       check("25 concurrent saves: still exactly one Answer row", rows === 1);
 
+      // Device clock: a save stamped far in the future (fast clock, later corrected) must not block later saves,
+      // while a small skew still keeps ordering.
+      const clkSid = await mkStudent("CLK");
+      const clk = await startCustomModuleAttempt(clkSid, (await mkModule(clkSid, bank.slice(0, 1), { durationMode: AttemptDurationMode.UNLIMITED, answerMode: AttemptAnswerMode.EXAM })).id);
+      const fq = bank[0].id;
+      const t0 = Date.now();
+      await saveAnswer(clk.id, clkSid, fq, "A", false, t0 + 60 * 60_000);
+      const afterFix = await saveAnswer(clk.id, clkSid, fq, "B", false, t0);
+      row = await prisma.answer.findFirst({ where: { attemptId: clk.id, questionId: fq } });
+      check("save after a far-future (fast clock) seq is applied", afterFix.applied && row?.selectedOptionLabel === "B", row);
+      await saveAnswer(clk.id, clkSid, fq, "C", false, t0 + 60_000);
+      const olderWithinSkew = await saveAnswer(clk.id, clkSid, fq, "D", false, t0 + 1_000);
+      row = await prisma.answer.findFirst({ where: { attemptId: clk.id, questionId: fq } });
+      check("small clock skew (1 min ahead) still rejects an older save", !olderWithinSkew.applied && row?.selectedOptionLabel === "C", row);
+
       // Expired window: a FIXED 1-minute attempt started 2 minutes ago.
       const expSid = await mkStudent("EXP");
       const expMod = await mkModule(expSid, bank.slice(0, 1), { durationMode: AttemptDurationMode.CUSTOM, durationMinutes: 1, answerMode: AttemptAnswerMode.EXAM });

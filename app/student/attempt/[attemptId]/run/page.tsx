@@ -7,6 +7,7 @@ import { AttemptResetNotice } from "@/components/student/attempt-reset-notice";
 import { getOwnedAttempt, getSavedQuestionIdSet } from "@/lib/student-data";
 import { attemptTitle } from "@/lib/attempt-title";
 import { remainingSecondsFor, toServerTimedAttempt } from "@/lib/test-attempt";
+import { serverNow } from "@/lib/attempt-timing";
 import { toPlayerQuestions } from "@/lib/test-player-data";
 import { snapshotShareFields } from "@/lib/question-types";
 import { claimAttemptLease } from "@/lib/attempt-device-lease";
@@ -80,6 +81,7 @@ export default async function AttemptRunPage({ params }: { params: Promise<{ att
       attemptId={attempt.id}
       title={title}
       initialRemainingSeconds={remainingSeconds}
+      serverNowMs={serverNow().getTime()}
       instantMode={instantMode}
       questions={questions}
       bilingual={attempt.exam.languageMode === "BILINGUAL" && questions.some((q) => q.hi)}

@@ -44,7 +44,7 @@ import {
 } from "@/lib/platform-controls";
 import { applyPlatformControlChange, PlatformControlValidationError, type PlatformControlChange } from "@/lib/platform-controls-admin";
 import { DEFAULT_ROLE_PERMISSIONS, PERMISSIONS } from "@/lib/permissions";
-import { resolveGoogleStudent } from "@/lib/student-lifecycle";
+import { GoogleLinkUnverifiedError, resolveGoogleStudent } from "@/lib/student-lifecycle";
 import { CheckoutError, createCheckoutOrder, recordTrustedPayment } from "@/lib/payments/orders";
 import { evaluateContentAccess, loadAccessContext } from "@/lib/payments/access";
 import { getPaymentMode } from "@/lib/payments/settings";
@@ -221,17 +221,24 @@ async function main() {
     // -----------------------------------------------------------------------
     console.log("\n--- Registrations ---");
     const existingGoogle = await mkStudent("google", { email: `pc-google-${suffix}@example.test` });
+    // Google links to a same-email account only when that email is verified (pre-account-takeover guard).
+    await prisma.student.update({ where: { id: existingGoogle.id }, data: { emailVerifiedAt: new Date() } });
+    const unverified = await mkStudent("google-unverified", { email: `pc-gunv-${suffix}@example.test` });
+    const unvErr = await thrown(() => resolveGoogleStudent({ providerAccountId: `g-unv-${suffix}`, email: unverified.email ?? undefined, emailVerified: true, name: "x", picture: null }));
+    check("Google: unverified same-email account is NOT linked", unvErr instanceof GoogleLinkUnverifiedError && (await prisma.studentOAuthAccount.count({ where: { studentId: unverified.id } })) === 0, code(unvErr));
+    const gUnvErr = await thrown(() => resolveGoogleStudent({ providerAccountId: `g-gunv-${suffix}`, email: existingGoogle.email ?? undefined, emailVerified: false, name: "x", picture: null }));
+    check("Google: unverified Google email is NOT linked", gUnvErr instanceof GoogleLinkUnverifiedError, code(gUnvErr));
     await change({ control: "registrations", open: false });
     const newEmail = `pc-new-${suffix}@example.test`;
-    const regErr = await thrown(() => resolveGoogleStudent({ providerAccountId: `g-new-${suffix}`, email: newEmail, name: "New", picture: null }));
+    const regErr = await thrown(() => resolveGoogleStudent({ providerAccountId: `g-new-${suffix}`, email: newEmail, emailVerified: true, name: "New", picture: null }));
     check("Google: brand-new student refused while paused", regErr instanceof PlatformPausedError && regErr.control === "registrations", code(regErr));
     check("Google: no student row created", (await prisma.student.count({ where: { email: newEmail } })) === 0);
-    const resolved = await resolveGoogleStudent({ providerAccountId: `g-exist-${suffix}`, email: existingGoogle.email ?? undefined, name: "x", picture: null });
+    const resolved = await resolveGoogleStudent({ providerAccountId: `g-exist-${suffix}`, email: existingGoogle.email ?? undefined, emailVerified: true, name: "x", picture: null });
     check("Google: EXISTING student still resolves (login allowed)", resolved?.student.id === existingGoogle.id && resolved.created === false);
     // Password + OTP registration (Server Actions) are covered over HTTP by
     // the scratch-server check, since they need a Next request context.
     await change({ control: "registrations", open: true });
-    const regOk = await thrown(() => resolveGoogleStudent({ providerAccountId: `g-new-${suffix}`, email: newEmail, name: "New", picture: null }));
+    const regOk = await thrown(() => resolveGoogleStudent({ providerAccountId: `g-new-${suffix}`, email: newEmail, emailVerified: true, name: "New", picture: null }));
     const newStudent = await prisma.student.findUnique({ where: { email: newEmail } });
     if (newStudent) created.students.push(newStudent.id);
     check("Google: brand-new student created again once OPEN", regOk === null && !!newStudent, code(regOk));

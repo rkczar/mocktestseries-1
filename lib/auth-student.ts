@@ -8,7 +8,7 @@ import { studentAuthConfig } from "@/lib/auth-student.config";
 import { nextStudentId } from "@/lib/student-id";
 import { verifyOtp, OtpError } from "@/lib/otp";
 import { getAuthProviderConfig, getGoogleCredentials } from "@/lib/auth-provider-config";
-import { isStudentAuthEligible, resolveGoogleStudent } from "@/lib/student-lifecycle";
+import { GoogleLinkUnverifiedError, isStudentAuthEligible, resolveGoogleStudent } from "@/lib/student-lifecycle";
 import { ensureDefaultExamEnrollmentSafely } from "@/lib/default-enrollment";
 import { assertPlatformOpen, isPlatformOpen, PlatformPausedError } from "@/lib/platform-controls";
 import { clientIpFromHeaders, getClientIp } from "@/lib/client-ip";
@@ -349,11 +349,13 @@ export const {
         resolved = await resolveGoogleStudent({
           providerAccountId,
           email,
+          emailVerified: profile?.email_verified === true,
           name: profile?.name ?? null,
           picture: typeof profile?.picture === "string" ? profile.picture : null,
         });
       } catch (error) {
         if (error instanceof PlatformPausedError) return "/login?error=RegistrationPaused";
+        if (error instanceof GoogleLinkUnverifiedError) return "/login?error=GoogleLinkUnverified";
         throw error;
       }
       if (!resolved) return false;

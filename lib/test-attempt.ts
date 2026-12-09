@@ -1094,6 +1094,18 @@ function answerStatusFor(selectedOptionLabel: string | null, markForReview: bool
       : AnswerStatus.UNANSWERED;
 }
 
+/** A stored saveSeq this far past server time came from a fast client clock; it must not block later saves. */
+const FUTURE_SEQ_TOLERANCE_MS = 2 * 60_000;
+
+/**
+ * Ordering guard for a conditional answer write: apply only when `seq` is newer than the stored one, or the
+ * stored one is a poisoned future value (fast device clock, later corrected) that would otherwise silently
+ * reject every later save.
+ */
+function newerSeqWhere(seq: number) {
+  return { OR: [{ saveSeq: { lt: seq } }, { saveSeq: { gt: Date.now() + FUTURE_SEQ_TOLERANCE_MS } }] };
+}
+
 /**
  * Persist one answer. Ordered + idempotent by construction:
  *  - `seq` is the client's per-tab monotonic save sequence. The write is a
@@ -1134,7 +1146,7 @@ export async function saveAnswer(
   const result = await prisma.answer.updateMany({
     where: {
       attemptQuestionId: attemptQuestion.id,
-      saveSeq: { lt: saveSeq },
+      ...newerSeqWhere(saveSeq),
       attempt: { status: AttemptStatus.IN_PROGRESS },
       ...(attemptQuestion.answer?.revealedAt ? { selectedOptionLabel: label } : { revealedAt: null }),
     },
@@ -1244,7 +1256,7 @@ export async function saveAnswerLabels(
   const result = await prisma.answer.updateMany({
     where: {
       attemptQuestionId: attemptQuestion.id,
-      saveSeq: { lt: saveSeq },
+      ...newerSeqWhere(saveSeq),
       attempt: { status: AttemptStatus.IN_PROGRESS },
       ...(revealed ? { selectedLabels: { equals: set } } : { revealedAt: null }),
     },

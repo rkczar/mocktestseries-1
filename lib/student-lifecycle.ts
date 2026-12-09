@@ -311,12 +311,23 @@ export async function rejectStudentDeletion(requestId: string, admin: AdminActor
  * Google sign-in identity resolution (called from the signIn callback in
  * lib/auth-student.ts): existing link -> account with the same email ->
  * brand-new Student. Returns null only when a new account would be needed
- * but Google supplied no email. The caller still enforces
+ * but Google supplied no email. Throws GoogleLinkUnverifiedError when the
+ * same-email account (or Google's email) is unverified. The caller still enforces
  * isStudentAuthEligible() on the result.
  */
+/** Google sign-in matched an existing account whose email was never proven (or Google's email isn't verified). */
+export class GoogleLinkUnverifiedError extends Error {
+  constructor() {
+    super("Google sign-in cannot link to an account whose email is not verified");
+    this.name = "GoogleLinkUnverifiedError";
+  }
+}
+
 export async function resolveGoogleStudent(input: {
   providerAccountId: string;
   email: string | undefined;
+  /** Google's email_verified claim. */
+  emailVerified: boolean;
   name: string | null;
   picture: string | null;
 }) {
@@ -341,6 +352,9 @@ export async function resolveGoogleStudent(input: {
   if (!student && email) {
     student = await prisma.student.findUnique({ where: { email } });
     if (student) {
+      // Link only when both sides proved the address: otherwise whoever registered this email first
+      // (possibly not its owner) would share the Google user's account (pre-account takeover).
+      if (!input.emailVerified || !student.emailVerifiedAt) throw new GoogleLinkUnverifiedError();
       await prisma.studentOAuthAccount.create({
         data: { studentId: student.id, provider: "GOOGLE", providerAccountId, email },
       });
