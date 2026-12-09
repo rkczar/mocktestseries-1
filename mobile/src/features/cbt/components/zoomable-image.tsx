@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Animated, Modal, PanResponder, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 
 import { useTheme } from '@/theme';
@@ -35,11 +35,12 @@ function distance(e: GestureResponderEvent) {
 }
 
 function PinchView({ uri }: { uri: string }) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const tx = useRef(new Animated.Value(0)).current;
-  const ty = useRef(new Animated.Value(0)).current;
-  const g = useRef({ scale: 1, x: 0, y: 0, startDist: 0, startScale: 1 }).current;
-  const responder = useRef(
+  const scale = useState(() => (new Animated.Value(1)))[0];
+  const tx = useState(() => (new Animated.Value(0)))[0];
+  const ty = useState(() => (new Animated.Value(0)))[0];
+  const g = useState(() => ({ scale: 1, x: 0, y: 0, startDist: 0, startScale: 1 }))[0];
+  // Stable for the component lifetime (lazy init, never re-created).
+  const [responder] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
@@ -74,7 +75,7 @@ function PinchView({ uri }: { uri: string }) {
         g.startDist = 0;
       },
     }),
-  ).current;
+  );
   return (
     <Animated.View {...responder.panHandlers} style={[styles.full, { transform: [{ translateX: tx }, { translateY: ty }, { scale }] }]}>
       <Image source={{ uri }} style={styles.full} contentFit="contain" accessibilityLabel="Enlarged image. Pinch to zoom." />
