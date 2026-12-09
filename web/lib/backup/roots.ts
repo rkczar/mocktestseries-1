@@ -56,7 +56,7 @@ export const PRODUCTION_ROOTS: BackupRoots = {
     { key: "ai-import-vault", label: "Original Paper Vault (AI Importer originals, figures, page renders)", dir: process.env.AI_IMPORT_VAULT_DIR || "/var/lib/mocktestseries/ai-import-vault", exclude: ["tmp", "work"] },
     { key: "import-staging", label: "Import staging (rich-import image bundles)", dir: process.env.IMPORT_STAGING_DIR || "/var/lib/mocktestseries/import-staging" },
   ],
-  repo: "/var/www/mocktestseries/web",
+  repo: "/var/www/mocktestseries",
 };
 
 /** Recognized artifact file names per root — anything else is UNKNOWN and never deletable. */

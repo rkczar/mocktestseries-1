@@ -162,7 +162,7 @@ export async function verifyPackage(
   // Compare with the schema of the release actually serving production. The
   // git working copy (`repo`) can sit on an older branch than what is live,
   // which made every new backup look "incompatible"; it is only a fallback.
-  const current = (opts.release ? await latestMigrationOnDisk(opts.release) : null) ?? (await latestMigrationOnDisk(opts.repo));
+  const current = (opts.release ? await latestMigrationOnDisk(opts.release) : null) ?? (await latestMigrationOnDisk(path.join(opts.repo, "web"))) ?? (await latestMigrationOnDisk(opts.repo));
   const productionRestore = manifest.database.latestMigration === current;
   const compatibility = {
     productionRestore,

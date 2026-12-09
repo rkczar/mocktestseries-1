@@ -1,6 +1,6 @@
 import "server-only";
 import { createWriteStream } from "node:fs";
-import { chmod, copyFile, mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -317,7 +317,18 @@ export async function buildBackupPackage(opts: {
     // 2. Source: exact production SHA from git (immutable release == git archive of it).
     const out = path.join(stage, "source.tar.gz");
     if (gitSha && (await run("git", ["-C", roots.repo, "cat-file", "-e", `${gitSha}^{commit}`])).code === 0) {
-      await runOk("git", ["-C", roots.repo, "archive", "--format=tar.gz", `--prefix=mocktestseries/`, "-o", out, gitSha]);
+      if ((await run("git", ["-C", roots.repo, "cat-file", "-e", `${gitSha}:web/package.json`])).code === 0) {
+        // Monorepo commit: same shape as the deployed release (ops/deploy) = web/ at the root + packages/.
+        const tarFile = path.join(stage, "source.tar"), pkgTar = path.join(stage, "source-packages.tar");
+        await runOk("git", ["-C", roots.repo, "archive", "--format=tar", `--prefix=mocktestseries/`, "-o", tarFile, `${gitSha}:web`]);
+        await runOk("git", ["-C", roots.repo, "archive", "--format=tar", `--prefix=mocktestseries/packages/`, "-o", pkgTar, `${gitSha}:packages`]);
+        await runOk("tar", ["-A", "-f", tarFile, pkgTar]);
+        await runOk("gzip", ["-n", tarFile]);
+        await rename(`${tarFile}.gz`, out);
+        await rm(pkgTar, { force: true });
+      } else {
+        await runOk("git", ["-C", roots.repo, "archive", "--format=tar.gz", `--prefix=mocktestseries/`, "-o", out, gitSha]);
+      }
       sourceProvenance = `git archive of production release ${gitSha}`;
     } else {
       // Fallback: the live release directory minus regenerable artifacts.
@@ -359,7 +370,7 @@ export async function buildBackupPackage(opts: {
   }
   envText = null;
 
-  const pkg = JSON.parse(await readFile(path.join(roots.repo, "package.json"), "utf8").catch(() => "{}")) as { version?: string; dependencies?: Record<string, string> };
+  const pkg = JSON.parse(await readFile(path.join(roots.repo, "web", "package.json"), "utf8").catch(() => readFile(path.join(roots.repo, "package.json"), "utf8")).catch(() => "{}")) as { version?: string; dependencies?: Record<string, string> };
   const manifest: BackupManifest = {
     format: BACKUP_FORMAT,
     formatVersion: BACKUP_FORMAT_VERSION,
