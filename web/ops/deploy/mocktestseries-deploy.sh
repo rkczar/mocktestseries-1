@@ -115,7 +115,16 @@ cleanup_failed() {
   fi
 }
 trap 'log "failed before switch"; cleanup_failed' ERR
-git archive "$SHA" | tar -x -C "$R"
+if git cat-file -e "$SHA:web/package.json" 2>/dev/null; then
+  # Monorepo layout: the website lives in web/. Release root = web/ (same shape
+  # as before, so PM2, cron, guards and release retention are unchanged) plus
+  # packages/ (shared API contracts, found by web/tsconfig.json at ./packages).
+  # The mobile app (app/) is never part of a website release.
+  git archive "$SHA" web packages | tar -x -C "$R" --transform='s,^web/,,S'
+  [ -s "$R/package.json" ] && [ -d "$R/app" ] && [ ! -e "$R/web" ] || { log "monorepo extraction produced an unexpected layout"; false; }
+else
+  git archive "$SHA" | tar -x -C "$R"  # pre-monorepo commits (website at repo root)
+fi
 export ASSEMBLING_RELEASE="$R"
 safe_link "$SHARED_DIR/.env" "$R/.env"
 # public/storage is a tracked symlink (git archive already created it);

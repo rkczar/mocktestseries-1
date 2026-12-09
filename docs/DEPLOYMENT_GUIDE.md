@@ -4,32 +4,21 @@ The website (Next.js on the Hostinger VPS) stays the primary platform and the si
 The Android/iOS app is a client of the same backend over HTTPS (`/api/mobile/v1`). The app
 never connects to PostgreSQL.
 
-## Repository layout (current)
+## Repository layout
+See `DEVELOPMENT.md`. `web/` = website + backend (deployed by `web/ops/deploy/mocktestseries-deploy.sh`,
+which extracts only `web/` + `packages/` into `releases/<sha>/`, the same release shape as before);
+`app/` = mobile app (EAS); `packages/` = shared contract. Pre-monorepo commits still deploy
+(the script detects the layout).
 
-| Path | What | Deployed by |
-|---|---|---|
-| repo root (`app/`, `lib/`, `components/`, `prisma/` …) | Website + Admin Panel + backend (incl. `/api/mobile/v1`) | `ops/deploy/mocktestseries-deploy.sh <sha>` (unchanged) |
-| `mobile/` | Expo / React Native app (Android + iOS) | EAS Build → Play Console / App Store Connect |
-| `packages/api-contracts/` | Types-only API contract shared by both | compiled into each side |
-| `docs/` | Architecture, API, status, this guide | — |
-
-### Why the mobile app is in `mobile/`, not `app/`, and the website is not yet in `web/`
-- `app/` at the repo root is the Next.js App Router directory of the live website. A mobile
-  folder cannot use that name until the website moves.
-- Moving the website into `web/` changes every path the production pipeline depends on:
-  the deploy script (`git archive` of the repo root → `npm ci` → `next build` in the release
-  root), PM2's cwd, the release/`current` symlinks, cron jobs and ops scripts that call
-  `/var/www/mocktestseries/scripts/*`, the shared `.env`/storage symlinks, and the scratch
-  build tooling. Doing that on a feature branch with no production rehearsal is a deploy risk,
-  so it is deliberately NOT done yet.
-
-### Planned migration (separate, owner-approved step)
-1. Branch `chore/monorepo-web-dir`: `git mv` website files into `web/`; rename `mobile/` → `app/`.
-2. Update `ops/deploy/mocktestseries-deploy.sh` to build in `releases/<sha>/web`, PM2 ecosystem
-   cwd, cron/ops script paths, `/root/mts-scratch/bin/*` guards, tsconfig/eslint roots.
-3. Root `package.json` + `pnpm-workspace.yaml` (`web`, `app`, `packages/*`) — only after the
-   deploy script installs with the workspace-aware command.
-4. Rehearse a full deploy + rollback on a scratch release directory; then one approved prod deploy.
+### Switching the VPS working copy to the monorepo layout (owner-approved, one time)
+The live site runs from `releases/<sha>` and does not depend on the working copy, but other
+sessions and tooling use `/var/www/mocktestseries`:
+1. `git checkout <monorepo branch/main>` in `/var/www/mocktestseries` (clean tree first).
+2. `ln -s /var/www/mocktestseries-shared/.env web/.env`; move the untracked root `.claude/`
+   project skills to `web/.claude/`; `cd web && npm ci && npx prisma generate`.
+3. Old root `node_modules/` and `.next/` become stale untracked dirs — delete only with approval.
+4. Update tooling that assumes the website at the repo root: `/root/mts-scratch/bin/*`,
+   worktrees created from older commits keep the old layout.
 
 ## Backend (mobile API) deployment
 - Ships with the normal website deploy once the owner approves; additive DB migration

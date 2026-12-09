@@ -12,8 +12,7 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // Mobile app and shared packages have their own lint/type setup.
-    "mobile/**",
+    // Release builds copy ../packages into ./packages (see ops/deploy); it has its own setup.
     "packages/**",
   ]),
 ]);
