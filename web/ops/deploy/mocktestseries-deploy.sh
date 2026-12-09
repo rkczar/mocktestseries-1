@@ -120,7 +120,8 @@ if git cat-file -e "$SHA:web/package.json" 2>/dev/null; then
   # as before, so PM2, cron, guards and release retention are unchanged) plus
   # packages/ (shared API contracts, found by web/tsconfig.json at ./packages).
   # The mobile app (app/) is never part of a website release.
-  git archive "$SHA" web packages | tar -x -C "$R" --transform='s,^web/,,S'
+  git archive "$SHA:web" | tar -x -C "$R"
+  git archive --prefix=packages/ "$SHA:packages" | tar -x -C "$R"
   [ -s "$R/package.json" ] && [ -d "$R/app" ] && [ ! -e "$R/web" ] || { log "monorepo extraction produced an unexpected layout"; false; }
 else
   git archive "$SHA" | tar -x -C "$R"  # pre-monorepo commits (website at repo root)
