@@ -1,0 +1,77 @@
+import { z } from "zod";
+
+/** zod validation for every mobile API v1 request body (shapes = packages/api-contracts). */
+
+const id = z.string().min(1).max(64);
+export const installIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/, "invalid install id");
+
+export const deviceInfoSchema = z.object({
+  installId: installIdSchema,
+  platform: z.enum(["android", "ios"]),
+  model: z.string().max(80).nullable(),
+  osVersion: z.string().max(40).nullable(),
+  appVersion: z.string().max(32),
+});
+
+export const otpSendSchema = z.object({ mobile: z.string().min(10).max(20), device: deviceInfoSchema });
+export const otpVerifySchema = z.object({
+  mobile: z.string().min(10).max(20),
+  code: z.string().regex(/^[0-9]{6}$/, "enter the 6-digit code"),
+  device: deviceInfoSchema,
+  name: z.string().max(80).optional(),
+});
+export const googleLoginSchema = z.object({ idToken: z.string().min(20).max(8192), device: deviceInfoSchema });
+export const refreshSchema = z.object({ refreshToken: z.string().min(20).max(200), installId: installIdSchema });
+export const logoutSchema = z.object({ refreshToken: z.string().min(20).max(200) });
+
+export const updateMeSchema = z.object({ name: z.string().trim().min(2).max(80).optional() });
+export const deleteRequestSchema = z.object({ reason: z.string().max(500).optional() });
+export const mobileVerifySendSchema = z.object({ mobile: z.string().min(10).max(20) });
+export const mobileVerifyConfirmSchema = z.object({ mobile: z.string().min(10).max(20), code: z.string().max(10) });
+
+export const activeExamSchema = z.object({ examId: id });
+
+export const testKindSchema = z.enum(["MOCK", "PYQ", "SUBJECT", "LIVE"]);
+export const startAttemptSchema = z.object({
+  kind: testKindSchema,
+  testId: id,
+  config: z
+    .object({
+      answerMode: z.enum(["EXAM", "PRACTICE"]),
+      durationMode: z.enum(["FIXED", "PER_QUESTION", "CUSTOM", "UNLIMITED"]).optional(),
+      customMinutes: z.number().int().min(1).max(600).optional(),
+    })
+    .optional(),
+  subject: z.object({ examId: id, count: z.number().int().min(1).max(200), topicId: id.optional() }).optional(),
+});
+
+const label = z.string().min(1).max(8);
+export const answerChangeSchema = z.object({
+  questionId: id,
+  selected: label.nullable(),
+  selectedLabels: z.array(label).max(10).optional(),
+  marked: z.boolean(),
+  // Server-corrected epoch ms (contract): positive, finite, not absurdly far in the future.
+  seq: z.number().positive().finite(),
+  clientTs: z.string().max(40),
+});
+export const saveAnswersSchema = z.object({ changes: z.array(answerChangeSchema).min(1).max(200) });
+export const submitSchema = z.object({
+  submissionId: z.string().min(8).max(64),
+  changes: z.array(answerChangeSchema).max(200).optional(),
+});
+
+export const verifyPurchaseSchema = z.object({
+  platform: z.enum(["apple", "google"]),
+  productId: id,
+  transactionId: z.string().min(1).max(200),
+  receipt: z.string().min(1).max(16_384),
+});
+export const pushTokenSchema = z.object({
+  token: z.string().regex(/^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]{10,200}\]$/, "not an Expo push token"),
+  platform: z.enum(["android", "ios"]),
+  installId: installIdSchema,
+});
+export const pushTokenDeleteSchema = z.object({ token: z.string().max(260).optional() });
+export const notificationsReadSchema = z.object({ ids: z.array(id).min(1).max(100) });
+export const askAiSchema = z.object({ attemptId: id, questionId: id, question: z.string().max(500).optional() });

@@ -22,7 +22,14 @@ export type ApiErrorCode =
   | "OTP_INVALID" | "OTP_EXPIRED" | "GOOGLE_LINK_UNVERIFIED"
   // Test engine (same codes the web engine uses)
   | "EXPIRED" | "NOT_EDITABLE" | "OTHER_DEVICE" | "STALE_SEQ" | "NO_ACCESS" | "NOT_AVAILABLE"
-  | "PREMIUM_REQUIRED" | "ALREADY_SUBMITTED" | "INTERNAL";
+  | "PREMIUM_REQUIRED" | "ALREADY_SUBMITTED" | "INTERNAL"
+  // Added in backend v1 (additive):
+  /** The admin requires a verified mobile: only /me, /me/mobile/otp/* and /auth/logout work until verified. */
+  | "MOBILE_VERIFICATION_REQUIRED"
+  /** Attempt closed by an admin content correction: drop unsent answers, show "test was updated", start again. */
+  | "RESET"
+  /** Practice Mode: this answer was already checked and can no longer be changed. */
+  | "LOCKED";
 
 export interface ApiError { error: { code: ApiErrorCode; message: string; retryable: boolean }; serverNow: string }
 export type ApiOk<T> = T & { serverNow: string };
@@ -51,7 +58,11 @@ export interface OtpVerifyRequest { mobile: string; code: string; device: Device
 export interface GoogleLoginRequest { idToken: string; device: DeviceInfo }
 export interface AuthTokens { accessToken: string; accessTokenExpiresAt: string; refreshToken: string; refreshTokenExpiresAt: string }
 export interface AuthResponse { tokens: AuthTokens; student: StudentMe; isNewStudent: boolean; needsProfile: boolean }
-/** POST /auth/refresh — rotates the refresh token; reuse of an old one revokes the session. */
+/**
+ * POST /auth/refresh — rotates the refresh token; reuse of an old one revokes the session.
+ * Clients MUST serialise refreshes (one in flight; queue other requests behind it):
+ * two parallel refreshes with the same token count as reuse and end the session.
+ */
 export interface RefreshRequest { refreshToken: string; installId: string }
 export interface RefreshResponse { tokens: AuthTokens }
 /** POST /auth/logout */
@@ -61,7 +72,7 @@ export interface LogoutRequest { refreshToken: string }
 export interface StudentMe {
   id: string; studentId: string; name: string; email: string | null; mobile: string | null;
   emailVerified: boolean; mobileVerified: boolean; avatarUrl: string | null;
-  status: "ACTIVE" | "SUSPENDED" | "INACTIVE" | "DELETED";
+  status: "ACTIVE" | "SUSPENDED" | "INACTIVE" | "DELETED" | "DELETION_REQUESTED";
   activeExamId: string | null;
 }
 /** GET /me ; PATCH /me {name?} */
@@ -70,8 +81,12 @@ export interface UpdateMeRequest { name?: string }
 /** GET /me/devices ; DELETE /me/devices/:id */
 export interface DeviceSummary { id: string; displayName: string; deviceType: string; os: string | null; lastSeenAt: string; current: boolean }
 export interface DevicesResponse { devices: DeviceSummary[]; limit: number }
-/** POST /me/delete-request */
+/** POST /me/delete-request {reason?} */
+export interface DeleteRequestBody { reason?: string }
 export interface DeleteRequestResponse { requestId: string; status: "PENDING" }
+/** POST /me/mobile/otp/send {mobile} ; POST /me/mobile/otp/verify {mobile, code} → MeResponse (verify an existing account's mobile). */
+export interface MobileVerifySendRequest { mobile: string }
+export interface MobileVerifyConfirmRequest { mobile: string; code: string }
 
 // ─── Exams / dashboard ──────────────────────────────────────────────────────
 export interface ExamSummary { id: string; slug: string; name: string; shortName: string | null; enrolled: boolean; examDate: string | null; examDateNote: string | null }
@@ -97,25 +112,51 @@ export interface TestCard {
 }
 /** GET /tests?examId=&kind= */
 export interface TestsResponse { tests: TestCard[] }
+/** POST /tests/LIVE/:id/enroll — Live CBT enrollment (never starts an attempt). */
+export interface EnrollResponse { status: "ENROLLED" | "ALREADY_ENROLLED" }
 /** GET /tests/:kind/:id — overview + instructions */
-export interface TestDetailResponse { test: TestCard; instructions: string[]; sections: { name: string; questionCount: number }[] }
+export interface TestDetailResponse {
+  test: TestCard; instructions: string[]; sections: { name: string; questionCount: number }[];
+  /** True = the student may choose StartAttemptRequest.config (Practice Mode / custom time). False = formal exam timing. */
+  configurable?: boolean;
+  /** LIVE only: per-test enrollment (POST /tests/LIVE/:id/enroll) is needed and its current state. */
+  enrollment?: { required: boolean; enrolled: boolean };
+}
 
 // ─── CBT ────────────────────────────────────────────────────────────────────
-/** POST /attempts {kind, testId} — resumes the in-progress attempt when one exists. */
-export interface StartAttemptRequest { kind: TestKind; testId: string }
+/**
+ * POST /attempts {kind, testId} — resumes the in-progress attempt when one exists (its frozen config wins).
+ * kind LIVE = a Live CBT mock (testId = mock id). kind SUBJECT: testId = subjectId, plus `subject`.
+ * `config` is applied only when the test allows it (TestDetailResponse.configurable); otherwise ignored.
+ * PRACTICE = "show answer after each question": always untimed; a save with a selection commits + reveals.
+ */
+export interface AttemptConfig { answerMode: "EXAM" | "PRACTICE"; durationMode?: "FIXED" | "PER_QUESTION" | "CUSTOM" | "UNLIMITED"; customMinutes?: number }
+export interface StartAttemptRequest {
+  kind: TestKind; testId: string;
+  config?: AttemptConfig;
+  subject?: { examId: string; count: number; topicId?: string };
+}
 export interface StartAttemptResponse { attemptId: string; resumed: boolean }
 
 export interface CbtOption { label: string; text: string; imageUrl: string | null }
+/** Server-rendered rich content (RICH_V1 / KaTeX HTML, same as the web player). Render html in a WebView; absent = plain text. */
+export interface RichAsset { role: string; optionLabel: string | null; listKey?: string | null; order: number; url: string; alt: string; caption: string | null; width: number; height: number; darkBacking: boolean }
+export type RenderedText = { format: "PLAIN"; text: string } | { format: "RICH_V1"; html: string };
+export interface RichQuestion { textHtml: string; optionHtml: Record<string, string>; assets: RichAsset[] }
+export interface MatchLists { listI: { key: string; body: RenderedText; assets: RichAsset[] }[]; listII: { key: string; body: RenderedText; assets: RichAsset[] }[] }
+export interface ExplanationRich { body: RenderedText | null; assets: RichAsset[] }
 export interface CbtQuestion {
   questionId: string; index: number; section: string | null;
   text: string; imageUrl: string | null; options: CbtOption[];
   questionType: "SINGLE_CORRECT" | "MULTIPLE_CORRECT" | "MATCH_THE_FOLLOWING";
-  hi?: { text: string; options: Record<string, string> };
+  hi?: { text: string; options: Record<string, string>; rich?: RichQuestion };
   withdrawn?: true;
+  rich?: RichQuestion;
+  match?: MatchLists;
   /** Saved state on the server. */
   selected: string | null; selectedLabels?: string[]; marked: boolean;
   /** Practice mode only, after the server locked the answer. */
-  reveal: { correctLabel: string; correctLabels?: string[]; explanation: string | null } | null;
+  reveal: { correctLabel: string; correctLabels?: string[]; explanation: string | null; explanationRich?: ExplanationRich } | null;
 }
 /** GET /attempts/:id */
 export interface AttemptResponse {
@@ -145,7 +186,11 @@ export interface SaveAnswersResponse {
 export interface HeartbeatResponse { status: AttemptResponse["status"]; deadlineAt: string | null }
 /** POST /attempts/:id/submit {submissionId} — idempotent on submissionId. */
 export interface SubmitRequest { submissionId: string; changes?: AnswerChange[] }
-export interface SubmitResponse { attemptId: string; status: "SUBMITTED"; resultAvailable: boolean }
+export interface SubmitResponse {
+  attemptId: string; status: "SUBMITTED"; resultAvailable: boolean;
+  /** Per-change verdicts for `changes` (same shape as SaveAnswersResponse.results); absent when the attempt was already final. */
+  results?: SaveAnswersResponse["results"];
+}
 
 // ─── Results / leaderboard ──────────────────────────────────────────────────
 export interface AttemptListItem { attemptId: string; title: string; kind: TestKind; status: string; score: number | null; maxScore: number | null; submittedAt: string | null }
@@ -154,6 +199,8 @@ export interface AttemptsResponse { attempts: AttemptListItem[]; nextCursor: str
 /** GET /attempts/:id/result — `locked` while a held answer key / result window applies. */
 export interface ResultResponse {
   attemptId: string; title: string; locked: boolean; lockedUntil: string | null;
+  /** Review availability exactly as the web: LOCKED_RESULT (held key / live results), PREMIUM_REQUIRED (needs access). */
+  review: { available: boolean; reason: "LOCKED_RESULT" | "PREMIUM_REQUIRED" | null };
   score: number | null; maxScore: number | null; correct: number | null; incorrect: number | null; unattempted: number | null;
   accuracyPercent: number | null; timeTakenSeconds: number | null;
   rank: { rank: number; total: number; percentile: number } | null;
@@ -161,7 +208,7 @@ export interface ResultResponse {
   weakTopics: { name: string; accuracyPercent: number }[];
 }
 /** GET /attempts/:id/review — only when the result is unlocked. */
-export interface ReviewQuestion extends Omit<CbtQuestion, "reveal"> { correctLabel: string; correctLabels?: string[]; explanation: string | null; status: "CORRECT" | "INCORRECT" | "UNATTEMPTED" | "WITHDRAWN" }
+export interface ReviewQuestion extends Omit<CbtQuestion, "reveal"> { correctLabel: string; correctLabels?: string[]; explanation: string | null; explanationRich?: ExplanationRich; status: "CORRECT" | "INCORRECT" | "UNATTEMPTED" | "WITHDRAWN" }
 export interface ReviewResponse { attemptId: string; questions: ReviewQuestion[] }
 /** GET /leaderboard?testKind=&testId= */
 export interface LeaderboardResponse { entries: { rank: number; name: string; score: number; isMe: boolean }[]; me: { rank: number; score: number } | null; total: number }
@@ -184,4 +231,14 @@ export interface NotificationItem { id: string; title: string; body: string; cre
 export interface NotificationsResponse { notifications: NotificationItem[]; unread: number }
 /** POST /ai/explain {attemptId, questionId} — only after reveal; goes through the existing OpenRouter AI engine. */
 export interface AskAiRequest { attemptId: string; questionId: string; question?: string }
-export interface AskAiResponse { answer: string; remainingToday: number | null }
+export interface AskAiResponse {
+  answer: string; remainingToday: number | null;
+  /** The structured explanation the web shows (answer = a plain-text rendering of it). */
+  content?: { concept: string; optionAnalysis: Record<string, string>; pointsToRemember: string[]; memoryTrick: string; examinerTraps: string[]; trapWords: string[]; examinerVariation: string };
+  isStale?: boolean;
+}
+
+// ─── Store webhooks (server-to-server, not called by the app) ──────────────
+// POST /webhooks/apple  (App Store Server Notifications v2, signedPayload JWS)
+// POST /webhooks/google (Play RTDN via Pub/Sub push, OIDC bearer)
+// Both answer 403 until store purchases are enabled.

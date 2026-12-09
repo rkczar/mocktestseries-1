@@ -1,0 +1,457 @@
+/**
+ * MOBILE API v1 — end-to-end verification against the SYNTHETIC scratch DB.
+ *
+ * Calls the real Next route handlers (app/api/mobile/v1/**) with plain
+ * `new Request(...)` objects: auth (OTP, refresh rotation + reuse, suspension,
+ * device revocation, Google rejection paths with a local JWKS), the CBT engine
+ * adapters (exam-mode payload, seq ordering, cross-platform web/mobile,
+ * OTHER_DEVICE, deadline, idempotent submit, practice reveal, result hold),
+ * premium refusal and the disabled store verifier. Creates its own students
+ * and removes them at the end. Never sends an SMS (OtpRequest rows are made
+ * the way lib/otp.ts makes them).
+ *
+ *   . /root/mts-scratch/mobile-env.sh
+ *   NODE_OPTIONS=--conditions=react-server npx tsx scripts/verify-mobile-api.ts
+ */
+import { randomBytes, randomUUID } from "node:crypto";
+import argon2 from "argon2";
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
+
+if (!/\/mts_mobile_flows(\?|$)/.test(process.env.DATABASE_URL ?? "")) {
+  console.error("Refusing to run: DATABASE_URL must be the synthetic scratch DB mts_mobile_flows.");
+  process.exit(2);
+}
+// Never reach a real SMS / Google / store provider from a test process.
+for (const k of Object.keys(process.env)) if (/^(MSG91_|MOBILE_STORE_|APPLE_IAP_|GOOGLE_PLAY_)/.test(k)) delete process.env[k];
+process.env.GOOGLE_CLIENT_ID = "verify-web.apps.googleusercontent.com";
+process.env.GOOGLE_CLIENT_SECRET = "verify-secret";
+process.env.MOBILE_GOOGLE_CLIENT_IDS = JSON.stringify({ android: "verify-android.apps.googleusercontent.com" });
+
+const EXAM = "cmxfhpfrp00003mkzrx2h6gaq";
+const FREE_MOCK = "cmxfhpg10008r3mkzjh7l6ob4";
+const PAID_MOCK = "cmxfhpg1a00923mkzqw8xq4es";
+const PRODUCT = "cmxfhpg1p009o3mkzvirec9v9";
+const RUN = randomBytes(3).toString("hex");
+
+let pass = 0;
+let failCount = 0;
+function check(name: string, cond: unknown, detail?: unknown) {
+  if (cond) {
+    pass++;
+    console.log(`PASS ${name}`);
+  } else {
+    failCount++;
+    console.log(`FAIL ${name}${detail === undefined ? "" : ` :: ${JSON.stringify(detail).slice(0, 400)}`}`);
+  }
+}
+
+type Json = Record<string, any>;
+type Handler = (req: Request, ctx?: { params?: Promise<any> }) => Promise<Response>;
+
+async function main() {
+  const { prisma } = await import("@/lib/prisma");
+  const { startMockTestAttempt, saveAnswer, submitAttempt } = await import("@/lib/test-attempt");
+  const { getOwnedAttempt } = await import("@/lib/student-data");
+  const { revokeStudentDevice } = await import("@/lib/student-devices");
+  const { setGoogleKeySetForTests } = await import("@/lib/mobile/google");
+  const { mobileDeviceHash } = await import("@/lib/mobile/auth");
+  const R = {
+    config: await import("@/app/api/mobile/v1/config/route"),
+    otpVerify: await import("@/app/api/mobile/v1/auth/otp/verify/route"),
+    google: await import("@/app/api/mobile/v1/auth/google/route"),
+    refresh: await import("@/app/api/mobile/v1/auth/refresh/route"),
+    logout: await import("@/app/api/mobile/v1/auth/logout/route"),
+    me: await import("@/app/api/mobile/v1/me/route"),
+    devices: await import("@/app/api/mobile/v1/me/devices/route"),
+    exams: await import("@/app/api/mobile/v1/exams/route"),
+    dashboard: await import("@/app/api/mobile/v1/dashboard/route"),
+    tests: await import("@/app/api/mobile/v1/tests/route"),
+    testDetail: await import("@/app/api/mobile/v1/tests/[kind]/[id]/route"),
+    attempts: await import("@/app/api/mobile/v1/attempts/route"),
+    attempt: await import("@/app/api/mobile/v1/attempts/[id]/route"),
+    answers: await import("@/app/api/mobile/v1/attempts/[id]/answers/route"),
+    heartbeat: await import("@/app/api/mobile/v1/attempts/[id]/heartbeat/route"),
+    submit: await import("@/app/api/mobile/v1/attempts/[id]/submit/route"),
+    result: await import("@/app/api/mobile/v1/attempts/[id]/result/route"),
+    review: await import("@/app/api/mobile/v1/attempts/[id]/review/route"),
+    entitlements: await import("@/app/api/mobile/v1/entitlements/route"),
+    plans: await import("@/app/api/mobile/v1/plans/route"),
+    purchase: await import("@/app/api/mobile/v1/purchases/verify/route"),
+    push: await import("@/app/api/mobile/v1/push-tokens/route"),
+    notifications: await import("@/app/api/mobile/v1/notifications/route"),
+  };
+
+  const createdStudents: string[] = [];
+  const mobiles: string[] = [];
+  const freeMockBefore = await prisma.mockTest.findUniqueOrThrow({ where: { id: FREE_MOCK }, select: { resultReleaseMode: true, resultReleaseAt: true } });
+
+  const ipFor = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+  const install = () => `verify_${RUN}_${randomBytes(8).toString("hex")}`;
+  const device = (installId: string) => ({ installId, platform: "android", model: "Verify Phone", osVersion: "14", appVersion: "1.0.0" });
+
+  async function call(h: Handler, method: string, path: string, opts: { token?: string; installId?: string; body?: unknown; params?: Json } = {}) {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-app-version": "1.0.0", "x-forwarded-for": ipFor() };
+    if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+    if (opts.installId) headers["x-install-id"] = opts.installId;
+    const req = new Request(`http://localhost/api/mobile/v1${path}`, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+    const res = await h(req, { params: Promise.resolve(opts.params ?? {}) });
+    return { status: res.status, body: (await res.json()) as Json };
+  }
+
+  /** Signs in with OTP exactly as a phone would after receiving a code (the OtpRequest row is made like lib/otp.ts). */
+  async function otpLogin(installId: string, mobileDigits?: string) {
+    const digits = mobileDigits ?? `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+    const e164 = `+91${digits}`;
+    if (!mobiles.includes(e164)) mobiles.push(e164);
+    const code = String(Math.floor(100000 + Math.random() * 899999));
+    await prisma.otpRequest.create({
+      data: { mobile: e164, purpose: "LOGIN", otpHash: await argon2.hash(code), expiresAt: new Date(Date.now() + 5 * 60_000), ipAddress: "10.0.0.1", maxAttempts: 5 },
+    });
+    const r = await call(R.otpVerify.POST, "POST", "/auth/otp/verify", { body: { mobile: digits, code, device: device(installId), name: `Verify ${RUN}` } });
+    if (r.body.student?.id && !createdStudents.includes(r.body.student.id)) createdStudents.push(r.body.student.id);
+    return { ...r, digits, e164 };
+  }
+
+  try {
+    // ── config ───────────────────────────────────────────────────────────
+    const cfg = await call(R.config.GET, "GET", "/config");
+    check("config: 200 with minSupportedVersion + serverNow", cfg.status === 200 && typeof cfg.body.minSupportedVersion === "string" && !!cfg.body.serverNow, cfg.body);
+    const old = await call(R.me.GET as Handler, "GET", "/me");
+    check("unauthenticated /me → 401 UNAUTHENTICATED", old.status === 401 && old.body.error?.code === "UNAUTHENTICATED", old.body);
+
+    // ── OTP login → tokens → /me ─────────────────────────────────────────
+    const insA = install();
+    const a = await otpLogin(insA);
+    check("otp verify: new account → 200 tokens + isNewStudent", a.status === 200 && !!a.body.tokens?.accessToken && !!a.body.tokens?.refreshToken && a.body.isNewStudent === true, a.body);
+    const studentA = a.body.student?.id as string;
+    const me = await call(R.me.GET as Handler, "GET", "/me", { token: a.body.tokens.accessToken, installId: insA });
+    check("/me with access token → own profile", me.status === 200 && me.body.student?.id === studentA && me.body.student?.mobileVerified === true, me.body);
+    const wrongInstall = await call(R.me.GET as Handler, "GET", "/me", { token: a.body.tokens.accessToken, installId: install() });
+    check("/me with another X-Install-Id → 401", wrongInstall.status === 401, wrongInstall.body);
+    const badCode = await call(R.otpVerify.POST, "POST", "/auth/otp/verify", { body: { mobile: a.digits, code: "000000", device: device(insA) } });
+    check("otp verify: wrong/absent code → 4xx OTP error", badCode.status >= 400 && /OTP_/.test(badCode.body.error?.code ?? ""), badCode.body);
+    const again = await otpLogin(insA, a.digits);
+    check("otp verify: existing number signs in (not new)", again.status === 200 && again.body.isNewStudent === false && again.body.student?.id === studentA, again.body);
+    const sessions = await prisma.studentSession.count({ where: { studentId: studentA, revokedAt: null, method: "MOBILE" } });
+    check("one live MOBILE session per install (re-login replaces)", sessions === 1, sessions);
+    let tokA = again.body.tokens;
+
+    // ── refresh rotation + reuse revocation ──────────────────────────────
+    const r1 = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: tokA.refreshToken, installId: insA } });
+    check("refresh → new pair, rotated refresh token", r1.status === 200 && r1.body.tokens?.refreshToken && r1.body.tokens.refreshToken !== tokA.refreshToken, r1.body);
+    const meAfter = await call(R.me.GET as Handler, "GET", "/me", { token: r1.body.tokens.accessToken, installId: insA });
+    check("new access token works", meAfter.status === 200, meAfter.body);
+    const reuse = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: tokA.refreshToken, installId: insA } });
+    check("reusing the OLD refresh token → 401", reuse.status === 401 && reuse.body.error?.code === "UNAUTHENTICATED", reuse.body);
+    const afterReuse = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: r1.body.tokens.refreshToken, installId: insA } });
+    check("reuse revoked the whole session: newest refresh token also dead", afterReuse.status === 401, afterReuse.body);
+    const meDead = await call(R.me.GET as Handler, "GET", "/me", { token: r1.body.tokens.accessToken, installId: insA });
+    check("…and its access token is refused", meDead.status === 401, meDead.body);
+    tokA = (await otpLogin(insA, a.digits)).body.tokens;
+    const lo = await call(R.logout.POST, "POST", "/auth/logout", { body: { refreshToken: tokA.refreshToken } });
+    const meLo = await call(R.me.GET as Handler, "GET", "/me", { token: tokA.accessToken, installId: insA });
+    check("logout ends the session", lo.status === 200 && meLo.status === 401, { lo: lo.body, meLo: meLo.body });
+    tokA = (await otpLogin(insA, a.digits)).body.tokens;
+
+    // ── suspension ───────────────────────────────────────────────────────
+    await prisma.student.update({ where: { id: studentA }, data: { status: "SUSPENDED" } });
+    const susp = await call(R.me.GET as Handler, "GET", "/me", { token: tokA.accessToken, installId: insA });
+    const suspRefresh = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: tokA.refreshToken, installId: insA } });
+    check("suspended student: token refused (403 ACCOUNT_BLOCKED)", susp.status === 403 && susp.body.error?.code === "ACCOUNT_BLOCKED", susp.body);
+    check("suspended student: refresh refused", suspRefresh.status === 403 || suspRefresh.status === 401, suspRefresh.body);
+    await prisma.student.update({ where: { id: studentA }, data: { status: "ACTIVE" } });
+    const unsusp = await call(R.me.GET as Handler, "GET", "/me", { token: tokA.accessToken, installId: insA });
+    check("re-activated: same token works again", unsusp.status === 200, unsusp.body);
+
+    // ── second device + revocation + OTHER_DEVICE ────────────────────────
+    const insB = install();
+    const b = await otpLogin(insB, a.digits);
+    check("second install signs in (device limit 2)", b.status === 200, b.body);
+    const tokB = b.body.tokens;
+    const devs = await call(R.devices.GET as Handler, "GET", "/me/devices", { token: tokA.accessToken, installId: insA });
+    check("devices list shows 2 with one current", devs.status === 200 && devs.body.devices?.length === 2 && devs.body.devices.filter((d: Json) => d.current).length === 1, devs.body);
+
+    // Catalog for the synthetic exam.
+    await call(R.exams.GET as Handler, "GET", "/exams", { token: tokA.accessToken, installId: insA });
+    const tests = await call(R.tests.GET as Handler, "GET", `/tests?examId=${EXAM}&kind=MOCK`, { token: tokA.accessToken, installId: insA });
+    const freeCard = tests.body.tests?.find((t: Json) => t.id === FREE_MOCK);
+    const paidCard = tests.body.tests?.find((t: Json) => t.id === PAID_MOCK);
+    check("tests: free mock FREE, paid mock LOCKED", tests.status === 200 && freeCard?.access === "FREE" && paidCard?.access === "LOCKED", tests.body);
+    const detail = await call(R.testDetail.GET as Handler, "GET", `/tests/MOCK/${FREE_MOCK}`, { token: tokA.accessToken, installId: insA, params: { kind: "MOCK", id: FREE_MOCK } });
+    check("test detail: 200 + configurable flag", detail.status === 200 && typeof detail.body.configurable === "boolean", detail.body);
+    const dash = await call(R.dashboard.GET as Handler, "GET", "/dashboard", { token: tokA.accessToken, installId: insA });
+    check("dashboard: 200 with exam + stats", dash.status === 200 && dash.body.exam?.id === EXAM && typeof dash.body.stats?.testsCompleted === "number", dash.body);
+
+    // Premium refusal.
+    const paid = await call(R.attempts.POST as Handler, "POST", "/attempts", { token: tokA.accessToken, installId: insA, body: { kind: "MOCK", testId: PAID_MOCK } });
+    check("start PAID mock without plan → 403 PREMIUM_REQUIRED/NO_ACCESS", paid.status === 403 && ["PREMIUM_REQUIRED", "NO_ACCESS"].includes(paid.body.error?.code), paid.body);
+
+    // Start (EXAM) on device A.
+    const st = await call(R.attempts.POST as Handler, "POST", "/attempts", { token: tokA.accessToken, installId: insA, body: { kind: "MOCK", testId: FREE_MOCK, config: { answerMode: "EXAM" } } });
+    check("start free mock (EXAM) → attemptId", st.status === 200 && !!st.body.attemptId && st.body.resumed === false, st.body);
+    const attemptId = st.body.attemptId as string;
+    const p = { id: attemptId };
+    const g = await call(R.attempt.GET as Handler, "GET", `/attempts/${attemptId}`, { token: tokA.accessToken, installId: insA, params: p });
+    const qs = (g.body.questions ?? []) as Json[];
+    check("GET attempt: IN_PROGRESS, 10 questions, deadlineAt set", g.status === 200 && g.body.status === "IN_PROGRESS" && qs.length === 10 && !!g.body.deadlineAt, { status: g.status, n: qs.length, e: g.body.error });
+    const leaks = qs.filter(
+      (q) => q.reveal !== null || "correctLabel" in q || "explanation" in q || "isCorrect" in q || q.options?.some((o: Json) => Object.keys(o).some((k) => !["label", "text", "imageUrl"].includes(k)))
+    );
+    check("EXAM mode: no correct answer / explanation in question payload", qs.length > 0 && leaks.length === 0, leaks.map((q) => Object.keys(q)));
+    const again2 = await call(R.attempts.POST as Handler, "POST", "/attempts", { token: tokA.accessToken, installId: insA, body: { kind: "MOCK", testId: FREE_MOCK } });
+    check("start again → same attempt, resumed", again2.body.attemptId === attemptId && again2.body.resumed === true, again2.body);
+
+    // seq ordering.
+    const q0 = qs[0];
+    const [L0, L1, L2] = q0.options.map((o: Json) => o.label);
+    const base = Date.now();
+    const s1 = await call(R.answers.POST as Handler, "POST", `/attempts/${attemptId}/answers`, {
+      token: tokA.accessToken,
+      installId: insA,
+      params: p,
+      body: { changes: [{ questionId: q0.questionId, selected: L0, marked: false, seq: base + 3, clientTs: new Date().toISOString() }] },
+    });
+    const s2 = await call(R.answers.POST as Handler, "POST", `/attempts/${attemptId}/answers`, {
+      token: tokA.accessToken,
+      installId: insA,
+      params: p,
+      body: { changes: [{ questionId: q0.questionId, selected: L1, marked: false, seq: base + 2, clientTs: new Date().toISOString() }] },
+    });
+    check("save seq N → SAVED (echoes seq)", s1.body.results?.[0]?.status === "SAVED" && s1.body.results[0].seq === base + 3, s1.body);
+    check("older seq arriving later → STALE", s2.body.results?.[0]?.status === "STALE", s2.body);
+    const s3 = await call(R.answers.POST as Handler, "POST", `/attempts/${attemptId}/answers`, {
+      token: tokA.accessToken,
+      installId: insA,
+      params: p,
+      body: {
+        changes: [
+          { questionId: q0.questionId, selected: L2, marked: true, seq: base + 10, clientTs: "x" },
+          { questionId: q0.questionId, selected: L1, marked: false, seq: base + 9, clientTs: "x" },
+          { questionId: qs[1].questionId, selected: qs[1].options[0].label, marked: false, seq: base + 9, clientTs: "x" },
+        ],
+      },
+    });
+    check(
+      "batch: one result per change, highest seq wins within a batch",
+      s3.body.results?.length === 3 && s3.body.results[0].status === "SAVED" && s3.body.results[1].status === "STALE" && s3.body.results[2].status === "SAVED",
+      s3.body
+    );
+    const future = await call(R.answers.POST as Handler, "POST", `/attempts/${attemptId}/answers`, {
+      token: tokA.accessToken,
+      installId: insA,
+      params: p,
+      body: { changes: [{ questionId: q0.questionId, selected: L0, marked: false, seq: Date.now() + 60 * 60_000, clientTs: "x" }] },
+    });
+    check("seq far in the future → REJECTED STALE_SEQ", future.body.results?.[0]?.status === "REJECTED" && future.body.results[0].code === "STALE_SEQ", future.body);
+    const g2 = await call(R.attempt.GET as Handler, "GET", `/attempts/${attemptId}`, { token: tokA.accessToken, installId: insA, params: p });
+    const g2q0 = g2.body.questions?.find((q: Json) => q.questionId === q0.questionId);
+    check("persisted answer = highest seq (L2, marked) + lastSeq", g2q0?.selected === L2 && g2q0?.marked === true && g2.body.lastSeq === base + 10, { sel: g2q0?.selected, marked: g2q0?.marked, lastSeq: g2.body.lastSeq });
+
+    // Cross-platform: the web lib sees the mobile save and vice versa.
+    const web = await getOwnedAttempt(attemptId, studentA);
+    check("web lib (getOwnedAttempt) sees the mobile save", web?.questions.find((q) => q.questionId === q0.questionId)?.answer?.selectedOptionLabel === L2);
+    await saveAnswer(attemptId, studentA, qs[2].questionId, qs[2].options[1].label, false, Date.now());
+    const g3 = await call(R.attempt.GET as Handler, "GET", `/attempts/${attemptId}`, { token: tokA.accessToken, installId: insA, params: p });
+    check("mobile GET sees a web-lib save", g3.body.questions?.find((q: Json) => q.questionId === qs[2].questionId)?.selected === qs[2].options[1].label);
+
+    // OTHER_DEVICE (lease held by A).
+    const gb = await call(R.attempt.GET as Handler, "GET", `/attempts/${attemptId}`, { token: tokB.accessToken, installId: insB, params: p });
+    check("device B opening A's running attempt → 409 OTHER_DEVICE", gb.status === 409 && gb.body.error?.code === "OTHER_DEVICE", gb.body);
+    const hbB = await call(R.heartbeat.POST as Handler, "POST", `/attempts/${attemptId}/heartbeat`, { token: tokB.accessToken, installId: insB, params: p });
+    check("heartbeat from B → OTHER_DEVICE", hbB.status === 409 && hbB.body.error?.code === "OTHER_DEVICE", hbB.body);
+    const sbB = await call(R.answers.POST as Handler, "POST", `/attempts/${attemptId}/answers`, {
+      token: tokB.accessToken,
+      installId: insB,
+      params: p,
+      body: { changes: [{ questionId: q0.questionId, selected: L0, marked: false, seq: Date.now(), clientTs: "x" }] },
+    });
+    check("save from B → OTHER_DEVICE (thrown, attempt-wide)", sbB.status === 409 && sbB.body.error?.code === "OTHER_DEVICE", sbB.body);
+    const hbA = await call(R.heartbeat.POST as Handler, "POST", `/attempts/${attemptId}/heartbeat`, { token: tokA.accessToken, installId: insA, params: p });
+    check("heartbeat from A → IN_PROGRESS + deadlineAt", hbA.status === 200 && hbA.body.status === "IN_PROGRESS" && !!hbA.body.deadlineAt, hbA.body);
+
+    // Device revocation (web-lib admin/student action).
+    const devB = await prisma.studentDevice.findFirstOrThrow({ where: { studentId: studentA, deviceHash: await mobileDeviceHash(insB) }, select: { id: true } });
+    await revokeStudentDevice(studentA, devB.id, { studentId: studentA });
+    const meB = await call(R.me.GET as Handler, "GET", "/me", { token: tokB.accessToken, installId: insB });
+    const refB = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: tokB.refreshToken, installId: insB } });
+    check("revoked device: access token refused", meB.status === 401, meB.body);
+    check("revoked device: refresh refused", refB.status === 401, refB.body);
+
+    // Idempotent double submit.
+    const sub1 = await call(R.submit.POST as Handler, "POST", `/attempts/${attemptId}/submit`, {
+      token: tokA.accessToken,
+      installId: insA,
+      params: p,
+      body: { submissionId: `sub-${RUN}-1`, changes: [{ questionId: qs[3].questionId, selected: qs[3].options[0].label, marked: false, seq: Date.now(), clientTs: "x" }] },
+    });
+    check("submit → SUBMITTED + per-change results", sub1.status === 200 && sub1.body.status === "SUBMITTED" && sub1.body.results?.[0]?.status === "SAVED", sub1.body);
+    const scoreAfter1 = await prisma.testAttempt.findUniqueOrThrow({ where: { id: attemptId }, select: { score: true, submittedAt: true } });
+    const sub2 = await call(R.submit.POST as Handler, "POST", `/attempts/${attemptId}/submit`, { token: tokA.accessToken, installId: insA, params: p, body: { submissionId: `sub-${RUN}-1` } });
+    const scoreAfter2 = await prisma.testAttempt.findUniqueOrThrow({ where: { id: attemptId }, select: { score: true, submittedAt: true } });
+    check(
+      "double submit: same 200 answer, graded once",
+      sub2.status === 200 && sub2.body.status === "SUBMITTED" && scoreAfter1.score === scoreAfter2.score && scoreAfter1.submittedAt?.getTime() === scoreAfter2.submittedAt?.getTime(),
+      sub2.body
+    );
+    const lateSave = await call(R.answers.POST as Handler, "POST", `/attempts/${attemptId}/answers`, {
+      token: tokA.accessToken,
+      installId: insA,
+      params: p,
+      body: { changes: [{ questionId: q0.questionId, selected: L0, marked: false, seq: Date.now(), clientTs: "x" }] },
+    });
+    check("save after submit → REJECTED NOT_EDITABLE/EXPIRED", lateSave.body.results?.[0]?.status === "REJECTED", lateSave.body);
+    const res = await call(R.result.GET as Handler, "GET", `/attempts/${attemptId}/result`, { token: tokA.accessToken, installId: insA, params: p });
+    check("result (IMMEDIATE release) → unlocked with score", res.status === 200 && res.body.locked === false && typeof res.body.score === "number", res.body);
+    const rev = await call(R.review.GET as Handler, "GET", `/attempts/${attemptId}/review`, { token: tokA.accessToken, installId: insA, params: p });
+    check("review after release → correct labels present", rev.status === 200 && rev.body.questions?.length === 10 && rev.body.questions.every((q: Json) => typeof q.correctLabel === "string"), { s: rev.status, e: rev.body.error });
+    const list = await call(R.attempts.GET as Handler, "GET", "/attempts", { token: tokA.accessToken, installId: insA });
+    check("attempt history lists it", list.status === 200 && list.body.attempts?.some((x: Json) => x.attemptId === attemptId), list.body);
+
+    // ── deadline → EXPIRED ───────────────────────────────────────────────
+    const insC = install();
+    const c = await otpLogin(insC);
+    const tokC = c.body.tokens;
+    const stC = await call(R.attempts.POST as Handler, "POST", "/attempts", { token: tokC.accessToken, installId: insC, body: { kind: "MOCK", testId: FREE_MOCK } });
+    const pc = { id: stC.body.attemptId };
+    await call(R.attempt.GET as Handler, "GET", `/attempts/${pc.id}`, { token: tokC.accessToken, installId: insC, params: pc });
+    await prisma.testAttempt.update({ where: { id: pc.id }, data: { startedAt: new Date(Date.now() - 3 * 60 * 60_000) } });
+    const expSave = await call(R.answers.POST as Handler, "POST", `/attempts/${pc.id}/answers`, {
+      token: tokC.accessToken,
+      installId: insC,
+      params: pc,
+      body: { changes: [{ questionId: qs[0].questionId, selected: L0, marked: false, seq: Date.now(), clientTs: "x" }] },
+    });
+    check("save past deadline → REJECTED EXPIRED", expSave.body.results?.[0]?.status === "REJECTED" && expSave.body.results[0].code === "EXPIRED", expSave.body);
+    const expHb = await call(R.heartbeat.POST as Handler, "POST", `/attempts/${pc.id}/heartbeat`, { token: tokC.accessToken, installId: insC, params: pc });
+    check("heartbeat past deadline → EXPIRED", expHb.status === 200 && expHb.body.status === "EXPIRED", expHb.body);
+    const expGet = await call(R.attempt.GET as Handler, "GET", `/attempts/${pc.id}`, { token: tokC.accessToken, installId: insC, params: pc });
+    check("GET past deadline → status EXPIRED", expGet.status === 200 && expGet.body.status === "EXPIRED", expGet.body);
+    const expSub = await call(R.submit.POST as Handler, "POST", `/attempts/${pc.id}/submit`, { token: tokC.accessToken, installId: insC, params: pc, body: { submissionId: `sub-${RUN}-c` } });
+    check("submit after EXPIRED is harmless (200 SUBMITTED)", expSub.status === 200 && expSub.body.status === "SUBMITTED", expSub.body);
+
+    // ── Practice mode reveal ─────────────────────────────────────────────
+    const insD = install();
+    const d = await otpLogin(insD);
+    const tokD = d.body.tokens;
+    const stD = await call(R.attempts.POST as Handler, "POST", "/attempts", { token: tokD.accessToken, installId: insD, body: { kind: "MOCK", testId: FREE_MOCK, config: { answerMode: "PRACTICE" } } });
+    const pd = { id: stD.body.attemptId };
+    const gD = await call(R.attempt.GET as Handler, "GET", `/attempts/${pd.id}`, { token: tokD.accessToken, installId: insD, params: pd });
+    check("PRACTICE attempt: answerMode PRACTICE, no deadline, no reveals yet", gD.body.answerMode === "PRACTICE" && gD.body.deadlineAt === null && gD.body.questions?.every((q: Json) => q.reveal === null), {
+      s: stD.body,
+      m: gD.body.answerMode,
+      d: gD.body.deadlineAt,
+    });
+    const dq = gD.body.questions?.[0] as Json;
+    const markOnly = await call(R.answers.POST as Handler, "POST", `/attempts/${pd.id}/answers`, {
+      token: tokD.accessToken,
+      installId: insD,
+      params: pd,
+      body: { changes: [{ questionId: dq.questionId, selected: null, marked: true, seq: Date.now(), clientTs: "x" }] },
+    });
+    check("PRACTICE mark-only save → SAVED, no reveal", markOnly.body.results?.[0]?.status === "SAVED" && !markOnly.body.reveals, markOnly.body);
+    const commit = await call(R.answers.POST as Handler, "POST", `/attempts/${pd.id}/answers`, {
+      token: tokD.accessToken,
+      installId: insD,
+      params: pd,
+      body: { changes: [{ questionId: dq.questionId, selected: dq.options[0].label, marked: false, seq: Date.now(), clientTs: "x" }] },
+    });
+    check("PRACTICE selection commits → reveals carries correctLabel", commit.body.results?.[0]?.status === "SAVED" && typeof commit.body.reveals?.[dq.questionId]?.correctLabel === "string", commit.body);
+    const recommit = await call(R.answers.POST as Handler, "POST", `/attempts/${pd.id}/answers`, {
+      token: tokD.accessToken,
+      installId: insD,
+      params: pd,
+      body: { changes: [{ questionId: dq.questionId, selected: dq.options[1].label, marked: false, seq: Date.now() + 1, clientTs: "x" }] },
+    });
+    check("PRACTICE changing a committed answer → REJECTED", recommit.body.results?.[0]?.status === "REJECTED", recommit.body);
+    const gD2 = await call(R.attempt.GET as Handler, "GET", `/attempts/${pd.id}`, { token: tokD.accessToken, installId: insD, params: pd });
+    const others = gD2.body.questions?.filter((q: Json) => q.questionId !== dq.questionId) ?? [];
+    check("PRACTICE GET: only the committed question carries a reveal", gD2.body.questions?.find((q: Json) => q.questionId === dq.questionId)?.reveal && others.every((q: Json) => q.reveal === null));
+
+    // ── Result held (CUSTOM_DATE in the future) → locked, then released ─
+    await prisma.mockTest.update({ where: { id: FREE_MOCK }, data: { resultReleaseMode: "CUSTOM_DATE", resultReleaseAt: new Date(Date.now() + 24 * 60 * 60_000) } });
+    const insE = install();
+    const e = await otpLogin(insE);
+    const tokE = e.body.tokens;
+    const stE = await call(R.attempts.POST as Handler, "POST", "/attempts", { token: tokE.accessToken, installId: insE, body: { kind: "MOCK", testId: FREE_MOCK } });
+    const pe = { id: stE.body.attemptId };
+    const subE = await call(R.submit.POST as Handler, "POST", `/attempts/${pe.id}/submit`, { token: tokE.accessToken, installId: insE, params: pe, body: { submissionId: `sub-${RUN}-e` } });
+    check("held mock: submit says resultAvailable=false", subE.status === 200 && subE.body.resultAvailable === false, subE.body);
+    const resE = await call(R.result.GET as Handler, "GET", `/attempts/${pe.id}/result`, { token: tokE.accessToken, installId: insE, params: pe });
+    check("held mock: result locked, no score, review LOCKED_RESULT", resE.status === 200 && resE.body.locked === true && resE.body.score === null && resE.body.review?.reason === "LOCKED_RESULT" && !!resE.body.lockedUntil, resE.body);
+    const revE = await call(R.review.GET as Handler, "GET", `/attempts/${pe.id}/review`, { token: tokE.accessToken, installId: insE, params: pe });
+    check("held mock: review refused", revE.status === 409 && revE.body.error?.code === "NOT_AVAILABLE", revE.body);
+    await prisma.mockTest.update({ where: { id: FREE_MOCK }, data: { resultReleaseAt: new Date(Date.now() - 60_000) } });
+    const resE2 = await call(R.result.GET as Handler, "GET", `/attempts/${pe.id}/result`, { token: tokE.accessToken, installId: insE, params: pe });
+    check("after release time: result unlocked with score", resE2.status === 200 && resE2.body.locked === false && typeof resE2.body.score === "number" && resE2.body.review?.available === true, resE2.body);
+
+    // ── Google rejection paths (local JWKS) ──────────────────────────────
+    const good = await generateKeyPair("RS256", { extractable: true });
+    const evil = await generateKeyPair("RS256", { extractable: true });
+    const jwk = { ...(await exportJWK(good.publicKey)), kid: "verify-kid", alg: "RS256", use: "sig" };
+    setGoogleKeySetForTests(createLocalJWKSet({ keys: [jwk] }));
+    const gToken = (key: CryptoKey, claims: Json, aud = "verify-android.apps.googleusercontent.com") =>
+      new SignJWT(claims).setProtectedHeader({ alg: "RS256", kid: "verify-kid" }).setIssuer("https://accounts.google.com").setAudience(aud).setSubject(claims.sub).setIssuedAt().setExpirationTime("5m").sign(key);
+    const insG = install();
+    const okEmail = `verify-g-${RUN}@example.test`;
+    const badSig = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(evil.privateKey, { sub: `g-${RUN}-1`, email: okEmail, email_verified: true }), device: device(insG) } });
+    check("google: bad signature → 401", badSig.status === 401 && badSig.body.error?.code === "UNAUTHENTICATED", badSig.body);
+    const badAud = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-1`, email: okEmail, email_verified: true }, "someone-else.apps"), device: device(insG) } });
+    check("google: wrong audience → 401", badAud.status === 401, badAud.body);
+    const unverifiedEmail = `verify-u-${RUN}@example.test`;
+    const holder = await prisma.student.create({ data: { studentId: `VFY${RUN}${Math.floor(Math.random() * 1000)}`, name: "Verify Holder", email: unverifiedEmail, authProvider: "CREDENTIALS" } });
+    createdStudents.push(holder.id);
+    const unlinked = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-2`, email: unverifiedEmail, email_verified: true }), device: device(insG) } });
+    check("google: existing account with unverified email → 409 GOOGLE_LINK_UNVERIFIED", unlinked.status === 409 && unlinked.body.error?.code === "GOOGLE_LINK_UNVERIFIED", unlinked.body);
+    const gOk = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-3`, email: okEmail, email_verified: true, name: "G Verify" }), device: device(insG) } });
+    if (gOk.body.student?.id) createdStudents.push(gOk.body.student.id);
+    check("google: valid token → signed in (new account)", gOk.status === 200 && gOk.body.isNewStudent === true && !!gOk.body.tokens?.accessToken, gOk.body);
+    setGoogleKeySetForTests(null);
+
+    // ── Premium / store / push ───────────────────────────────────────────
+    const ent = await call(R.entitlements.GET as Handler, "GET", "/entitlements", { token: tokE.accessToken, installId: insE });
+    check("entitlements: 200, no full access", ent.status === 200 && ent.body.hasFullAccess === false && Array.isArray(ent.body.plans), ent.body);
+    const plans = await call(R.plans.GET as Handler, "GET", "/plans", { token: tokE.accessToken, installId: insE });
+    check("plans: 200, store ids null when unmapped", plans.status === 200 && plans.body.plans?.every((x: Json) => x.storeProductIds?.apple === null && x.storeProductIds?.google === null), plans.body);
+    const buy = await call(R.purchase.POST as Handler, "POST", "/purchases/verify", {
+      token: tokE.accessToken,
+      installId: insE,
+      body: { platform: "google", productId: PRODUCT, transactionId: "GPA.verify", receipt: "token-verify" },
+    });
+    check("store verify disabled → 403 FORBIDDEN", buy.status === 403 && buy.body.error?.code === "FORBIDDEN", buy.body);
+    const push = await call(R.push.POST as Handler, "POST", "/push-tokens", { token: tokE.accessToken, installId: insE, body: { token: `ExponentPushToken[verify${RUN}abcdef]`, platform: "android", installId: insE } });
+    const pushDel = await call(R.push.DELETE as Handler, "DELETE", "/push-tokens", { token: tokE.accessToken, installId: insE, body: {} });
+    check("push token register + delete", push.status === 200 && pushDel.status === 200, { push: push.body, pushDel: pushDel.body });
+    const notes = await call(R.notifications.GET as Handler, "GET", "/notifications", { token: tokE.accessToken, installId: insE });
+    check("notifications: 200", notes.status === 200 && Array.isArray(notes.body.notifications), notes.body);
+
+    // Upgrade gate.
+    const up = await R.me.GET(new Request("http://localhost/api/mobile/v1/me", { headers: { "x-app-version": "0.0.1" } }), { params: Promise.resolve({}) } as never);
+    check("old app version → 426 UPGRADE_REQUIRED", up.status === 426 && ((await up.json()) as Json).error?.code === "UPGRADE_REQUIRED");
+
+    // Web-started attempt is resumed by mobile (one attempt, both clients).
+    const insF = install();
+    const f = await otpLogin(insF);
+    const webAttempt = await startMockTestAttempt(f.body.student.id, FREE_MOCK);
+    const mob = await call(R.attempts.POST as Handler, "POST", "/attempts", { token: f.body.tokens.accessToken, installId: insF, body: { kind: "MOCK", testId: FREE_MOCK } });
+    check("web-started attempt resumed by mobile start", mob.body.attemptId === webAttempt.id && mob.body.resumed === true, mob.body);
+    await submitAttempt(webAttempt.id, f.body.student.id);
+    const mobGet = await call(R.attempt.GET as Handler, "GET", `/attempts/${webAttempt.id}`, { token: f.body.tokens.accessToken, installId: insF, params: { id: webAttempt.id } });
+    check("web submit visible to mobile (SUBMITTED, no questions)", mobGet.body.status === "SUBMITTED" && mobGet.body.questions?.length === 0, mobGet.body);
+    const stray = await call(R.attempt.GET as Handler, "GET", `/attempts/${pd.id}`, { token: f.body.tokens.accessToken, installId: insF, params: pd });
+    check("another student's attempt → 404", stray.status === 404, stray.body);
+  } catch (error) {
+    failCount++;
+    console.log(`FAIL unexpected exception :: ${error instanceof Error ? `${error.name}: ${error.message}\n${error.stack}` : String(error)}`);
+  } finally {
+    await prisma.mockTest.update({ where: { id: FREE_MOCK }, data: freeMockBefore }).catch(() => {});
+    if (createdStudents.length) await prisma.student.deleteMany({ where: { id: { in: createdStudents } } }).catch((e) => console.log(`cleanup students failed: ${e}`));
+    await prisma.otpRequest.deleteMany({ where: { mobile: { in: mobiles } } }).catch(() => {});
+    await prisma.studentLoginAttempt.deleteMany({ where: { identifier: { in: [...mobiles, "unknown"] }, studentId: null } }).catch(() => {});
+    await prisma.mobileRateEvent.deleteMany({}).catch(() => {});
+    console.log(`\nverify-mobile-api: ${pass} PASS, ${failCount} FAIL (run ${RUN}, ${randomUUID().slice(0, 4)})`);
+    await prisma.$disconnect().catch(() => {});
+    process.exit(failCount ? 1 : 0);
+  }
+}
+
+void main();

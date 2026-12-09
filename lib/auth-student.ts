@@ -22,7 +22,7 @@ import {
 } from "@/lib/student-devices";
 import { queueFirstLoginEmail, queueWelcomeEmail } from "@/lib/email/events";
 import { parseIndianMobile, storedMobileVariants, INDIAN_MOBILE_ERROR } from "@/lib/indian-mobile";
-import { findStudentsByMobile } from "@/lib/mobile-verification";
+import { findOtpSignInStudent, findStudentsByMobile } from "@/lib/mobile-verification";
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS_IN_WINDOW = 8;
@@ -233,14 +233,7 @@ export const {
         // Google account is never trusted — that student signs in the usual way
         // and verifies from there. These answers come after the OTP succeeded,
         // so only the number's owner ever sees them.
-        const candidates = (await findStudentsByMobile(parsedMobile)).filter((s) => isStudentAuthEligible(s.status));
-        const verified = candidates.filter((s) => s.mobileVerifiedAt);
-        const match =
-          verified.length === 1
-            ? verified[0]
-            : verified.length === 0 && candidates.length === 1 && candidates[0].authProvider === StudentAuthProvider.OTP
-              ? candidates[0]
-              : null;
+        const { match, candidates } = await findOtpSignInStudent(parsedMobile);
         if (!match) {
           await prisma.studentLoginAttempt.create({
             data: { identifier: mobile, ipAddress, success: false, method: attemptMethod, studentId: candidates[0]?.id },

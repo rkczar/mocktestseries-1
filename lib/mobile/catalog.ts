@@ -1,0 +1,434 @@
+import "server-only";
+import { AttemptStatus, QuestionStatus } from "@prisma/client";
+import type {
+  Countdown,
+  DashboardResponse,
+  DeviceSummary,
+  EntitlementSummary,
+  ExamSummary,
+  LeaderboardResponse,
+  NotificationsResponse,
+  PlansResponse,
+  TestCard,
+  TestDetailResponse,
+  TestKind,
+} from "@mts/api-contracts";
+import { prisma } from "@/lib/prisma";
+import {
+  getActiveExamsCatalog,
+  getDashboardPreviousYearPapers,
+  getEnrolledExams,
+  getExamScopedDashboardMetrics,
+  getMockTestDetailForStudent,
+  getPreviousYearPaperForStudent,
+  getScheduledMockTestsForStudent,
+  getSubjectTestSetup,
+  isStudentEnrolledInExam,
+  resultReleasedAttemptWhere,
+} from "@/lib/student-data";
+import { evaluateContentAccess, hasPaidPlanForEveryEnrolledExam, loadAccessContext, type AccessResult, type ContentDescriptor } from "@/lib/payments/access";
+import { examShortName, examStatusNote } from "@/lib/exam-editorial-facts";
+import { examCountdown } from "@/lib/exam-countdown";
+import { studentConfigAllowed } from "@/lib/test-attempt";
+import { getLeaderboard, getRankingConfig, type RankingTestRef } from "@/lib/leaderboard";
+import { isMockResultReleased } from "@/lib/mock-test-schedule";
+import { getTrialStatus } from "@/lib/premium-trial";
+import { getPublicPlanCatalog } from "@/lib/plans-catalog";
+import { getVisibleAnnouncementsForStudent, markAnnouncementRead } from "@/lib/notifications";
+import { getStudentDeviceSettings } from "@/lib/student-device-settings";
+import { MobileApiError } from "@/lib/mobile/http";
+import { getMobileConfig } from "@/lib/mobile/config";
+import { toListItem } from "@/lib/mobile/cbt";
+
+/**
+ * Catalog, dashboard, premium and account reads for the app — adapters over
+ * the same lib functions the web pages use (student-data, payments/access,
+ * leaderboard, notifications, premium-trial, plans-catalog). No access rule
+ * is re-implemented: every card's lock state is evaluateContentAccess.
+ */
+
+type ExamRow = { id: string; code: string; name: string; publicSlug: string | null; examDate: Date | null; upcomingDate: Date | null };
+
+function examSummary(e: ExamRow, enrolled: boolean): ExamSummary {
+  return {
+    id: e.id,
+    slug: e.publicSlug ?? e.code.toLowerCase(),
+    name: e.name,
+    shortName: examShortName(e.code, e.name),
+    enrolled,
+    examDate: (e.examDate ?? e.upcomingDate)?.toISOString() ?? null,
+    examDateNote: examStatusNote(e.code),
+  };
+}
+
+/** The app's Active Exam: StudentProfile.targetExamId when still enrolled + active, else the first enrolled exam. */
+export async function resolveActiveExamId(studentId: string): Promise<string | null> {
+  const [profile, enrolled] = await Promise.all([
+    prisma.studentProfile.findUnique({ where: { studentId }, select: { targetExamId: true } }),
+    getEnrolledExams(studentId),
+  ]);
+  if (profile?.targetExamId && enrolled.some((e) => e.id === profile.targetExamId)) return profile.targetExamId;
+  return enrolled[0]?.id ?? null;
+}
+
+export async function listExams(studentId: string) {
+  const [catalog, activeExamId] = await Promise.all([getActiveExamsCatalog(studentId), resolveActiveExamId(studentId)]);
+  return { exams: catalog.map((e) => examSummary(e, e.isEnrolled)), activeExamId };
+}
+
+export async function setActiveExam(studentId: string, examId: string) {
+  if (!(await isStudentEnrolledInExam(studentId, examId))) throw new MobileApiError("FORBIDDEN", "Enroll in this exam first.", 403);
+  await prisma.studentProfile.upsert({ where: { studentId }, update: { targetExamId: examId }, create: { studentId, targetExamId: examId } });
+  return listExams(studentId);
+}
+
+/** The exam a request is scoped to: the explicit one (must be enrolled) or the Active Exam. */
+async function scopedExamId(studentId: string, examId: string | null): Promise<string | null> {
+  if (!examId) return resolveActiveExamId(studentId);
+  if (!(await isStudentEnrolledInExam(studentId, examId))) throw new MobileApiError("FORBIDDEN", "Enroll in this exam first.", 403);
+  return examId;
+}
+
+// ─── Tests ──────────────────────────────────────────────────────────────────
+
+function accessLabel(a: AccessResult): TestCard["access"] {
+  return a.status === "FREE_ACCESS" ? "FREE" : a.allowed ? "UNLOCKED" : "LOCKED";
+}
+
+export async function listTests(studentId: string, examIdParam: string | null, kind: TestKind | null): Promise<TestCard[]> {
+  const examId = await scopedExamId(studentId, examIdParam);
+  if (!examId) return [];
+  const [ctx, exam, attempts] = await Promise.all([
+    loadAccessContext(studentId),
+    prisma.exam.findUniqueOrThrow({ where: { id: examId }, select: { durationMinutes: true, negativeMarking: true } }),
+    prisma.testAttempt.findMany({
+      where: { studentId, examId, invalidatedAt: null, status: { in: [AttemptStatus.IN_PROGRESS, AttemptStatus.SUBMITTED] } },
+      orderBy: { startedAt: "desc" },
+      select: { id: true, status: true, mockTestId: true, previousYearPaperId: true, subjectId: true, sourceType: true },
+    }),
+  ]);
+  const latest = (pick: (a: (typeof attempts)[number]) => boolean) => ({
+    inProgressAttemptId: attempts.find((a) => pick(a) && a.status === AttemptStatus.IN_PROGRESS)?.id ?? null,
+    lastAttemptId: attempts.find((a) => pick(a) && a.status === AttemptStatus.SUBMITTED)?.id ?? null,
+  });
+  const access = (c: ContentDescriptor) => accessLabel(evaluateContentAccess(ctx, c));
+  const cards: TestCard[] = [];
+
+  if (!kind || kind === "MOCK" || kind === "LIVE") {
+    const { all } = await getScheduledMockTestsForStudent(studentId, examId);
+    for (const { mockTest: m } of all) {
+      const k: TestKind = m.enrollmentEnabled ? "LIVE" : "MOCK";
+      if (kind && kind !== k) continue;
+      cards.push({
+        id: m.id,
+        kind: k,
+        title: m.title,
+        questionCount: m._count.questions,
+        durationMinutes: m.durationMinutes,
+        negativeMarking: m.negativeMarking,
+        access: access({ kind: "MOCK_TEST", id: m.id, examId: m.examId, testSeriesId: m.testSeriesId, accessType: m.accessType }),
+        availableFrom: m.availableFrom?.toISOString() ?? null,
+        availableUntil: m.availableUntil?.toISOString() ?? null,
+        ...latest((a) => a.mockTestId === m.id),
+      });
+    }
+  }
+  if (!kind || kind === "PYQ") {
+    for (const p of await getDashboardPreviousYearPapers(studentId, examId)) {
+      cards.push({
+        id: p.id,
+        kind: "PYQ",
+        title: p.year ? `${p.title} (${p.year})` : p.title,
+        questionCount: p.questionCount,
+        durationMinutes: exam.durationMinutes ?? null,
+        negativeMarking: exam.negativeMarking ?? 0,
+        access: access({ kind: "PREVIOUS_YEAR_PAPER", id: p.id, examId }),
+        availableFrom: null,
+        availableUntil: null,
+        inProgressAttemptId: p.inProgressAttemptId,
+        lastAttemptId: p.lastSubmittedAttemptId,
+      });
+    }
+  }
+  if (!kind || kind === "SUBJECT") {
+    const setup = await getSubjectTestSetup(examId);
+    const counts = await prisma.question.groupBy({
+      by: ["subjectId"],
+      where: { examId, status: QuestionStatus.PUBLISHED, excludeFromPractice: false },
+      _count: { _all: true },
+    });
+    const countBy = new Map(counts.map((c) => [c.subjectId, c._count._all]));
+    for (const s of setup?.exam.subjects ?? []) {
+      cards.push({
+        id: s.id,
+        kind: "SUBJECT",
+        title: s.name,
+        questionCount: countBy.get(s.id) ?? 0,
+        durationMinutes: null,
+        negativeMarking: exam.negativeMarking ?? 0,
+        access: access({ kind: "SUBJECT_TEST", id: null, examId }),
+        availableFrom: null,
+        availableUntil: null,
+        ...latest((a) => a.sourceType === "SUBJECT_TEST" && a.subjectId === s.id),
+      });
+    }
+  }
+  return cards;
+}
+
+const lines = (s: string | null | undefined) => (s ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+export async function getTestDetail(studentId: string, kind: TestKind, id: string): Promise<TestDetailResponse> {
+  const ctx = await loadAccessContext(studentId);
+  if (kind === "MOCK" || kind === "LIVE") {
+    const d = await getMockTestDetailForStudent(studentId, id);
+    if (!d || (kind === "LIVE") !== d.mockTest.enrollmentEnabled) throw new MobileApiError("NOT_FOUND", "Test not found.", 404);
+    const m = d.mockTest;
+    const enrolled = m.enrollmentEnabled
+      ? !!(await prisma.mockTestEnrollment.findUnique({ where: { mockTestId_studentId: { mockTestId: m.id, studentId } }, select: { id: true } }))
+      : false;
+    return {
+      test: {
+        id: m.id,
+        kind,
+        title: m.title,
+        questionCount: m._count.questions,
+        durationMinutes: m.durationMinutes,
+        negativeMarking: m.negativeMarking,
+        access: accessLabel(evaluateContentAccess(ctx, { kind: "MOCK_TEST", id: m.id, examId: m.examId, testSeriesId: m.testSeriesId, accessType: m.accessType })),
+        availableFrom: m.availableFrom?.toISOString() ?? null,
+        availableUntil: m.availableUntil?.toISOString() ?? null,
+        inProgressAttemptId: d.inProgressAttempt?.id ?? null,
+        lastAttemptId: d.latestSubmittedAttempt?.id ?? null,
+      },
+      instructions: lines(m.instructions ?? m.testSeries?.instructions ?? m.exam.instructions),
+      sections: [],
+      configurable: studentConfigAllowed("MOCK_TEST", m),
+      ...(m.enrollmentEnabled ? { enrollment: { required: true, enrolled } } : {}),
+    };
+  }
+  if (kind === "PYQ") {
+    const d = await getPreviousYearPaperForStudent(id, studentId);
+    if (!d) throw new MobileApiError("NOT_FOUND", "Test not found.", 404);
+    const p = d.paper;
+    const live = d.attempts.filter((a) => !a.invalidatedAt);
+    return {
+      test: {
+        id: p.id,
+        kind,
+        title: p.year ? `${p.title} (${p.year})` : p.title,
+        questionCount: p._count.questions,
+        durationMinutes: p.exam.durationMinutes ?? null,
+        negativeMarking: p.exam.negativeMarking ?? 0,
+        access: accessLabel(evaluateContentAccess(ctx, { kind: "PREVIOUS_YEAR_PAPER", id: p.id, examId: p.examId })),
+        availableFrom: null,
+        availableUntil: null,
+        inProgressAttemptId: live.find((a) => a.status === AttemptStatus.IN_PROGRESS)?.id ?? null,
+        lastAttemptId: live.find((a) => a.status === AttemptStatus.SUBMITTED)?.id ?? null,
+      },
+      instructions: lines(p.exam.instructions),
+      sections: [],
+      configurable: studentConfigAllowed("PREVIOUS_YEAR_PAPER"),
+    };
+  }
+  const subject = await prisma.subject.findUnique({ where: { id }, select: { id: true, name: true } });
+  const examId = await resolveActiveExamId(studentId);
+  const card = examId ? (await listTests(studentId, examId, "SUBJECT")).find((c) => c.id === id) : undefined;
+  if (!subject || !card) throw new MobileApiError("NOT_FOUND", "Test not found.", 404);
+  return { test: card, instructions: [], sections: [], configurable: true };
+}
+
+// ─── Dashboard ──────────────────────────────────────────────────────────────
+
+function toCountdown(examDate: string | null, note: string | null): Countdown {
+  const c = examCountdown(examDate, note, Date.now());
+  switch (c.kind) {
+    case "POSTPONED":
+      return { status: "POSTPONED", days: null, label: c.note };
+    case "TBA":
+      return { status: "TBA", days: null, label: "Exam date to be announced" };
+    case "TODAY":
+      return { status: "TODAY", days: 0, label: "Exam is today" };
+    case "PAST":
+      return { status: "PAST", days: null, label: "Exam date has passed" };
+    default:
+      return { status: "UPCOMING", days: c.days, label: `${c.days} day${c.days === 1 ? "" : "s"} to go` };
+  }
+}
+
+/** Consecutive IST days (ending today or yesterday) with at least one answered question. */
+async function streakDays(studentId: string): Promise<number> {
+  const rows = await prisma.$queryRaw<{ d: string }[]>`
+    SELECT DISTINCT to_char(("answeredAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS d
+    FROM "Answer" WHERE "studentId" = ${studentId} AND "answeredAt" > now() - interval '90 days'`;
+  const days = new Set(rows.map((r) => r.d));
+  const ist = (ms: number) => new Date(ms + 330 * 60_000).toISOString().slice(0, 10);
+  let n = 0;
+  let t = Date.now();
+  if (!days.has(ist(t))) t -= 86_400_000; // today not practised yet: the streak may still be alive from yesterday
+  while (days.has(ist(t))) {
+    n++;
+    t -= 86_400_000;
+  }
+  return n;
+}
+
+export async function getDashboard(studentId: string, examIdParam: string | null): Promise<DashboardResponse> {
+  const examId = await scopedExamId(studentId, examIdParam);
+  const premium = await getEntitlements(studentId, examId);
+  if (!examId) {
+    return { exam: null, countdown: null, stats: { testsCompleted: 0, accuracyPercent: null, averageScorePercent: null, streakDays: await streakDays(studentId) }, recent: [], premium };
+  }
+  const [exam, metrics, sums, recent, streak] = await Promise.all([
+    prisma.exam.findUniqueOrThrow({ where: { id: examId }, select: { id: true, code: true, name: true, publicSlug: true, examDate: true, upcomingDate: true } }),
+    getExamScopedDashboardMetrics(studentId, examId),
+    prisma.testAttempt.aggregate({
+      where: { studentId, examId, status: AttemptStatus.SUBMITTED, invalidatedAt: null, ...resultReleasedAttemptWhere() },
+      _sum: { correctCount: true, incorrectCount: true, score: true, maxScore: true },
+    }),
+    prisma.testAttempt.findMany({
+      where: { studentId, examId, invalidatedAt: null },
+      orderBy: { startedAt: "desc" },
+      take: 5,
+      include: {
+        exam: { select: { name: true } },
+        mockTest: { select: { title: true, enrollmentEnabled: true, availableUntil: true, resultReleaseMode: true, resultReleaseAt: true } },
+        customModule: { select: { title: true } },
+        previousYearPaper: { select: { title: true, year: true } },
+        subject: { select: { name: true } },
+        grandTest: { select: { title: true } },
+        liveTest: { select: { title: true, status: true } },
+      },
+    }),
+    streakDays(studentId),
+  ]);
+  const summary = examSummary(exam, true);
+  const c = sums._sum.correctCount ?? 0;
+  const i = sums._sum.incorrectCount ?? 0;
+  const max = sums._sum.maxScore ?? 0;
+  return {
+    exam: summary,
+    countdown: toCountdown(summary.examDate, summary.examDateNote),
+    stats: {
+      testsCompleted: metrics.testsCompleted,
+      accuracyPercent: c + i > 0 ? Math.round((c / (c + i)) * 1000) / 10 : null,
+      averageScorePercent: max > 0 ? Math.round(((sums._sum.score ?? 0) / max) * 1000) / 10 : null,
+      streakDays: streak,
+    },
+    recent: recent.map(toListItem),
+    premium,
+  };
+}
+
+// ─── Premium ────────────────────────────────────────────────────────────────
+
+const SOURCE: Record<string, EntitlementSummary["plans"][number]["source"]> = {
+  PURCHASE: "WEB",
+  COUPON: "WEB",
+  ADMIN_GRANT: "ADMIN",
+  PROMOTION: "ADMIN",
+  FREE: "ADMIN",
+};
+
+export async function getEntitlements(studentId: string, examId?: string | null): Promise<EntitlementSummary> {
+  const now = new Date();
+  const [ents, trials, full, trialStatus] = await Promise.all([
+    prisma.studentEntitlement.findMany({
+      where: { studentId, status: "ACTIVE", startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+      orderBy: { createdAt: "asc" },
+      select: { productId: true, expiresAt: true, source: true, product: { select: { name: true } }, storeTransaction: { select: { platform: true } } },
+    }),
+    prisma.studentPremiumTrial.findMany({ where: { studentId, endsAt: { gt: now }, startedAt: { lte: now } }, select: { examId: true, endsAt: true } }),
+    hasPaidPlanForEveryEnrolledExam(studentId, now),
+    getTrialStatus(studentId, now, examId ?? undefined),
+  ]);
+  return {
+    hasFullAccess: full,
+    plans: [
+      ...ents.map((e) => ({
+        productId: e.productId,
+        name: e.product.name,
+        validUntil: e.expiresAt?.toISOString() ?? null,
+        source: e.storeTransaction ? (e.storeTransaction.platform === "apple" ? ("APPLE" as const) : ("GOOGLE" as const)) : (SOURCE[e.source] ?? "WEB"),
+      })),
+      ...trials.map((t) => ({ productId: `trial:${t.examId}`, name: "Premium Trial", validUntil: t.endsAt.toISOString(), source: "TRIAL" as const })),
+    ],
+    trialEligible: trialStatus.phase === "ELIGIBLE",
+  };
+}
+
+/** Purchasable plans exactly as /plans-and-pricing lists them, plus their store product ids (null until mapped). */
+export async function getPlans(): Promise<PlansResponse> {
+  const [catalog, cfg] = await Promise.all([getPublicPlanCatalog(), getMobileConfig()]);
+  const plans = catalog.groups.flatMap((g) =>
+    g.categories.flatMap((c) =>
+      c.plans.map((p) => ({
+        productId: p.id,
+        name: p.title,
+        description: p.description,
+        webPriceInr: catalog.showPrices ? p.price.pricePaise / 100 : null,
+        storeProductIds: cfg.storeProducts[p.id] ?? { apple: null, google: null },
+      }))
+    )
+  );
+  return { plans };
+}
+
+// ─── Leaderboard ────────────────────────────────────────────────────────────
+
+/**
+ * Per-test leaderboard (Mock Tests and PYQs only). Reachable when the web
+ * would show it: the student has a SUBMITTED attempt on the test, the test's
+ * leaderboard is on and (Mock) its result is released.
+ */
+export async function getTestLeaderboard(studentId: string, testKind: string, testId: string): Promise<LeaderboardResponse> {
+  const test: RankingTestRef | null =
+    testKind === "MOCK" || testKind === "LIVE" ? { kind: "MOCK_TEST", id: testId } : testKind === "PYQ" ? { kind: "PREVIOUS_YEAR_PAPER", id: testId } : null;
+  if (!test) throw new MobileApiError("VALIDATION", "Leaderboards exist for Mock Tests and Previous Year Papers only.", 400);
+  const submitted = await prisma.testAttempt.findFirst({
+    where: {
+      studentId,
+      status: AttemptStatus.SUBMITTED,
+      invalidatedAt: null,
+      ...(test.kind === "MOCK_TEST" ? { mockTestId: testId } : { previousYearPaperId: testId }),
+    },
+    select: { mockTest: { select: { availableUntil: true, resultReleaseMode: true, resultReleaseAt: true } } },
+  });
+  if (!submitted) throw new MobileApiError("NOT_AVAILABLE", "Submit this test to see its leaderboard.", 409);
+  if (submitted.mockTest && !isMockResultReleased(submitted.mockTest)) throw new MobileApiError("NOT_AVAILABLE", "The leaderboard opens when results are released.", 409);
+  if (!(await getRankingConfig(test)).leaderboardEnabled) throw new MobileApiError("NOT_AVAILABLE", "The leaderboard is off for this test.", 409);
+  const board = await getLeaderboard(test, studentId, { pageSize: 50 });
+  return {
+    entries: board.rows.map((r) => ({ rank: r.rank, name: r.displayName, score: r.score, isMe: r.isSelf })),
+    me: board.self ? { rank: board.self.rank, score: board.self.score } : null,
+    total: board.totalParticipants,
+  };
+}
+
+// ─── Notifications / devices ────────────────────────────────────────────────
+
+export async function getNotifications(studentId: string): Promise<NotificationsResponse> {
+  const rows = await getVisibleAnnouncementsForStudent(studentId, { limit: 50 });
+  return {
+    notifications: rows.map((r) => ({ id: r.id, title: r.title, body: r.message, createdAt: (r.publishAt ?? r.createdAt).toISOString(), read: r.isRead, link: r.ctaRoute })),
+    unread: rows.filter((r) => !r.isRead).length,
+  };
+}
+
+/** Marks only announcements this student can currently see. */
+export async function markNotificationsRead(studentId: string, ids: string[]): Promise<NotificationsResponse> {
+  const visible = new Set((await getVisibleAnnouncementsForStudent(studentId, { limit: 200 })).map((r) => r.id));
+  for (const id of ids) if (visible.has(id)) await markAnnouncementRead(studentId, id);
+  return getNotifications(studentId);
+}
+
+export async function listDevices(studentId: string, currentDeviceId: string): Promise<{ devices: DeviceSummary[]; limit: number }> {
+  const [settings, devices] = await Promise.all([
+    getStudentDeviceSettings(),
+    prisma.studentDevice.findMany({ where: { studentId, active: true }, orderBy: { lastSeenAt: "desc" } }),
+  ]);
+  return {
+    devices: devices.map((d) => ({ id: d.id, displayName: d.displayName, deviceType: d.deviceType, os: d.os, lastSeenAt: d.lastSeenAt.toISOString(), current: d.id === currentDeviceId })),
+    limit: settings.maxDevices,
+  };
+}

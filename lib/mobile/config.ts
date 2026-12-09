@@ -1,0 +1,125 @@
+import "server-only";
+import type { ConfigResponse } from "@mts/api-contracts";
+import { prisma } from "@/lib/prisma";
+import { getAuthProviderConfig } from "@/lib/auth-provider-config";
+import { getEffectivePlatformControls, getPlatformControls, DEFAULT_MAINTENANCE_MESSAGE } from "@/lib/platform-controls";
+import { getSiteUrl } from "@/lib/site-url";
+
+/**
+ * Mobile app runtime config. Stored in Setting "mobile.app" (JSON, edited by
+ * the owner/admin directly for now) with env fallbacks, cached 15 s per worker:
+ *   { minSupportedVersion, latestVersion,
+ *     googleClientIds: { android, ios, web },
+ *     storeProducts: { [productId]: { apple?: string, google?: string } } }
+ * Env: MOBILE_MIN_VERSION, MOBILE_LATEST_VERSION, MOBILE_GOOGLE_CLIENT_IDS (same JSON
+ * shape), MOBILE_STORE_PRODUCTS (JSON), MOBILE_STORE_PURCHASES_ENABLED=1, MOBILE_PUSH_ENABLED=1.
+ */
+export const MOBILE_SETTING_KEY = "mobile.app";
+
+export interface MobileConfig {
+  minSupportedVersion: string;
+  latestVersion: string;
+  googleClientIds: { android: string | null; ios: string | null; web: string | null };
+  storeProducts: Record<string, { apple: string | null; google: string | null }>;
+}
+
+const CACHE_MS = 15_000;
+let cache: { at: number; value: MobileConfig } | null = null;
+
+function json(raw: string | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+export async function getMobileConfig(): Promise<MobileConfig> {
+  if (cache && Date.now() - cache.at < CACHE_MS) return cache.value;
+  const row = await prisma.setting.findUnique({ where: { key: MOBILE_SETTING_KEY } }).catch(() => null);
+  const stored = (row?.value && typeof row.value === "object" ? row.value : {}) as Record<string, unknown>;
+  const envIds = json(process.env.MOBILE_GOOGLE_CLIENT_IDS);
+  const ids = { ...envIds, ...((stored.googleClientIds as Record<string, unknown>) ?? {}) };
+  const products = { ...json(process.env.MOBILE_STORE_PRODUCTS), ...((stored.storeProducts as Record<string, unknown>) ?? {}) };
+  const storeProducts: MobileConfig["storeProducts"] = {};
+  for (const [productId, v] of Object.entries(products)) {
+    const o = (v ?? {}) as Record<string, unknown>;
+    storeProducts[productId] = { apple: str(o.apple), google: str(o.google) };
+  }
+  const value: MobileConfig = {
+    minSupportedVersion: str(stored.minSupportedVersion) ?? str(process.env.MOBILE_MIN_VERSION) ?? "1.0.0",
+    latestVersion: str(stored.latestVersion) ?? str(process.env.MOBILE_LATEST_VERSION) ?? "1.0.0",
+    googleClientIds: { android: str(ids.android), ios: str(ids.ios), web: str(ids.web) },
+    storeProducts,
+  };
+  cache = { at: Date.now(), value };
+  return value;
+}
+
+/** Test hook. */
+export function clearMobileConfigCache() {
+  cache = null;
+}
+
+function parts(v: string): number[] {
+  return v.split(/[.+-]/).slice(0, 3).map((x) => Number.parseInt(x, 10) || 0);
+}
+
+/** semver-ish compare (major.minor.patch); an unparsable version is treated as 0.0.0. */
+export function isVersionSupported(version: string, min: string): boolean {
+  const a = parts(version);
+  const b = parts(min);
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return true;
+}
+
+export const storePurchasesEnabled = () => process.env.MOBILE_STORE_PURCHASES_ENABLED === "1";
+export const pushEnabled = () => process.env.MOBILE_PUSH_ENABLED === "1";
+
+/** Google client ids an ID token may be issued for: the app clients + the website's own client. */
+export async function allowedGoogleAudiences(): Promise<string[]> {
+  const [cfg, provider] = await Promise.all([getMobileConfig(), getAuthProviderConfig()]);
+  const ids = [cfg.googleClientIds.android, cfg.googleClientIds.ios, cfg.googleClientIds.web ?? (provider.google.clientId || null)];
+  return [...new Set(ids.filter((x): x is string => !!x))];
+}
+
+export async function buildConfigResponse(): Promise<ConfigResponse> {
+  const [cfg, provider, eff, state] = await Promise.all([
+    getMobileConfig(),
+    getAuthProviderConfig(),
+    getEffectivePlatformControls(),
+    getPlatformControls(),
+  ]);
+  const site = await getSiteUrl();
+  const audiences = await allowedGoogleAudiences();
+  const maintenance = eff.maintenanceOn || eff.lockdownActive;
+  return {
+    minSupportedVersion: cfg.minSupportedVersion,
+    latestVersion: cfg.latestVersion,
+    maintenance: {
+      active: maintenance,
+      message: maintenance ? state.maintenance.message.trim() || DEFAULT_MAINTENANCE_MESSAGE : null,
+    },
+    features: {
+      googleLogin: provider.google.enabled && audiences.length > 0 && eff.loginOpen,
+      otpLogin: provider.otpEnabled && eff.loginOpen,
+      askAi: eff.aiOpen,
+      storePurchases: storePurchasesEnabled() && eff.paymentsOpen,
+      liveCbt: eff.testsOpen,
+    },
+    googleClientIds: {
+      android: cfg.googleClientIds.android,
+      ios: cfg.googleClientIds.ios,
+      web: cfg.googleClientIds.web ?? (provider.google.clientId || null),
+    },
+    supportEmail: process.env.SUPPORT_EMAIL?.trim() || null,
+    privacyUrl: `${site}/privacy`,
+    termsUrl: `${site}/terms`,
+  };
+}

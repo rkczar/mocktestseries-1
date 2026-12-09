@@ -1,11 +1,12 @@
 import "server-only";
-import { OtpPurpose, Prisma } from "@prisma/client";
+import { OtpPurpose, Prisma, StudentAuthProvider } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getAuthProviderConfig } from "@/lib/auth-provider-config";
 import { requestOtp, requestOtpOnWhatsApp, verifyOtp, OtpError } from "@/lib/otp";
 import { assertOtpVerifyAllowed, AuthRateLimitError, TOO_MANY_ATTEMPTS_MESSAGE } from "@/lib/auth-rate-limit";
 import { parseIndianMobile, storedMobileVariants, INDIAN_MOBILE_ERROR, type IndianMobile } from "@/lib/indian-mobile";
 import { recordMobileConflict } from "@/lib/account-recovery";
+import { isStudentAuthEligible } from "@/lib/student-lifecycle";
 
 /**
  * Mandatory mobile OTP verification for students.
@@ -62,6 +63,26 @@ export async function findStudentsByMobile(mobile: IndianMobile, excludeStudentI
     },
     select: { id: true, status: true, mobile: true, mobileVerifiedAt: true, authProvider: true },
   });
+}
+
+/**
+ * Which account an OTP sign-in for `mobile` reaches (web Credentials "otp"
+ * provider and the mobile app share this rule): only an account that PROVED
+ * this number — one already verified, or one created by OTP sign-up (whose
+ * number was OTP-checked at creation). A number merely typed into a password
+ * or Google account is never trusted. `candidates` = eligible accounts holding
+ * any spelling of the number. Call only after the OTP succeeded.
+ */
+export async function findOtpSignInStudent(mobile: IndianMobile) {
+  const candidates = (await findStudentsByMobile(mobile)).filter((s) => isStudentAuthEligible(s.status));
+  const verified = candidates.filter((s) => s.mobileVerifiedAt);
+  const match =
+    verified.length === 1
+      ? verified[0]
+      : verified.length === 0 && candidates.length === 1 && candidates[0].authProvider === StudentAuthProvider.OTP
+        ? candidates[0]
+        : null;
+  return { match, candidates };
 }
 
 /** True when the student has an OTP-verified mobile. */

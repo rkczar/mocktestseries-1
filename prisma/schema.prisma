@@ -627,6 +627,8 @@ model Student {
   invoices          Invoice[]
   premiumTrials     StudentPremiumTrial[]
   trialNotices      StudentTrialNotice[]
+  mobilePushTokens  MobilePushToken[]
+  storeTransactions StoreTransaction[]
 
   @@index([status])
 }
@@ -763,6 +765,7 @@ model StudentDevice {
   sessions       StudentSession[]
   events         DeviceSecurityEvent[]
   activeAttempts TestAttempt[]
+  pushTokens     MobilePushToken[]
 
   @@unique([studentId, deviceHash])
   @@index([studentId, active])
@@ -783,6 +786,8 @@ model StudentSession {
   revokeReason     String?
   revokedByAdminId String?
   revokedByAdmin   AdminUser?    @relation("StudentSessionRevokedBy", fields: [revokedByAdminId], references: [id], onDelete: SetNull)
+
+  retiredRefreshTokens MobileRetiredRefreshToken[]
 
   @@index([studentId, revokedAt])
   @@index([deviceId, revokedAt])
@@ -2553,6 +2558,7 @@ model Product {
 
   entitlements StudentEntitlement[]
   orders       PaymentOrder[]
+  storeTransactions StoreTransaction[]
 
   @@index([productType, isActive])
   @@index([examId])
@@ -2598,6 +2604,8 @@ model StudentEntitlement {
   revokeReason     String?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
+
+  storeTransaction StoreTransaction?
 
   @@index([studentId, productId, status])
   @@index([productId])
@@ -4565,3 +4573,73 @@ model QuestionSourceEvidence {
   @@index([aiImportQuestionId])
 }
 
+
+// ─── Mobile API v1 (app/api/mobile/v1, lib/mobile) ─────────────────────────
+// The app uses the SAME Student / StudentDevice / StudentSession rows as the
+// web. A mobile session is a StudentSession with method "MOBILE" whose
+// tokenHash is the SHA-256 of the current refresh token (rotated on every
+// refresh). Retired hashes are kept here so a replayed old refresh token is
+// recognised and revokes the whole session (refresh-token reuse detection).
+model MobileRetiredRefreshToken {
+  tokenHash String         @id
+  sessionId String
+  session   StudentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  retiredAt DateTime       @default(now())
+
+  @@index([sessionId])
+}
+
+// Counters for mobile-only abuse limits (per install id / per mobile), on top
+// of the existing OTP limits in lib/auth-rate-limit.ts. `key` is a hash, never
+// a raw install id or phone number. Rows older than a day carry no meaning.
+model MobileRateEvent {
+  id        String   @id @default(cuid())
+  bucket    String
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([bucket, key, createdAt])
+  @@index([createdAt])
+}
+
+// Expo push tokens of the app installs (one per device + token).
+model MobilePushToken {
+  id        String        @id @default(cuid())
+  studentId String
+  student   Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  deviceId  String
+  device    StudentDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  token     String        @unique
+  platform  String
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  revokedAt DateTime?
+
+  @@index([studentId, revokedAt])
+  @@index([deviceId])
+}
+
+// Verified App Store / Google Play purchases. (platform, transactionId) is
+// unique so a replayed receipt or a duplicate store notification can never
+// grant twice; the grant itself is an ordinary StudentEntitlement.
+model StoreTransaction {
+  id                    String              @id @default(cuid())
+  platform              String
+  transactionId         String
+  originalTransactionId String?
+  storeProductId        String
+  productId             String
+  product               Product             @relation(fields: [productId], references: [id])
+  studentId             String
+  student               Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  entitlementId         String?             @unique
+  entitlement           StudentEntitlement? @relation(fields: [entitlementId], references: [id], onDelete: SetNull)
+  environment           String
+  status                String
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  @@unique([platform, transactionId])
+  @@index([studentId])
+  @@index([originalTransactionId])
+}

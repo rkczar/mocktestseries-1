@@ -83,6 +83,8 @@ const MAINTENANCE_ALLOW = [
   "/storage/test-resources",
 ];
 
+const MOBILE_MAINTENANCE_ALLOW = /^\/api\/mobile\/v1\/(config|auth\/refresh|webhooks\/(apple|google)|attempts\/[^/]+(\/(answers|heartbeat|submit))?)\/?$/;
+
 function maintenanceAllowed(pathname: string) {
   return MAINTENANCE_ALLOW.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
@@ -142,6 +144,21 @@ async function withDeviceCookie(
  */
 export default async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Mobile API: JSON envelope in maintenance; config, token refresh and an
+  // in-progress attempt (save/heartbeat/submit, like the web player) stay open.
+  if (pathname.startsWith("/api/mobile/")) {
+    if (!MOBILE_MAINTENANCE_ALLOW.test(pathname)) {
+      const { maintenance } = await getPlatformControls();
+      if (maintenance.on) {
+        return NextResponse.json(
+          { error: { code: "MAINTENANCE", message: maintenance.message || DEFAULT_MAINTENANCE_MESSAGE, retryable: true }, serverNow: new Date().toISOString() },
+          { status: 503, headers: { "Retry-After": "300", "Cache-Control": "no-store" } }
+        );
+      }
+    }
+    return NextResponse.next();
+  }
 
   if (!maintenanceAllowed(pathname)) {
     const { maintenance } = await getPlatformControls();
