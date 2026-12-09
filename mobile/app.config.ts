@@ -1,0 +1,61 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config';
+
+/**
+ * MockTestSeries app config. No credentials here: build-time values come from env
+ * (EAS secrets / .env.local, never committed):
+ *   EAS_PROJECT_ID              — set after `eas init` (enables Expo push tokens + EAS Update)
+ *   GOOGLE_IOS_URL_SCHEME       — reversed iOS client id (com.googleusercontent.apps.…) for Google Sign-In
+ *   SENTRY_ORG / SENTRY_PROJECT — source-map upload (DSN itself is EXPO_PUBLIC_SENTRY_DSN at runtime)
+ */
+const BRAND = '#008209';
+const iosUrlScheme = process.env.GOOGLE_IOS_URL_SCHEME;
+
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: 'MockTestSeries',
+  slug: 'mocktestseries',
+  version: '1.0.0',
+  orientation: 'default',
+  icon: './assets/images/icon.png',
+  scheme: 'mocktestseries',
+  userInterfaceStyle: 'automatic',
+  ios: {
+    bundleIdentifier: 'in.mocktestseries.app',
+    supportsTablet: true,
+    config: { usesNonExemptEncryption: false },
+  },
+  android: {
+    package: 'in.mocktestseries.app',
+    adaptiveIcon: {
+      backgroundColor: BRAND,
+      foregroundImage: './assets/images/android-icon-foreground.png',
+      backgroundImage: './assets/images/android-icon-background.png',
+      monochromeImage: './assets/images/android-icon-monochrome.png',
+    },
+    // Minimal permissions: INTERNET/NETWORK_STATE (added by modules) + POST_NOTIFICATIONS (expo-notifications).
+    blockedPermissions: ['android.permission.RECORD_AUDIO', 'android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE'],
+    predictiveBackGestureEnabled: false,
+  },
+  web: { favicon: './assets/images/favicon.png' },
+  plugins: [
+    'expo-router',
+    [
+      'expo-splash-screen',
+      {
+        backgroundColor: BRAND,
+        image: './assets/images/splash-icon.png',
+        imageWidth: 120,
+        dark: { backgroundColor: '#0B0F0D', image: './assets/images/splash-icon.png' },
+      },
+    ],
+    'expo-secure-store',
+    ['expo-notifications', { color: BRAND, defaultChannel: 'default' }],
+    ['@sentry/react-native', { organization: process.env.SENTRY_ORG, project: process.env.SENTRY_PROJECT }],
+    // Google Sign-In's config plugin requires the iOS URL scheme; omitted until the client id exists.
+    ...(iosUrlScheme ? [['@react-native-google-signin/google-signin', { iosUrlScheme }] as [string, object]] : []),
+  ],
+  experiments: { typedRoutes: true, reactCompiler: true },
+  extra: {
+    eas: process.env.EAS_PROJECT_ID ? { projectId: process.env.EAS_PROJECT_ID } : undefined,
+  },
+});

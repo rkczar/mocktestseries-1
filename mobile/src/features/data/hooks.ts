@@ -1,0 +1,96 @@
+/** Typed React Query hooks over the mobile API v1 contract. */
+import type {
+  AttemptsResponse, ConfigResponse, DashboardResponse, DevicesResponse, EntitlementsResponse, ExamsResponse, LeaderboardResponse,
+  MeResponse, NotificationsResponse, PlansResponse, ResultResponse, ReviewResponse, TestDetailResponse, TestKind, TestsResponse,
+} from '@mts/api-contracts';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { apiFetch } from '@/lib/api';
+
+export const useConfig = () =>
+  useQuery({ queryKey: ['config'], queryFn: ({ signal }) => apiFetch<ConfigResponse>('/config', { auth: false, signal }), staleTime: 5 * 60_000 });
+
+export const useMe = (enabled = true) => useQuery({ queryKey: ['me'], queryFn: ({ signal }) => apiFetch<MeResponse>('/me', { signal }), enabled });
+
+export const useExams = () => useQuery({ queryKey: ['exams'], queryFn: ({ signal }) => apiFetch<ExamsResponse>('/exams', { signal }) });
+
+/** Active exam id: the server's choice, else the first enrolled exam. */
+export function useActiveExamId(): string | null {
+  const { data } = useExams();
+  return data?.activeExamId ?? data?.exams.find((e) => e.enrolled)?.id ?? null;
+}
+
+const qs = (o: Record<string, string | null | undefined>) => {
+  const s = Object.entries(o)
+    .filter(([, v]) => v)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v as string)}`)
+    .join('&');
+  return s ? `?${s}` : '';
+};
+
+export const useDashboard = (examId: string | null) =>
+  useQuery({ queryKey: ['dashboard', examId], queryFn: ({ signal }) => apiFetch<DashboardResponse>(`/dashboard${qs({ examId })}`, { signal }) });
+
+export const useTests = (examId: string | null, kind: TestKind) =>
+  useQuery({ queryKey: ['tests', examId, kind], queryFn: ({ signal }) => apiFetch<TestsResponse>(`/tests${qs({ examId, kind })}`, { signal }), enabled: !!examId });
+
+export const useTestDetail = (kind: string, id: string) =>
+  useQuery({ queryKey: ['test', kind, id], queryFn: ({ signal }) => apiFetch<TestDetailResponse>(`/tests/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, { signal }) });
+
+export const useAttempts = (examId: string | null) =>
+  useInfiniteQuery({
+    queryKey: ['attempts', examId],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => apiFetch<AttemptsResponse>(`/attempts${qs({ examId, cursor: pageParam })}`, { signal }),
+    getNextPageParam: (last) => last.nextCursor,
+  });
+
+export const useResult = (attemptId: string) =>
+  useQuery({ queryKey: ['result', attemptId], queryFn: ({ signal }) => apiFetch<ResultResponse>(`/attempts/${encodeURIComponent(attemptId)}/result`, { signal }) });
+
+export const useReview = (attemptId: string, enabled: boolean) =>
+  useQuery({ queryKey: ['review', attemptId], queryFn: ({ signal }) => apiFetch<ReviewResponse>(`/attempts/${encodeURIComponent(attemptId)}/review`, { signal }), enabled, staleTime: Infinity });
+
+export const useLeaderboard = (testKind: string, testId: string) =>
+  useQuery({ queryKey: ['leaderboard', testKind, testId], queryFn: ({ signal }) => apiFetch<LeaderboardResponse>(`/leaderboard${qs({ testKind, testId })}`, { signal }) });
+
+export const useEntitlements = () => useQuery({ queryKey: ['entitlements'], queryFn: ({ signal }) => apiFetch<EntitlementsResponse>('/entitlements', { signal }) });
+export const usePlans = () => useQuery({ queryKey: ['plans'], queryFn: ({ signal }) => apiFetch<PlansResponse>('/plans', { signal }), staleTime: 10 * 60_000 });
+export const useDevices = () => useQuery({ queryKey: ['devices'], queryFn: ({ signal }) => apiFetch<DevicesResponse>('/me/devices', { signal }) });
+
+export const useNotifications = (enabled = true) =>
+  useQuery({ queryKey: ['notifications'], queryFn: ({ signal }) => apiFetch<NotificationsResponse>('/notifications', { signal }), enabled, refetchInterval: 5 * 60_000 });
+
+export function useMarkNotificationsRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => apiFetch<unknown>('/notifications/read', { method: 'POST', body: { ids } }),
+    onMutate: (ids) => {
+      qc.setQueryData<NotificationsResponse>(['notifications'], (old) =>
+        old && {
+          ...old,
+          notifications: old.notifications.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n)),
+          unread: Math.max(0, old.unread - old.notifications.filter((n) => ids.includes(n.id) && !n.read).length),
+        },
+      );
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+}
+
+/** Switch active exam (and enroll first when needed). */
+export function useSetActiveExam() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ examId, enroll }: { examId: string; enroll: boolean }) => {
+      if (enroll) await apiFetch(`/exams/${encodeURIComponent(examId)}/enroll`, { method: 'POST', body: {} });
+      return apiFetch<unknown>('/exams/active', { method: 'PUT', body: { examId } });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['exams'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['tests'] });
+      qc.invalidateQueries({ queryKey: ['attempts'] });
+    },
+  });
+}

@@ -8,6 +8,9 @@
       ],
       "@/assets/*": [
         "./assets/*"
+      ],
+      "@mts/api-contracts": [
+        "../packages/api-contracts/src/index.ts"
       ]
     }
   },
