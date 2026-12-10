@@ -29,6 +29,8 @@ Gate 4 is counted only where a QA report covers that area. Gate 4 counts only a 
 
 **Overall: 69 %** (760 ÷ 11 areas; 9 of 11 areas QA-approved) (average of the 11 rows above). Production-ready: 0 %.
 
+2026-12-10 AUTH-SHARED (uncommitted): website and app OTP/Google sign-in now run one shared sequence, `web/lib/student-signin.ts` (adapters: `web/lib/auth-student.ts`, `web/lib/mobile/auth.ts`). QA19 PASS, no P0/P1/P2. Scores unchanged: area A2 still needs real client IDs and the real-device run (AUTH-DEVICE).
+
 ## Milestones
 | # | Milestone | State |
 |---|---|---|

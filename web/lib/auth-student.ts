@@ -2,17 +2,13 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import argon2 from "argon2";
-import { OtpPurpose, Prisma, StudentAuthProvider } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { studentAuthConfig } from "@/lib/auth-student.config";
-import { nextStudentId } from "@/lib/student-id";
-import { verifyOtp, OtpError } from "@/lib/otp";
 import { getAuthProviderConfig, getGoogleCredentials } from "@/lib/auth-provider-config";
-import { GoogleLinkUnverifiedError, isStudentAuthEligible, resolveGoogleStudent } from "@/lib/student-lifecycle";
-import { ensureDefaultExamEnrollmentSafely } from "@/lib/default-enrollment";
+import { GoogleLinkUnverifiedError, isStudentAuthEligible } from "@/lib/student-lifecycle";
 import { assertPlatformOpen, isPlatformOpen, PlatformPausedError } from "@/lib/platform-controls";
 import { clientIpFromHeaders, getClientIp } from "@/lib/client-ip";
-import { assertStudentPasswordLoginAllowed, assertOtpVerifyAllowed } from "@/lib/auth-rate-limit";
+import { assertStudentPasswordLoginAllowed } from "@/lib/auth-rate-limit";
 import {
   admitCurrentRequestSignIn,
   checkStudentToken,
@@ -20,14 +16,12 @@ import {
   revokeSessionBySecret,
   type AdmittedSignIn,
 } from "@/lib/student-devices";
-import { queueFirstLoginEmail, queueWelcomeEmail } from "@/lib/email/events";
+import { queueFirstLoginEmail } from "@/lib/email/events";
 import { parseIndianMobile, storedMobileVariants, INDIAN_MOBILE_ERROR } from "@/lib/indian-mobile";
-import { findOtpSignInStudent, findStudentsByMobile } from "@/lib/mobile-verification";
+import { signInWithGoogle, signInWithOtp, StudentSignInError, type SignInResult } from "@/lib/student-signin";
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS_IN_WINDOW = 8;
-
-const ACCOUNT_EXISTS_MESSAGE = "An account with this mobile number already exists. Please sign in instead.";
 
 /** Device/session claims the jwt callback copies into the token (see lib/auth-student.config.ts). */
 function deviceClaims(admitted: AdmittedSignIn) {
@@ -147,123 +141,18 @@ export const {
         // Indian mobiles only, always handled as E.164 (the OTP was sent to that form).
         const parsedMobile = parseIndianMobile(String(credentials?.mobile ?? ""));
         const code = String(credentials?.code ?? "");
-        const mode = String(credentials?.mode ?? "login");
-        const ipAddress = clientIpFromHeaders(request.headers);
         if (!code) return null;
         if (!parsedMobile) throw new Error(INDIAN_MOBILE_ERROR);
-        const mobile = parsedMobile.e164;
-        // The Phone OTP sign-in toggle does not apply to Create Account, which
-        // is mobile-OTP-first and governed by registerEnabled alone.
-        if (!providerConfig.otpEnabled && mode !== "register") {
-          throw new Error("Mobile OTP login is currently disabled.");
-        }
-        if (mode === "register" && !providerConfig.registerEnabled) {
-          throw new Error("New account creation is currently disabled.");
-        }
-        // Platform Controls, checked before the OTP is consumed. Effective
-        // registrations-open already implies effective login-open.
-        await assertPlatformOpen(mode === "register" ? "registrations" : "login");
-
-        const purpose = mode === "register" ? OtpPurpose.REGISTER : OtpPurpose.LOGIN;
-        const attemptMethod = mode === "register" ? "CREATE_ACCOUNT" : "PHONE_OTP";
-
-        await assertOtpVerifyAllowed(ipAddress);
-        try {
-          await verifyOtp(mobile, purpose, code);
-        } catch (error) {
-          await prisma.studentLoginAttempt.create({
-            data: { identifier: mobile, ipAddress, success: false, method: attemptMethod },
-          });
-          throw error instanceof OtpError ? error : new Error("Verification failed. Please try again.");
-        }
-
-        if (mode === "register") {
-          // Reached only after verifyOtp() succeeded above, in this same server
-          // call: the account is created already verified, and nothing from the
-          // browser decides that. Every older spelling of the number counts as taken.
-          const existing = await findStudentsByMobile(parsedMobile);
-          if (existing.length > 0) {
-            await prisma.studentLoginAttempt.create({
-              data: { identifier: mobile, ipAddress, success: false, method: attemptMethod, studentId: existing[0].id },
-            });
-            throw new Error(ACCOUNT_EXISTS_MESSAGE);
-          }
-          const name = String(credentials?.name ?? "").trim().replace(/\s+/g, " ");
-          if (name.length < 2 || name.length > 80) throw new Error("Enter your full name (2–80 characters).");
-          const email = String(credentials?.email ?? "").trim().toLowerCase() || undefined;
-
-          const studentId = await nextStudentId();
-          let student;
-          try {
-            student = await prisma.student.create({
-              data: { studentId, name, mobile, mobileVerifiedAt: new Date(), email, authProvider: StudentAuthProvider.OTP },
-            });
-          } catch (error) {
-            // Unique(mobile): a parallel sign-up with the same number won the race.
-            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-              throw new Error(ACCOUNT_EXISTS_MESSAGE);
-            }
-            throw error;
-          }
-          await prisma.studentProfile.create({ data: { studentId: student.id } });
-          await prisma.studentActivity.create({
-            data: { studentId: student.id, activity: "REGISTERED", metadata: { method: "otp" } },
-          });
-          await ensureDefaultExamEnrollmentSafely(student.id);
-          const admitted = await admitCurrentRequestSignIn(student.id, "CREATE_ACCOUNT", mobile);
-          await prisma.studentLoginAttempt.create({
-            data: { identifier: mobile, ipAddress, success: true, method: attemptMethod, studentId: student.id },
-          });
-          await queueWelcomeEmail(student.id);
-          await queueFirstLoginEmail(student.id);
-
-          return {
-            id: student.id,
-            studentId: student.studentId,
-            name: student.name,
-            email: student.email,
-            authProvider: student.authProvider,
-            ...deviceClaims(admitted),
-          };
-        }
-
-        // OTP sign-in reaches only an account that PROVED this number: one
-        // already verified, or one created by OTP sign-up (whose number was
-        // OTP-checked at creation). A number merely typed into a password or
-        // Google account is never trusted — that student signs in the usual way
-        // and verifies from there. These answers come after the OTP succeeded,
-        // so only the number's owner ever sees them.
-        const { match, candidates } = await findOtpSignInStudent(parsedMobile);
-        if (!match) {
-          await prisma.studentLoginAttempt.create({
-            data: { identifier: mobile, ipAddress, success: false, method: attemptMethod, studentId: candidates[0]?.id },
-          });
-          throw new Error(
-            candidates.length === 0
-              ? "No account is linked to this mobile number. Please create a new account."
-              : "This mobile number isn't verified on your account yet. Please sign in with your password or Google, then verify your number."
-          );
-        }
-        if (!match.mobileVerifiedAt) {
-          // OTP sign-up account proving its number again: record it as verified (E.164).
-          await prisma.student.updateMany({
-            where: { id: match.id, mobileVerifiedAt: null },
-            data: { mobile, mobileVerifiedAt: new Date() },
-          });
-        }
-        const student = await prisma.student.findUniqueOrThrow({ where: { id: match.id } });
-
-        const admitted = await admitCurrentRequestSignIn(student.id, "OTP", mobile);
-
-        await prisma.student.update({ where: { id: student.id }, data: { lastLoginAt: new Date() } });
-        await prisma.studentActivity.create({
-          data: { studentId: student.id, activity: "LOGIN", metadata: { method: "otp" } },
+        // Shared with the mobile app: lib/student-signin.ts.
+        const { student, admitted } = await signInWithOtp({
+          mobile: parsedMobile,
+          code,
+          ip: clientIpFromHeaders(request.headers),
+          mode: String(credentials?.mode ?? "login") === "register" ? "register" : "login",
+          name: String(credentials?.name ?? ""),
+          email: String(credentials?.email ?? ""),
+          admit: admitCurrentRequestSignIn,
         });
-        await prisma.studentLoginAttempt.create({
-          data: { identifier: mobile, ipAddress, success: true, method: attemptMethod, studentId: student.id },
-        });
-        await queueFirstLoginEmail(student.id);
-
         return {
           id: student.id,
           studentId: student.studentId,
@@ -334,52 +223,28 @@ export const {
         return false;
       }
 
-      const providerAccountId = account.providerAccountId;
-      const email = profile?.email?.toLowerCase();
-
-      let resolved: Awaited<ReturnType<typeof resolveGoogleStudent>>;
+      let student: SignInResult<AdmittedSignIn>["student"];
+      let admitted: AdmittedSignIn;
       try {
-        resolved = await resolveGoogleStudent({
-          providerAccountId,
-          email,
-          emailVerified: profile?.email_verified === true,
-          name: profile?.name ?? null,
-          picture: typeof profile?.picture === "string" ? profile.picture : null,
-        });
+        // Shared with the mobile app: lib/student-signin.ts.
+        ({ student, admitted } = await signInWithGoogle({
+          identity: {
+            providerAccountId: account.providerAccountId,
+            email: profile?.email ?? undefined,
+            emailVerified: profile?.email_verified === true,
+            name: profile?.name ?? null,
+            picture: typeof profile?.picture === "string" ? profile.picture : null,
+          },
+          ip: ipAddress,
+          admit: admitCurrentRequestSignIn,
+        }));
       } catch (error) {
         if (error instanceof PlatformPausedError) return "/login?error=RegistrationPaused";
         if (error instanceof GoogleLinkUnverifiedError) return "/login?error=GoogleLinkUnverified";
-        throw error;
-      }
-      if (!resolved) return false;
-      const { student } = resolved;
-
-      if (!isStudentAuthEligible(student.status)) {
-        await prisma.studentLoginAttempt.create({
-          data: { identifier: email ?? "unknown", ipAddress, success: false, method: "GOOGLE", studentId: student.id },
-        });
-        return false;
-      }
-      let admitted: AdmittedSignIn;
-      try {
-        admitted = await admitCurrentRequestSignIn(student.id, "GOOGLE", email ?? "unknown");
-      } catch (error) {
         if (error instanceof DeviceLimitError) return "/login?error=DeviceLimit";
+        if (error instanceof StudentSignInError) return false; // NO_EMAIL (no attempt row, as before) / ACCOUNT_BLOCKED (failed attempt recorded)
         throw error;
       }
-
-      if (!resolved.created) {
-        await prisma.student.update({ where: { id: student.id }, data: { lastLoginAt: new Date() } });
-        await prisma.studentActivity.create({
-          data: { studentId: student.id, activity: "LOGIN", metadata: { method: "google" } },
-        });
-      }
-
-      await prisma.studentLoginAttempt.create({
-        data: { identifier: email ?? "unknown", ipAddress, success: true, method: "GOOGLE", studentId: student.id },
-      });
-      if (resolved.created) await queueWelcomeEmail(student.id);
-      await queueFirstLoginEmail(student.id);
 
       user.id = student.id;
       user.studentId = student.studentId;

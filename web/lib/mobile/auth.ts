@@ -1,5 +1,5 @@
 import "server-only";
-import { OtpPurpose, Prisma, StudentAuthProvider } from "@prisma/client";
+import { OtpPurpose } from "@prisma/client";
 import type { AuthResponse, AuthTokens, DeviceInfo, StudentMe } from "@mts/api-contracts";
 import { prisma } from "@/lib/prisma";
 import { clientIpFromHeaders } from "@/lib/client-ip";
@@ -14,14 +14,11 @@ import {
 } from "@/lib/student-devices";
 import { getAuthProviderConfig } from "@/lib/auth-provider-config";
 import { assertPlatformOpen } from "@/lib/platform-controls";
-import { assertOtpVerifyAllowed } from "@/lib/auth-rate-limit";
-import { requestOtp, verifyOtp, OtpError } from "@/lib/otp";
+import { requestOtp } from "@/lib/otp";
 import { INDIAN_MOBILE_ERROR, parseIndianMobile } from "@/lib/indian-mobile";
-import { findOtpSignInStudent, findStudentsByMobile, isMobileVerificationRequired } from "@/lib/mobile-verification";
-import { GoogleLinkUnverifiedError, isStudentAuthEligible, resolveGoogleStudent } from "@/lib/student-lifecycle";
-import { nextStudentId } from "@/lib/student-id";
-import { ensureDefaultExamEnrollmentSafely } from "@/lib/default-enrollment";
-import { queueFirstLoginEmail, queueWelcomeEmail } from "@/lib/email/events";
+import { isMobileVerificationRequired } from "@/lib/mobile-verification";
+import { GoogleLinkUnverifiedError, isStudentAuthEligible } from "@/lib/student-lifecycle";
+import { signInWithGoogle, signInWithOtp, StudentSignInError } from "@/lib/student-signin";
 import { MobileApiError } from "@/lib/mobile/http";
 import { signAccessToken, verifyAccessToken } from "@/lib/mobile/tokens";
 import { assertMobileLimit, recordMobileEvent } from "@/lib/mobile/rate-limit";
@@ -32,8 +29,9 @@ import { installIdSchema } from "@/lib/mobile/schemas";
 /**
  * MOBILE AUTH — one identity with the website.
  *
- * Sign-in goes through the same checks as web (provider toggles, Platform
- * Controls, OTP verification + limits, resolveGoogleStudent, eligibility) and
+ * Sign-in runs the website's own sequence (lib/student-signin.ts: provider
+ * toggles, Platform Controls, OTP verification + limits, resolveGoogleStudent,
+ * eligibility, sign-in records) and
  * the same device admission (admitStudentSignIn: device limit, one live
  * session per device). The device is the app install: deviceHash =
  * hashDeviceId("mobile:<X-Install-Id>"). The StudentSession row it creates is
@@ -358,81 +356,60 @@ export async function sendLoginOtp(request: Request, rawMobile: string, device: 
   return { sent: true as const, resendAfterSeconds: OTP_RESEND_SECONDS, channel: "SMS" as const };
 }
 
-const ACCOUNT_EXISTS_MESSAGE = "An account with this mobile number already exists. Please sign in instead.";
+/** StudentSignInError → the app's error codes/messages (the website answers with the same codes, lib/auth-student.ts). */
+function toMobileError(error: unknown): unknown {
+  if (!(error instanceof StudentSignInError)) return error;
+  switch (error.code) {
+    case "ACCOUNT_EXISTS":
+      return new MobileApiError("FORBIDDEN", error.message, 409);
+    case "MOBILE_UNVERIFIED":
+      return new MobileApiError(
+        "FORBIDDEN",
+        "This mobile number isn't verified on your account yet. Please sign in with Google (or your password on the website), then verify your number.",
+        403
+      );
+    case "ACCOUNT_BLOCKED":
+      return new MobileApiError("ACCOUNT_BLOCKED", error.message, 403);
+    case "NO_EMAIL":
+    case "NAME_INVALID":
+      return new MobileApiError("VALIDATION", error.message, 400);
+    default:
+      return new MobileApiError("FORBIDDEN", error.message, 403);
+  }
+}
+
+/** The app's device admission: install-bound device + MOBILE session with a refresh token. */
+const admitFor = (request: Request, device: DeviceInfo) => (studentDbId: string, method: SignInMethod, identifier: string) =>
+  issueSession(request, studentDbId, method, device, identifier);
 
 /**
- * OTP sign-in, or sign-up when no account holds the number (same rules as
- * the web "otp" provider, lib/auth-student.ts, incl. findOtpSignInStudent).
- * A new account without a name gets "Student" and needsProfile = true.
+ * OTP sign-in, or sign-up when no account holds the number: the shared
+ * sequence (lib/student-signin.ts, mode "auto"), plus the app's per-install and
+ * per-number limits. A new account without a name gets "Student" and needsProfile = true.
  */
 export async function verifyLoginOtp(request: Request, body: { mobile: string; code: string; device: DeviceInfo; name?: string }): Promise<AuthResponse> {
   const parsed = parseIndianMobile(body.mobile);
   if (!parsed) throw new MobileApiError("VALIDATION", INDIAN_MOBILE_ERROR, 400);
-  const mobile = parsed.e164;
-  const ip = requestIp(request);
-  const config = await getAuthProviderConfig();
-  if (!config.otpEnabled && !config.registerEnabled) throw new MobileApiError("FORBIDDEN", "Mobile OTP login is currently disabled.", 403);
-  // Checked before the code is consumed, like web.
-  await assertPlatformOpen("login");
   await assertMobileLimit("otp_verify_fail_install", body.device.installId);
-  await assertMobileLimit("otp_verify_fail_mobile", mobile);
-  await assertOtpVerifyAllowed(ip);
-
+  await assertMobileLimit("otp_verify_fail_mobile", parsed.e164);
   try {
-    await verifyOtp(mobile, OtpPurpose.LOGIN, body.code);
+    const r = await signInWithOtp({
+      mobile: parsed,
+      code: body.code,
+      ip: requestIp(request),
+      mode: "auto",
+      name: body.name,
+      client: "mobile",
+      admit: admitFor(request, body.device),
+      onVerifyFailed: async () => {
+        await recordMobileEvent("otp_verify_fail_install", body.device.installId);
+        await recordMobileEvent("otp_verify_fail_mobile", parsed.e164);
+      },
+    });
+    return authResponse(r.student.id, r.admitted, r.created, r.needsProfile);
   } catch (error) {
-    await prisma.studentLoginAttempt.create({ data: { identifier: mobile, ipAddress: ip, success: false, method: "PHONE_OTP" } });
-    await recordMobileEvent("otp_verify_fail_install", body.device.installId);
-    await recordMobileEvent("otp_verify_fail_mobile", mobile);
-    throw error instanceof OtpError ? error : new OtpError("Verification failed. Please try again.");
+    throw toMobileError(error);
   }
-
-  const { match, candidates } = await findOtpSignInStudent(parsed);
-  if (!match && candidates.length > 0) {
-    await prisma.studentLoginAttempt.create({ data: { identifier: mobile, ipAddress: ip, success: false, method: "PHONE_OTP", studentId: candidates[0].id } });
-    throw new MobileApiError(
-      "FORBIDDEN",
-      "This mobile number isn't verified on your account yet. Please sign in with Google (or your password on the website), then verify your number.",
-      403
-    );
-  }
-
-  if (!match) {
-    // Sign-up. Any spelling of the number on ANY account (also suspended/deleted) counts as taken.
-    if (!config.registerEnabled) throw new MobileApiError("FORBIDDEN", "New account creation is currently disabled.", 403);
-    await assertPlatformOpen("registrations");
-    if ((await findStudentsByMobile(parsed)).length > 0) throw new MobileApiError("FORBIDDEN", ACCOUNT_EXISTS_MESSAGE, 409);
-    const name = (body.name ?? "").trim().replace(/\s+/g, " ");
-    const named = name.length >= 2 && name.length <= 80;
-    let student;
-    try {
-      student = await prisma.student.create({
-        data: { studentId: await nextStudentId(), name: named ? name : "Student", mobile, mobileVerifiedAt: new Date(), authProvider: StudentAuthProvider.OTP },
-      });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new MobileApiError("FORBIDDEN", ACCOUNT_EXISTS_MESSAGE, 409);
-      throw error;
-    }
-    await prisma.studentProfile.create({ data: { studentId: student.id } });
-    await prisma.studentActivity.create({ data: { studentId: student.id, activity: "REGISTERED", metadata: { method: "otp", client: "mobile" } } });
-    await ensureDefaultExamEnrollmentSafely(student.id);
-    const tokens = await issueSession(request, student.id, "CREATE_ACCOUNT", body.device, mobile);
-    await prisma.studentLoginAttempt.create({ data: { identifier: mobile, ipAddress: ip, success: true, method: "CREATE_ACCOUNT", studentId: student.id } });
-    await queueWelcomeEmail(student.id);
-    await queueFirstLoginEmail(student.id);
-    return authResponse(student.id, tokens, true, !named);
-  }
-
-  if (!config.otpEnabled) throw new MobileApiError("FORBIDDEN", "Mobile OTP login is currently disabled.", 403);
-  if (!match.mobileVerifiedAt) {
-    await prisma.student.updateMany({ where: { id: match.id, mobileVerifiedAt: null }, data: { mobile, mobileVerifiedAt: new Date() } });
-  }
-  const tokens = await issueSession(request, match.id, "OTP", body.device, mobile);
-  await prisma.student.update({ where: { id: match.id }, data: { lastLoginAt: new Date() } });
-  await prisma.studentActivity.create({ data: { studentId: match.id, activity: "LOGIN", metadata: { method: "otp", client: "mobile" } } });
-  await prisma.studentLoginAttempt.create({ data: { identifier: mobile, ipAddress: ip, success: true, method: "PHONE_OTP", studentId: match.id } });
-  await queueFirstLoginEmail(match.id);
-  return authResponse(match.id, tokens, false, false);
 }
 
 // ─── Google ─────────────────────────────────────────────────────────────────
@@ -461,35 +438,19 @@ export async function googleLogin(request: Request, idToken: string, device: Dev
     await prisma.studentLoginAttempt.create({ data: { identifier: email ?? "unknown", ipAddress: ip, success: false, method: "GOOGLE" } });
     throw new MobileApiError("GOOGLE_LINK_UNVERIFIED", "Your Google email address is not verified. Verify it with Google or sign in with your mobile number.", 409);
   }
-  let resolved: Awaited<ReturnType<typeof resolveGoogleStudent>>;
   try {
-    resolved = await resolveGoogleStudent({
-      providerAccountId: claims.sub,
-      email,
-      emailVerified: claims.email_verified === true,
-      name: claims.name ?? null,
-      picture: claims.picture ?? null,
+    const r = await signInWithGoogle({
+      identity: { providerAccountId: claims.sub, email, emailVerified: true, name: claims.name ?? null, picture: claims.picture ?? null },
+      ip,
+      client: "mobile",
+      admit: admitFor(request, device),
     });
+    return authResponse(r.student.id, r.admitted, r.created, false);
   } catch (error) {
     if (error instanceof GoogleLinkUnverifiedError) {
       await recordMobileEvent("google_fail_install", device.installId);
       await prisma.studentLoginAttempt.create({ data: { identifier: email ?? "unknown", ipAddress: ip, success: false, method: "GOOGLE" } });
     }
-    throw error;
+    throw toMobileError(error);
   }
-  if (!resolved) throw new MobileApiError("VALIDATION", "Your Google account did not share an email address.", 400);
-  const { student } = resolved;
-  if (!isStudentAuthEligible(student.status)) {
-    await prisma.studentLoginAttempt.create({ data: { identifier: email ?? "unknown", ipAddress: ip, success: false, method: "GOOGLE", studentId: student.id } });
-    throw new MobileApiError("ACCOUNT_BLOCKED", "This account is not active. Please contact support.", 403);
-  }
-  const tokens = await issueSession(request, student.id, "GOOGLE", device, email ?? "unknown");
-  if (!resolved.created) {
-    await prisma.student.update({ where: { id: student.id }, data: { lastLoginAt: new Date() } });
-    await prisma.studentActivity.create({ data: { studentId: student.id, activity: "LOGIN", metadata: { method: "google", client: "mobile" } } });
-  }
-  await prisma.studentLoginAttempt.create({ data: { identifier: email ?? "unknown", ipAddress: ip, success: true, method: "GOOGLE", studentId: student.id } });
-  if (resolved.created) await queueWelcomeEmail(student.id);
-  await queueFirstLoginEmail(student.id);
-  return authResponse(student.id, tokens, resolved.created, false);
 }
