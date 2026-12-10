@@ -408,17 +408,31 @@ export async function getTestLeaderboard(studentId: string, testKind: string, te
 // ─── Notifications / devices ────────────────────────────────────────────────
 
 export async function getNotifications(studentId: string): Promise<NotificationsResponse> {
-  const rows = await getVisibleAnnouncementsForStudent(studentId, { limit: 50 });
-  return {
-    notifications: rows.map((r) => ({ id: r.id, title: r.title, body: r.message, createdAt: (r.publishAt ?? r.createdAt).toISOString(), read: r.isRead, link: r.ctaRoute })),
-    unread: rows.filter((r) => !r.isRead).length,
-  };
+  // Announcements (website source) + push delivery log items (reminders, results, access). Announcement
+  // pushes are not listed twice: their log rows are category examAnnouncements.
+  const [rows, pushed] = await Promise.all([
+    getVisibleAnnouncementsForStudent(studentId, { limit: 50 }),
+    prisma.mobilePushDelivery.findMany({
+      where: { studentId, category: { not: "examAnnouncements" } },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: { id: true, title: true, body: true, createdAt: true, readAt: true, link: true },
+    }),
+  ]);
+  const notifications = [
+    ...rows.map((r) => ({ id: r.id, title: r.title, body: r.message, createdAt: (r.publishAt ?? r.createdAt).toISOString(), read: r.isRead, link: r.ctaRoute })),
+    ...pushed.map((d) => ({ id: d.id, title: d.title, body: d.body, createdAt: d.createdAt.toISOString(), read: d.readAt != null, link: d.link })),
+  ]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 50);
+  return { notifications, unread: notifications.filter((n) => !n.read).length };
 }
 
-/** Marks only announcements this student can currently see. */
+/** Marks only announcements this student can currently see, and the student's own delivery-log items. */
 export async function markNotificationsRead(studentId: string, ids: string[]): Promise<NotificationsResponse> {
   const visible = new Set((await getVisibleAnnouncementsForStudent(studentId, { limit: 200 })).map((r) => r.id));
   for (const id of ids) if (visible.has(id)) await markAnnouncementRead(studentId, id);
+  await prisma.mobilePushDelivery.updateMany({ where: { studentId, id: { in: ids }, readAt: null }, data: { readAt: new Date() } });
   return getNotifications(studentId);
 }
 

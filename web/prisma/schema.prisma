@@ -628,6 +628,8 @@ model Student {
   premiumTrials     StudentPremiumTrial[]
   trialNotices      StudentTrialNotice[]
   mobilePushTokens  MobilePushToken[]
+  mobilePushPreference MobilePushPreference?
+  mobilePushDeliveries MobilePushDelivery[]
   storeTransactions StoreTransaction[]
 
   @@index([status])
@@ -4617,6 +4619,58 @@ model MobilePushToken {
 
   @@index([studentId, revokedAt])
   @@index([deviceId])
+}
+
+/// Mobile push categories per student (absent row = all on). Enforced at send time (lib/mobile/push.ts).
+model MobilePushPreference {
+  studentId         String   @id
+  student           Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  examAnnouncements Boolean  @default(true)
+  testReminders     Boolean  @default(true)
+  results           Boolean  @default(true)
+  premiumAccess     Boolean  @default(true)
+  updatedAt         DateTime @updatedAt
+}
+
+/// One row per (student, event): the idempotency key (eventKey), the in-app Alerts entry and the
+/// send state. status PENDING → SENDING (lease until nextAttemptAt) → SENT | SKIPPED | FAILED.
+model MobilePushDelivery {
+  id            String             @id @default(cuid())
+  studentId     String
+  student       Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  eventKey      String
+  category      String
+  title         String
+  body          String
+  link          String?
+  status        String             @default("PENDING")
+  skipReason    String?
+  attempts      Int                @default(0)
+  nextAttemptAt DateTime           @default(now())
+  readAt        DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  tickets       MobilePushTicket[]
+
+  @@unique([studentId, eventKey])
+  @@index([status, nextAttemptAt])
+  @@index([studentId, createdAt])
+}
+
+/// Expo push ticket per (delivery, token). OK tickets get their receipt checked ~15 min later.
+model MobilePushTicket {
+  id               String             @id @default(cuid())
+  deliveryId       String
+  delivery         MobilePushDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  token            String
+  ticketId         String?            @unique
+  status           String
+  error            String?
+  receiptCheckedAt DateTime?
+  createdAt        DateTime           @default(now())
+
+  @@index([status, createdAt])
+  @@index([deliveryId])
 }
 
 // Verified App Store / Google Play purchases. (platform, transactionId) is

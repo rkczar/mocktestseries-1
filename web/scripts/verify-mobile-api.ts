@@ -80,6 +80,8 @@ async function main() {
     purchase: await import("@/app/api/mobile/v1/purchases/verify/route"),
     push: await import("@/app/api/mobile/v1/push-tokens/route"),
     notifications: await import("@/app/api/mobile/v1/notifications/route"),
+    notificationsRead: await import("@/app/api/mobile/v1/notifications/read/route"),
+    pushPrefs: await import("@/app/api/mobile/v1/notifications/preferences/route"),
     examsActive: await import("@/app/api/mobile/v1/exams/active/route"),
     leaderboard: await import("@/app/api/mobile/v1/leaderboard/route"),
     aiExplain: await import("@/app/api/mobile/v1/ai/explain/route"),
@@ -533,6 +535,218 @@ async function main() {
     check("push token register + delete", push.status === 200 && pushDel.status === 200, { push: push.body, pushDel: pushDel.body });
     const notes = await call(R.notifications.GET as Handler, "GET", "/notifications", { token: tokE.accessToken, installId: insE });
     check("notifications: 200", notes.status === 200 && Array.isArray(notes.body.notifications), notes.body);
+
+    // ── M4 push pipeline (Expo HTTP endpoint stubbed: no real network send) ──
+    {
+      const push = await import("@/lib/mobile/push");
+      const { runPushWorker } = await import("@/lib/mobile/push-triggers");
+      const realFetch = globalThis.fetch;
+      const prevFlag = process.env.MOBILE_PUSH_ENABLED;
+      const prevExpo = process.env.EXPO_ACCESS_TOKEN;
+      const prevHook = process.env.MOBILE_PUSH_ANNOUNCEMENT_HOOK;
+      const { PUSH_WATERMARK_KEY, notifyAnnouncementPublished } = await import("@/lib/mobile/push-triggers");
+      const prevMark = await prisma.setting.findUnique({ where: { key: PUSH_WATERMARK_KEY } });
+      let annId: string | null = null;
+      process.env.EXPO_ACCESS_TOKEN = "verify-expo-access-token";
+      delete process.env.MOBILE_PUSH_ANNOUNCEMENT_HOOK;
+      const startedAt = new Date();
+      type Sent = { url: string; body: any; auth: string | null };
+      const sent: Sent[] = [];
+      let sendReply: (msgs: any[]) => { status: number; body: unknown } = (msgs) => ({ status: 200, body: { data: msgs.map((_, k) => ({ status: "ok", id: `tk_${RUN}_${sent.length}_${k}_${randomBytes(3).toString("hex")}` })) } });
+      let receiptReply: (ids: string[]) => unknown = () => ({ data: {} });
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (!url.startsWith("https://exp.host/")) throw new Error(`unexpected network call in verify: ${url}`);
+        const body = JSON.parse(String(init?.body ?? "null"));
+        sent.push({ url, body, auth: new Headers(init?.headers).get("authorization") });
+        if (url === push.EXPO_RECEIPTS_URL) return new Response(JSON.stringify(receiptReply(body.ids)), { status: 200 });
+        const r = sendReply(body);
+        return new Response(JSON.stringify(r.body), { status: r.status });
+      }) as typeof fetch;
+      try {
+        const insP = install();
+        const p = await otpLogin(insP);
+        const asP = { token: p.body.tokens.accessToken as string, installId: insP };
+        const sid = p.body.student.id as string;
+
+        // Preferences (server-side, per student).
+        const g0 = await call(R.pushPrefs.GET as Handler, "GET", "/notifications/preferences", asP);
+        check("push prefs: default all on", g0.status === 200 && g0.body.examAnnouncements && g0.body.testReminders && g0.body.results && g0.body.premiumAccess, g0.body);
+        const put = await call(R.pushPrefs.PUT as Handler, "PUT", "/notifications/preferences", { ...asP, body: { results: false } });
+        check("push prefs: PUT partial → saved, others unchanged", put.status === 200 && put.body.results === false && put.body.testReminders === true, put.body);
+        const bad = await call(R.pushPrefs.PUT as Handler, "PUT", "/notifications/preferences", { ...asP, body: { marketing: true } });
+        check("push prefs: unknown category → 400", bad.status === 400, bad.body);
+        const noAuth = await call(R.pushPrefs.GET as Handler, "GET", "/notifications/preferences", {});
+        check("push prefs: unauthenticated → 401", noAuth.status === 401, noAuth.body);
+
+        // Register / one token per install / unregister.
+        const t1 = `ExponentPushToken[p1${RUN}abcdefgh]`;
+        const t2 = `ExponentPushToken[p2${RUN}abcdefgh]`;
+        await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asP, body: { token: t1, platform: "android", installId: insP } });
+        const r2 = await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asP, body: { token: t2, platform: "android", installId: insP } });
+        const live = await prisma.mobilePushToken.findMany({ where: { studentId: sid, revokedAt: null }, select: { token: true } });
+        check("push register: token refresh supersedes the install's old token (one live per install)", r2.status === 200 && live.length === 1 && live[0].token === t2, live);
+        const wrongInst = await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asP, body: { token: t1, platform: "android", installId: install() } });
+        check("push register: another installId → 403", wrongInst.status === 403, wrongInst.body);
+        const badTok = await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asP, body: { token: "fcm-raw-token", platform: "android", installId: insP } });
+        check("push register: non-Expo token → 400", badTok.status === 400, badTok.body);
+        await call(R.push.DELETE as Handler, "DELETE", "/push-tokens", { ...asP, body: {} });
+        check("push unregister: install token revoked", (await prisma.mobilePushToken.count({ where: { studentId: sid, revokedAt: null } })) === 0);
+        await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asP, body: { token: t2, platform: "android", installId: insP } });
+        check("push re-register after unregister: live again", (await prisma.mobilePushToken.count({ where: { token: t2, revokedAt: null } })) === 1);
+
+        // Flag OFF → nothing queued, no network.
+        delete process.env.MOBILE_PUSH_ENABLED;
+        const off = await push.enqueuePush([{ studentId: sid, eventKey: `v:${RUN}:off`, category: "testReminders", title: "x", body: "y" }]);
+        check("push disabled (MOBILE_PUSH_ENABLED unset): no row, no send", off === 0 && sent.length === 0 && (await prisma.mobilePushDelivery.count({ where: { studentId: sid } })) === 0);
+        process.env.MOBILE_PUSH_ENABLED = "1";
+
+        // Send + dedupe.
+        const ev = { studentId: sid, eventKey: `v:${RUN}:remind`, category: "testReminders" as const, title: "Live test starts soon", body: "Verify mock starts in 30 min.", link: "/test/LIVE/x" };
+        const n1 = await push.enqueuePush([ev]);
+        const d1 = await prisma.mobilePushDelivery.findUnique({ where: { studentId_eventKey: { studentId: sid, eventKey: ev.eventKey } }, include: { tickets: true } });
+        const msg = sent[0]?.body?.[0];
+        check("push send: 1 request to Expo, message to the live token with link data, delivery SENT + OK ticket",
+          n1 === 1 && sent.length === 1 && sent[0].url === push.EXPO_SEND_URL && msg?.to === t2 && msg?.data?.link === "/test/LIVE/x" && msg?.data?.notificationId === d1?.id && sent[0].auth === "Bearer verify-expo-access-token" && d1?.status === "SENT" && d1.tickets.length === 1 && d1.tickets[0].status === "OK",
+          { n1, sent: sent.length, d1 });
+        const n2 = await push.enqueuePush([ev, ev]);
+        const again = await push.dispatchDue();
+        check("push dedupe: same event+student never queued or sent twice", n2 === 0 && sent.length === 1 && again.claimed === 0 && (await prisma.mobilePushDelivery.count({ where: { studentId: sid, eventKey: ev.eventKey } })) === 1, { n2, sent: sent.length, again });
+
+        // No EXPO_ACCESS_TOKEN → refuse to send (row waits as PENDING), sends once configured.
+        delete process.env.EXPO_ACCESS_TOKEN;
+        await push.enqueuePush([{ studentId: sid, eventKey: `v:${RUN}:noauth`, category: "testReminders", title: "t", body: "b" }]);
+        const dNoAuth = await prisma.mobilePushDelivery.findFirst({ where: { studentId: sid, eventKey: `v:${RUN}:noauth` } });
+        const rcNoAuth = await push.checkReceipts({ olderThanMs: 0 });
+        check("push without EXPO_ACCESS_TOKEN: nothing sent (send + receipts), row stays PENDING", sent.length === 1 && dNoAuth?.status === "PENDING" && dNoAuth.attempts === 0 && rcNoAuth.checked === 0, { dNoAuth, sent: sent.length });
+        process.env.EXPO_ACCESS_TOKEN = "verify-expo-access-token";
+        await push.dispatchDue();
+        check("push after EXPO_ACCESS_TOKEN set: pending row sent", (await prisma.mobilePushDelivery.findUnique({ where: { id: dNoAuth!.id } }))?.status === "SENT" && sent.length === 2);
+
+        // Preference filtering at send time (results is OFF for this student).
+        await push.enqueuePush([{ studentId: sid, eventKey: `v:${RUN}:result`, category: "results", title: "Result published", body: "Your result is out.", link: "/results/x" }]);
+        const dr = await prisma.mobilePushDelivery.findFirst({ where: { studentId: sid, eventKey: `v:${RUN}:result` } });
+        check("push prefs enforced: results OFF → SKIPPED PREFERENCE_OFF, no request", dr?.status === "SKIPPED" && dr.skipReason === "PREFERENCE_OFF" && sent.length === 2, dr);
+
+        // Website announcement hook: its own flag (MOBILE_PUSH_ANNOUNCEMENT_HOOK), default off.
+        annId = (await prisma.announcement.create({ data: { title: `Verify ann ${RUN}`, message: "Verify announcement", status: "PUBLISHED", audience: "ALL_STUDENTS" } })).id;
+        const annKey = `ann:${annId}`;
+        notifyAnnouncementPublished(annId);
+        await new Promise((r) => setTimeout(r, 1500));
+        check("announcement hook: MOBILE_PUSH_ANNOUNCEMENT_HOOK unset → nothing (even with push enabled)", (await prisma.mobilePushDelivery.count({ where: { eventKey: annKey } })) === 0);
+        process.env.MOBILE_PUSH_ANNOUNCEMENT_HOOK = "1";
+        notifyAnnouncementPublished(annId);
+        let annRow = null;
+        for (let k = 0; k < 40 && !(annRow = await prisma.mobilePushDelivery.findFirst({ where: { studentId: sid, eventKey: annKey, status: "SENT" } })); k++) await new Promise((r) => setTimeout(r, 250));
+        const annMsg = sent.flatMap((x) => (Array.isArray(x.body) ? x.body : [])).find((m: Json) => m.data?.notificationId === annId);
+        check("announcement hook ON: pushed once, tap marks the announcement itself (notificationId = announcement id)", !!annRow && !!annMsg && annMsg.data.link === "/notifications", { annRow, annMsg });
+        await prisma.announcement.update({ where: { id: annId }, data: { message: "Edited" } });
+        const sentAnn = sent.length;
+        notifyAnnouncementPublished(annId);
+        await new Promise((r) => setTimeout(r, 1500));
+        check("announcement edit + re-publish: deduped on announcement id (no re-send)", sent.length === sentAnn && (await prisma.mobilePushDelivery.count({ where: { studentId: sid, eventKey: annKey } })) === 1);
+        delete process.env.MOBILE_PUSH_ANNOUNCEMENT_HOOK;
+
+        // In-app list = delivery log (+ announcements); mark read.
+        const list = await call(R.notifications.GET as Handler, "GET", "/notifications", asP);
+        const item = list.body.notifications?.find((x: Json) => x.id === d1?.id);
+        check("alerts list: delivery-log items listed (even push-skipped) with link, unread", !!item && item.link === "/test/LIVE/x" && item.read === false && list.body.notifications.some((x: Json) => x.id === dr?.id), list.body);
+        const rd = await call(R.notificationsRead.POST as Handler, "POST", "/notifications/read", { ...asP, body: { ids: [d1!.id] } });
+        check("alerts mark read: delivery item read", rd.status === 200 && rd.body.notifications.find((x: Json) => x.id === d1?.id)?.read === true, rd.body);
+
+        // Retryable error (HTTP 429) → backoff, then sent on the next run.
+        sendReply = (msgs) => ({ status: 429, body: { errors: [{ code: "TOO_MANY_REQUESTS" }] } });
+        await push.enqueuePush([{ studentId: sid, eventKey: `v:${RUN}:retry`, category: "testReminders", title: "t", body: "b" }]);
+        const dRetry = await prisma.mobilePushDelivery.findFirst({ where: { studentId: sid, eventKey: `v:${RUN}:retry` } });
+        check("push retry: 429 → PENDING with backoff (attempts=1, nextAttemptAt in future)", dRetry?.status === "PENDING" && dRetry.attempts === 1 && dRetry.nextAttemptAt > new Date(), dRetry);
+        const notDue = await push.dispatchDue();
+        check("push retry: not re-sent before the backoff elapses", notDue.claimed === 0, notDue);
+        sendReply = (msgs) => ({ status: 200, body: { data: msgs.map((_, k) => ({ status: "ok", id: `tk_${RUN}_r${k}_${randomBytes(3).toString("hex")}` })) } });
+        await prisma.mobilePushDelivery.update({ where: { id: dRetry!.id }, data: { nextAttemptAt: new Date(Date.now() - 1000) } });
+        await push.dispatchDue();
+        const dRetry2 = await prisma.mobilePushDelivery.findUnique({ where: { id: dRetry!.id } });
+        check("push retry: after backoff → SENT (attempts=2)", dRetry2?.status === "SENT" && dRetry2.attempts === 2, dRetry2);
+
+        // Batching: 150 events → 2 requests (100 + 50).
+        const before = sent.length;
+        await push.enqueuePush(Array.from({ length: 150 }, (_, k) => ({ studentId: sid, eventKey: `v:${RUN}:batch:${k}`, category: "premiumAccess" as const, title: "t", body: "b" })));
+        const sizes = sent.slice(before).map((x) => x.body.length);
+        check("push batching: 150 messages → requests of 100 + 50", JSON.stringify(sizes) === "[100,50]", sizes);
+
+        // Receipts: DeviceNotRegistered → token revoked, ticket ERROR.
+        const okTickets = await prisma.mobilePushTicket.findMany({ where: { delivery: { studentId: sid }, status: "OK" }, select: { ticketId: true } });
+        receiptReply = (ids) => ({ data: Object.fromEntries(ids.map((id, k) => [id, k === 0 ? { status: "error", details: { error: "DeviceNotRegistered" } } : { status: "ok" }])) });
+        const rc = await push.checkReceipts({ olderThanMs: 0 });
+        const receiptCalls = sent.filter((x) => x.url === push.EXPO_RECEIPTS_URL);
+        check("push receipts: polled in one request (≤1000 ids), DeviceNotRegistered → token revoked",
+          receiptCalls.length === 1 && receiptCalls[0].body.ids.length === okTickets.length && rc.errors === 1 && rc.delivered === okTickets.length - 1 && (await prisma.mobilePushToken.count({ where: { token: t2, revokedAt: null } })) === 0,
+          { rc, n: okTickets.length });
+
+        // Ticket-level DeviceNotRegistered → token revoked, delivery FAILED; later events skip (NO_TOKEN).
+        await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asP, body: { token: t1, platform: "android", installId: insP } });
+        sendReply = (msgs) => ({ status: 200, body: { data: msgs.map(() => ({ status: "error", message: "not registered", details: { error: "DeviceNotRegistered" } })) } });
+        await push.enqueuePush([{ studentId: sid, eventKey: `v:${RUN}:dnr`, category: "testReminders", title: "t", body: "b" }]);
+        const dDnr = await prisma.mobilePushDelivery.findFirst({ where: { studentId: sid, eventKey: `v:${RUN}:dnr` } });
+        const t1Live = await prisma.mobilePushToken.count({ where: { token: t1, revokedAt: null } });
+        const sentBefore = sent.length;
+        await push.enqueuePush([{ studentId: sid, eventKey: `v:${RUN}:after-dnr`, category: "testReminders", title: "t", body: "b" }]);
+        const dAfter = await prisma.mobilePushDelivery.findFirst({ where: { studentId: sid, eventKey: `v:${RUN}:after-dnr` } });
+        check("push DeviceNotRegistered ticket → token deactivated, delivery FAILED, next event NO_TOKEN without a request",
+          dDnr?.status === "FAILED" && t1Live === 0 && dAfter?.status === "SKIPPED" && dAfter.skipReason === "NO_TOKEN" && sent.length === sentBefore, { dDnr, t1Live, dAfter });
+        sendReply = (msgs) => ({ status: 200, body: { data: msgs.map((_, k) => ({ status: "ok", id: `tk_${RUN}_z${k}_${randomBytes(3).toString("hex")}` })) } });
+
+        // Revocation: logout-all (website) and logout (mobile) stop pushes to that install.
+        await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asP, body: { token: t1, platform: "android", installId: insP } });
+        const { logoutAllStudentSessions } = await import("@/lib/student-devices");
+        await logoutAllStudentSessions(sid, { studentId: sid });
+        const sentB = sent.length;
+        await push.enqueuePush([{ studentId: sid, eventKey: `v:${RUN}:after-logout-all`, category: "testReminders", title: "t", body: "b" }]);
+        check("push after logout-all: token revoked at send time, nothing sent", sent.length === sentB && (await prisma.mobilePushToken.count({ where: { token: t1, revokedAt: null } })) === 0);
+        const p2 = await otpLogin(insP, p.digits);
+        const asP2 = { token: p2.body.tokens.accessToken as string, installId: insP };
+        await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asP2, body: { token: t1, platform: "android", installId: insP } });
+        await call(R.logout.POST as Handler, "POST", "/auth/logout", { body: { refreshToken: p2.body.tokens.refreshToken } });
+        check("push after mobile logout: install token revoked", (await prisma.mobilePushToken.count({ where: { token: t1, revokedAt: null } })) === 0);
+
+        // Worker triggers: watermark (no back-fill before enable), premium access granted → one event, idempotent.
+        const p3 = await otpLogin(insP, p.digits);
+        const asP3 = { token: p3.body.tokens.accessToken as string, installId: insP };
+        await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asP3, body: { token: t1, platform: "android", installId: insP } });
+        const entOld = await prisma.studentEntitlement.create({ data: { studentId: sid, productId: PRODUCT, source: "ADMIN_GRANT", status: "ACTIVE", startsAt: new Date(), createdAt: new Date(Date.now() - 60_000) } });
+        await prisma.setting.upsert({ where: { key: PUSH_WATERMARK_KEY }, update: { value: new Date(Date.now() - 30_000).toISOString() }, create: { key: PUSH_WATERMARK_KEY, value: new Date(Date.now() - 30_000).toISOString() } });
+        const entRow = await prisma.studentEntitlement.create({ data: { studentId: sid, productId: PRODUCT, source: "ADMIN_GRANT", status: "ACTIVE", startsAt: new Date() } });
+        const w1 = await runPushWorker();
+        const w2 = await runPushWorker();
+        const accessRows = await prisma.mobilePushDelivery.findMany({ where: { studentId: sid, eventKey: `access:${entRow.id}:granted` } });
+        check("worker: grant before the enable watermark is not back-filled", (await prisma.mobilePushDelivery.count({ where: { eventKey: `access:${entOld.id}:granted` } })) === 0);
+        check("worker: premium grant → one access event (SENT), second run adds nothing", accessRows.length === 1 && accessRows[0].status === "SENT" && accessRows[0].link === "/premium" && "access" in w2 && w2.access === 0, { accessRows, w1, w2 });
+
+        // Token hijack: a token bound to another live device is not moved (403); after that device logs out it moves.
+        const insQ = install();
+        const q = await otpLogin(insQ);
+        const asQ = { token: q.body.tokens.accessToken as string, installId: insQ };
+        const steal = await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asQ, body: { token: t1, platform: "android", installId: insQ } });
+        check("push register: token live on another signed-in device → 403, binding unchanged", steal.status === 403 && (await prisma.mobilePushToken.findUnique({ where: { token: t1 } }))?.studentId === sid, steal.body);
+        await call(R.logout.POST as Handler, "POST", "/auth/logout", { body: { refreshToken: p3.body.tokens.refreshToken } });
+        const move = await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asQ, body: { token: t1, platform: "android", installId: insQ } });
+        check("push register: after the old device logs out the token binds to the requesting install", move.status === 200 && (await prisma.mobilePushToken.findUnique({ where: { token: t1 } }))?.studentId === q.body.student.id, move.body);
+        const unv = await call(R.pushPrefs.GET as Handler, "GET", "/notifications/preferences", asQ);
+        check("push prefs: same auth gate as /push-tokens (200 for a signed-in install)", unv.status === 200, unv.body);
+      } catch (error) {
+        check("push pipeline block threw", false, error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+      } finally {
+        globalThis.fetch = realFetch;
+        for (const [k, v] of [["EXPO_ACCESS_TOKEN", prevExpo], ["MOBILE_PUSH_ANNOUNCEMENT_HOOK", prevHook]] as const) if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+        if (annId) await prisma.announcement.delete({ where: { id: annId } }).catch(() => {});
+        if (prevMark) await prisma.setting.update({ where: { key: PUSH_WATERMARK_KEY }, data: { value: prevMark.value as object } }).catch(() => {});
+        else await prisma.setting.delete({ where: { key: PUSH_WATERMARK_KEY } }).catch(() => {});
+        if (prevFlag === undefined) delete process.env.MOBILE_PUSH_ENABLED;
+        else process.env.MOBILE_PUSH_ENABLED = prevFlag;
+        // Rows the worker may have made for pre-existing synthetic students (created students cascade).
+        await prisma.mobilePushDelivery.deleteMany({ where: { createdAt: { gte: startedAt } } }).catch(() => {});
+      }
+    }
 
     // Upgrade gate.
     const up = await R.me.GET(new Request("http://localhost/api/mobile/v1/me", { headers: { "x-app-version": "0.0.1" } }), { params: Promise.resolve({}) } as never);

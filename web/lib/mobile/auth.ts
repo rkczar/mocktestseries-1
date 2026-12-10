@@ -334,6 +334,8 @@ export async function logoutByRefreshToken(refreshToken: string): Promise<void> 
   const session = await prisma.studentSession.findUnique({ where: { tokenHash: await hashToken(refreshToken) } });
   if (!session || session.method !== MOBILE_SESSION_METHOD || session.revokedAt) return;
   await revokeStudentSession(session.studentId, session.id, { studentId: session.studentId }, "LOGOUT");
+  // The app also DELETEs /push-tokens, but in parallel with this call; do it here too so it can't lose the race.
+  await prisma.mobilePushToken.updateMany({ where: { deviceId: session.deviceId, revokedAt: null }, data: { revokedAt: new Date() } });
   await prisma.studentLoginAttempt
     .create({ data: { identifier: "mobile-app", ipAddress: "n/a", success: true, method: "LOGOUT", studentId: session.studentId } })
     .catch(() => {});

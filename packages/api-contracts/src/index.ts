@@ -242,6 +242,12 @@ export interface PushTokenRequest { token: string; platform: "android" | "ios"; 
 /** GET /notifications ; POST /notifications/read {ids} */
 export interface NotificationItem { id: string; title: string; body: string; createdAt: string; read: boolean; link: string | null }
 export interface NotificationsResponse { notifications: NotificationItem[]; unread: number }
+/**
+ * GET /notifications/preferences ; PUT /notifications/preferences {partial} → full object.
+ * Push categories per student (server-side, enforced at send time). Alerts still list every item.
+ * Push payload data: { link: app path to open on tap, deliveryId }.
+ */
+export interface PushPreferences { examAnnouncements: boolean; testReminders: boolean; results: boolean; premiumAccess: boolean }
 /** POST /ai/explain {attemptId, questionId} — only after reveal; goes through the existing OpenRouter AI engine. */
 export interface AskAiRequest { attemptId: string; questionId: string; question?: string }
 export interface AskAiResponse {

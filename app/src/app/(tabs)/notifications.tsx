@@ -1,22 +1,12 @@
 import type { NotificationItem } from '@mts/api-contracts';
-import { router } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
 import { FlatList, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, Button, EmptyState, ErrorState, SkeletonList } from '@/components/ui';
+import { openLink } from '@/features/app/deep-link';
 import { useMarkNotificationsRead, useNotifications } from '@/features/data/hooks';
-import { API_ORIGIN } from '@/lib/env';
 import { fmtDateTime } from '@/lib/format';
 import { useTheme } from '@/theme';
-
-function open(link: string | null) {
-  if (!link) return;
-  if (/^https?:\/\//.test(link)) return void WebBrowser.openBrowserAsync(link);
-  // In-app paths we know; anything else opens on the website.
-  if (/^\/(results|test|premium|tests|exams)\b/.test(link)) return router.push(link as never);
-  void WebBrowser.openBrowserAsync(API_ORIGIN + (link.startsWith('/') ? link : `/${link}`));
-}
 
 export default function Notifications() {
   const t = useTheme();
@@ -27,7 +17,7 @@ export default function Notifications() {
 
   const onPress = (n: NotificationItem) => {
     if (!n.read) mark.mutate([n.id]);
-    open(n.link);
+    openLink(n.link);
   };
 
   return (
@@ -72,7 +62,7 @@ export default function Notifications() {
       )}
       ListEmptyComponent={
         <View style={pad}>
-          {q.isPending ? <SkeletonList rows={5} height={80} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : <EmptyState icon="notifications-outline" title="You're all caught up" message="Live test reminders, result releases and new papers show up here." />}
+          {q.isPending ? <SkeletonList rows={5} height={80} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : <EmptyState icon="notifications-outline" title="You're all caught up" message="Announcements, live test reminders, results and Premium updates show up here." />}
         </View>
       }
     />

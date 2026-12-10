@@ -8,6 +8,7 @@ import { requirePermission } from "@/lib/rbac";
 import { PERMISSIONS } from "@/lib/permissions";
 import { parseIstDateTimeLocal } from "@/lib/ist-time";
 import { isSafeInternalRoute } from "@/lib/safe-route";
+import { notifyAnnouncementPublished } from "@/lib/mobile/push-triggers";
 
 const announcementSchema = z.object({
   title: z.string().trim().min(2, "Title is required."),
@@ -184,6 +185,8 @@ export async function publishAnnouncementAction(announcementId: string) {
   await prisma.auditLog.create({
     data: { actorId: session.user.id, action: "ANNOUNCEMENT_PUBLISHED", entityType: "Announcement", entityId: announcementId },
   });
+  // Mobile push (no-op unless MOBILE_PUSH_ANNOUNCEMENT_HOOK=1 and MOBILE_PUSH_ENABLED=1; fire-and-forget, never fails this action).
+  notifyAnnouncementPublished(announcementId);
 
   revalidatePath("/admin/website");
   revalidatePath("/student/dashboard");

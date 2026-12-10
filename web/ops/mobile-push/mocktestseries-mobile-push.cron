@@ -1,0 +1,8 @@
+# mocktestseries mobile push worker — NOT INSTALLED. Install (owner approval) as /etc/cron.d/mocktestseries-mobile-push.
+# Every 5 minutes: Live CBT reminders (30 min ahead), held-result releases, premium access changes,
+# scheduled announcements, retries with backoff, Expo receipt checks (15 min after send), 90-day log pruning.
+# No-op unless MOBILE_PUSH_ENABLED=1 in .env; sends nothing unless EXPO_ACCESS_TOKEN is set (docs/MOBILE_PUSH.md). flock keeps one run at a time.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+*/5 * * * * root cd /var/www/mocktestseries-current && flock -n /run/mocktestseries-mobile-push.lock env NODE_OPTIONS=--conditions=react-server /usr/bin/npx --no-install tsx scripts/mobile-push-worker.ts >> /var/log/mocktestseries/mobile-push.log 2>&1

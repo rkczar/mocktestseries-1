@@ -73,5 +73,6 @@ export const pushTokenSchema = z.object({
   installId: installIdSchema,
 });
 export const pushTokenDeleteSchema = z.object({ token: z.string().max(260).optional() });
+export const pushPreferencesSchema = z.object({ examAnnouncements: z.boolean(), testReminders: z.boolean(), results: z.boolean(), premiumAccess: z.boolean() }).partial().strict();
 export const notificationsReadSchema = z.object({ ids: z.array(id).min(1).max(100) });
 export const askAiSchema = z.object({ attemptId: id, questionId: id, question: z.string().max(500).optional() });

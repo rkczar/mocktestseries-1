@@ -1,7 +1,7 @@
 /** Typed React Query hooks over the mobile API v1 contract. */
 import type {
   AttemptsResponse, ConfigResponse, EnrollResponse, DashboardResponse, DevicesResponse, EntitlementsResponse, ExamsResponse, LeaderboardResponse,
-  MeResponse, NotificationsResponse, PlansResponse, ResultResponse, ReviewResponse, TestDetailResponse, TestKind, TestsResponse,
+  MeResponse, NotificationsResponse, PlansResponse, PushPreferences, ResultResponse, ReviewResponse, TestDetailResponse, TestKind, TestsResponse,
 } from '@mts/api-contracts';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -76,6 +76,24 @@ export function useMarkNotificationsRead() {
       );
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+}
+
+export const usePushPreferences = () =>
+  useQuery({ queryKey: ['push-preferences'], queryFn: ({ signal }) => apiFetch<PushPreferences>('/notifications/preferences', { signal }) });
+
+/** Optimistic per-category toggle; the server's saved object wins. */
+export function useUpdatePushPreferences() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: Partial<PushPreferences>) => apiFetch<PushPreferences>('/notifications/preferences', { method: 'PUT', body: patch }),
+    onMutate: (patch) => {
+      const prev = qc.getQueryData<PushPreferences>(['push-preferences']);
+      if (prev) qc.setQueryData<PushPreferences>(['push-preferences'], { ...prev, ...patch });
+      return { prev };
+    },
+    onError: (_e, _p, ctx) => ctx?.prev && qc.setQueryData(['push-preferences'], ctx.prev),
+    onSuccess: (saved) => qc.setQueryData(['push-preferences'], saved),
   });
 }
 

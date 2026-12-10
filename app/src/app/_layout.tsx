@@ -12,7 +12,8 @@ import { Button } from '@/components/ui/button';
 import { AppText } from '@/components/ui/text';
 import { BootGate } from '@/features/app/boot-gate';
 import { OfflineBanner } from '@/features/app/offline-banner';
-import { syncPushToken } from '@/features/app/push';
+import { openLink } from '@/features/app/deep-link';
+import { startPushListeners, syncPushToken } from '@/features/app/push';
 import { AuthProvider, useAuth } from '@/features/auth/auth-context';
 import { SENTRY_DSN } from '@/lib/env';
 import { persistOptions, queryClient } from '@/lib/query';
@@ -50,6 +51,10 @@ function RootStack() {
     if (status !== 'loading') void SplashScreen.hideAsync();
     if (signedIn) void syncPushToken().catch(() => undefined);
   }, [status, signedIn]);
+
+  // Token refresh + notification taps, once the signed-in stack (deep-link targets) is mounted.
+  const ready = signedIn && !needsProfile;
+  useEffect(() => (ready ? startPushListeners(openLink) : undefined), [ready]);
 
   if (status === 'loading') return null; // native splash stays up while SecureStore restores the session
 
