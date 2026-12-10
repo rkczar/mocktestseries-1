@@ -4,11 +4,17 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  * MockTestSeries app config. No credentials here: build-time values come from env
  * (EAS secrets / .env.local, never committed):
  *   EAS_PROJECT_ID              — set after `eas init` (enables Expo push tokens + EAS Update)
+ *
+ * OTA (docs/MOBILE_OTA_UPDATE_GUIDE.md): runtimeVersion = native fingerprint, so any native change
+ * (module, permission, SDK, plugin config) yields a new runtime and old builds never receive that OTA.
+ * checkAutomatically NEVER: the app checks only at safe points (src/features/app/ota-updates.tsx),
+ * never while an exam is open or running on the device.
  *   GOOGLE_IOS_URL_SCHEME       — reversed iOS client id (com.googleusercontent.apps.…) for Google Sign-In
  *   SENTRY_ORG / SENTRY_PROJECT — source-map upload (DSN itself is EXPO_PUBLIC_SENTRY_DSN at runtime)
  */
 const BRAND = '#008209';
 const iosUrlScheme = process.env.GOOGLE_IOS_URL_SCHEME;
+const easProjectId = process.env.EAS_PROJECT_ID;
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -54,8 +60,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Google Sign-In's config plugin requires the iOS URL scheme; omitted until the client id exists.
     ...(iosUrlScheme ? [['@react-native-google-signin/google-signin', { iosUrlScheme }] as [string, object]] : []),
   ],
+  runtimeVersion: { policy: 'fingerprint' },
+  updates: {
+    enabled: !!easProjectId,
+    ...(easProjectId ? { url: `https://u.expo.dev/${easProjectId}` } : {}),
+    checkAutomatically: 'NEVER',
+    fallbackToCacheTimeout: 0,
+  },
   experiments: { typedRoutes: true, reactCompiler: true },
   extra: {
-    eas: process.env.EAS_PROJECT_ID ? { projectId: process.env.EAS_PROJECT_ID } : undefined,
+    eas: easProjectId ? { projectId: easProjectId } : undefined,
   },
 });
