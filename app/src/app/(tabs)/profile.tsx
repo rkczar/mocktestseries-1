@@ -3,9 +3,9 @@ import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Alert, View } from 'react-native';
 
-import { AppText, Card, Icon, ListGroup, ListItem, Screen } from '@/components/ui';
+import { AppText, Badge, Button, Card, ListGroup, ListItem, Screen } from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-context';
-import { useConfig, useEntitlements } from '@/features/data/hooks';
+import { useActiveExamId, useConfig, useEntitlements, useExams } from '@/features/data/hooks';
 import { APP_VERSION } from '@/lib/env';
 import { themeLabels, useTheme, useThemePreference } from '@/theme';
 
@@ -15,6 +15,8 @@ export default function Profile() {
   const config = useConfig().data;
   const ent = useEntitlements().data;
   const { preference } = useThemePreference();
+  const activeId = useActiveExamId();
+  const activeExam = useExams().data?.exams.find((e) => e.id === activeId);
   const support = config?.supportEmail ?? 'support@mocktestseries.in';
 
   const confirmSignOut = () =>
@@ -32,20 +34,34 @@ export default function Profile() {
           </AppText>
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <AppText variant="headline" numberOfLines={1}>
-            Dr. {student?.name || 'Student'}
-          </AppText>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: t.spacing.sm }}>
+            <AppText variant="headline" numberOfLines={1} style={{ flexShrink: 1 }}>
+              Dr. {student?.name || 'Student'}
+            </AppText>
+            {ent?.hasFullAccess && <Badge label="Premium" tone="premium" />}
+          </View>
           <AppText variant="footnote" color="textMuted" numberOfLines={1}>
             {[student?.mobile, student?.email].filter(Boolean).join(' · ') || '—'}
           </AppText>
           {student?.studentId ? (
-            <AppText variant="caption" color="textSubtle">
-              ID {student.studentId}
+            <AppText variant="caption" color="textMuted" style={{ fontVariant: ['tabular-nums'] }}>
+              Student ID {student.studentId}
             </AppText>
           ) : null}
         </View>
-        {ent?.hasFullAccess && <Icon name="shield-checkmark" size={22} color="premium" />}
       </Card>
+
+      {activeExam && (
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md }}>
+          <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={`Active exam, ${activeExam.name}`}>
+            <AppText variant="footnote" color="textMuted">
+              Active exam
+            </AppText>
+            <AppText variant="headline">{activeExam.name}</AppText>
+          </View>
+          <Button label="Change" variant="ghost" onPress={() => router.push('/exams')} accessibilityHint="Changes your active exam" style={{ borderWidth: 0 }} />
+        </Card>
+      )}
 
       <ListGroup title="Account">
         <ListItem icon="person-outline" title="Edit profile" onPress={() => router.push('/settings/account')} />
@@ -70,7 +86,7 @@ export default function Profile() {
         <ListItem icon="trash-outline" title="Delete account" destructive onPress={() => router.push('/settings/delete-account')} />
       </ListGroup>
 
-      <AppText variant="caption" color="textSubtle" align="center">
+      <AppText variant="caption" color="textMuted" align="center">
         MockTestSeries v{APP_VERSION}
       </AppText>
     </Screen>

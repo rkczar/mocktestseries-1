@@ -1,18 +1,30 @@
 import { router } from 'expo-router';
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { AppText, Badge, Button, ErrorState, Icon, ListGroup, ListItem, Screen, SkeletonList, errorMessage } from '@/components/ui';
+import { AppText, Button, EmptyState, ErrorState, Screen, SkeletonList, errorMessage } from '@/components/ui';
 import { useActiveExamId, useExams, useSetActiveExam } from '@/features/data/hooks';
-import { fmtDate } from '@/lib/format';
+import { ExamCard } from '@/features/profile/exam-card';
 import { useTheme } from '@/theme';
 
-export default function Exams() {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   const t = useTheme();
+  return (
+    <View style={{ gap: t.spacing.md }}>
+      <AppText variant="caption" color="textMuted" style={{ paddingHorizontal: t.spacing.xs, textTransform: 'uppercase' }} accessibilityRole="header">
+        {title}
+      </AppText>
+      {children}
+    </View>
+  );
+}
+
+export default function Exams() {
   const exams = useExams();
   const activeId = useActiveExamId();
   const setActive = useSetActiveExam();
 
-  if (exams.isPending) return <Screen><SkeletonList rows={4} height={56} /></Screen>;
+  if (exams.isPending) return <Screen><SkeletonList rows={4} height={72} /></Screen>;
   if (exams.isError) return <ErrorState error={exams.error} onRetry={() => exams.refetch()} />;
 
   const enrolled = exams.data.exams.filter((e) => e.enrolled);
@@ -20,37 +32,31 @@ export default function Exams() {
   const choose = (examId: string, enroll: boolean) => setActive.mutate({ examId, enroll }, { onSuccess: () => router.back() });
 
   return (
-    <Screen>
+    <Screen onRefresh={() => exams.refetch()} refreshing={exams.isRefetching}>
+      <AppText variant="subhead" color="textMuted">
+        Your active exam sets your dashboard, tests and countdown.
+      </AppText>
+      {exams.data.exams.length === 0 && <EmptyState icon="school-outline" title="No exams available yet" message="Pull to refresh or check again later." />}
       {enrolled.length > 0 && (
-        <ListGroup title="Your exams">
+        <Section title="Your exams">
           {enrolled.map((e) => (
-            <ListItem
-              key={e.id}
-              title={e.name}
-              subtitle={e.examDate ? `Exam: ${fmtDate(e.examDate)}` : e.examDateNote}
-              onPress={() => choose(e.id, false)}
-              chevron={false}
-              right={e.id === activeId ? <Icon name="checkmark-circle" size={22} color="primary" /> : null}
-              accessibilityHint="Makes this your active exam"
-            />
+            <ExamCard key={e.id} exam={e} state={e.id === activeId ? 'active' : 'enrolled'} disabled={setActive.isPending} onPress={() => choose(e.id, false)} />
           ))}
-        </ListGroup>
+        </Section>
       )}
       {others.length > 0 && (
-        <ListGroup title="Add an exam">
+        <Section title="Add an exam">
           {others.map((e) => (
-            <ListItem key={e.id} title={e.name} subtitle={e.examDateNote} chevron={false} right={<Badge label="ENROLL" tone="primary" />} onPress={() => choose(e.id, true)} accessibilityHint="Enrolls and switches to this exam" />
+            <ExamCard key={e.id} exam={e} state="available" disabled={setActive.isPending} onPress={() => choose(e.id, true)} />
           ))}
-        </ListGroup>
+        </Section>
       )}
       {setActive.isError && (
         <AppText variant="footnote" color="danger" accessibilityRole="alert">
           {errorMessage(setActive.error)}
         </AppText>
       )}
-      <View style={{ gap: t.spacing.sm }}>
-        {setActive.isPending && <Button label="Switching…" loading fullWidth variant="secondary" />}
-      </View>
+      {setActive.isPending && <Button label="Switching…" loading fullWidth variant="secondary" />}
     </Screen>
   );
 }

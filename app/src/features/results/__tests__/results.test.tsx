@@ -49,8 +49,9 @@ describe('ReviewQuestionCard', () => {
     const match = { listI: [{ key: 'P', body: { format: 'PLAIN' as const, text: 'Heart' }, assets: [] }], listII: [{ key: '1', body: { format: 'PLAIN' as const, text: 'Pump' }, assets: [] }] };
     await renderWithProviders(<ReviewQuestionCard q={rq({ questionType: 'MATCH_THE_FOLLOWING', match })} attemptId="a1" askAi={false} />);
     expect(screen.getByText('List I')).toBeTruthy();
-    expect(screen.getByText('P. Heart')).toBeTruthy();
-    expect(screen.getByText('1. Pump')).toBeTruthy();
+    expect(screen.getByText('P.')).toBeTruthy();
+    expect(screen.getByText('Heart')).toBeTruthy();
+    expect(screen.getByText('Pump')).toBeTruthy();
   });
   it('Hindi: question and options in Hindi when chosen', async () => {
     await renderWithProviders(<ReviewQuestionCard q={rq({ hi: { text: 'हिंदी प्रश्न', options: { A: 'विकल्प क' } } })} attemptId="a1" askAi={false} lang="hi" />);

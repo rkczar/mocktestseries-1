@@ -97,3 +97,33 @@ Rules for every item:
 - Stitch M3 palette (`#006605` primary, `#f4fbf5` green-tinted canvas, `#ba1a1a` error): would replace the website brand
   `#008209` and break the 4-theme AA contract.
 - Stitch's top app bar with logo + bell on every screen (native headers/tab bar stay).
+
+## Exam selection + Profile (2026-12-10, applied)
+
+Stitch screens (project `1586733590028302565`, design system `assets/f8f5373b538b4671bd57fdad553403cd`):
+- Exams "Choose your exam" — `4b966d7e7bfa49018118a8e97b27535f` → `docs/stitch/exams/`
+- Profile + settings list — `eba50e58277a4b468ea0533dfed5f9e8` → `docs/stitch/profile/`
+
+Implemented in `app/src/app/exams.tsx`, `app/src/app/(tabs)/profile.tsx`, `app/src/app/settings/devices.tsx`,
+new `app/src/features/profile/exam-card.tsx`; tests `app/src/features/profile/__tests__/profile-design.test.tsx`
+(+ two label updates in `app/src/__tests__/profile-exams.test.tsx`).
+
+**Adopted**
+- Exams: subhead, exam cards instead of list rows; active card = `primarySoft` bg + 2px `primary` border + solid "Active" pill
+  (`onPrimary` on `primary`); enrolled = "Switch" text action; others = soft "Enroll" pill (44pt); date line with calendar icon
+  (`examDate` formatted, else the server's `examDateNote`). Empty list → EmptyState; pull-to-refresh.
+- Profile: "Premium" pill (`premium` tone) next to the name instead of the shield icon; "Active exam" card with "Change" → `/exams`;
+  "Student ID" label; list groups unchanged (already matched). Devices badge sentence case ("This device").
+
+**Differences and why**
+- Whole exam card is the one touch target (role button, label "Switch to …"/"Enroll to …"); the Stitch right-side button is
+  drawn but not a separate pressable — avoids nested buttons for screen readers. The active card is not pressable
+  (`selected` state) — re-selecting the active exam did nothing useful.
+- Card press feedback is 0.85 opacity, not the `elevated` fill: `primary` text on `elevated` is 4.37:1 in Light (< 4.5).
+- Active badge icon `checkmark-circle-outline` (Ionicons) for Stitch's Material check-circle.
+- Not adopted: Stitch top app bar (logo + bell) and its 5-tab bar (native headers/tabs stay); Inter; M3 palette.
+- Sample content never shipped: "Dr. Name", phone/email, "MTS-2027-…", exam names/dates, "v2.4.1" — all come from
+  `useAuth().student`, `/exams`, `/entitlements`, `APP_VERSION`. Premium badge and Active-exam card render only when that data exists.
+- Footer version and Student ID moved from `textSubtle` to `textMuted` (essential text must be AA).
+- `profile-setup.tsx`, `settings/account.tsx`, `settings/appearance.tsx`: already on the design system (TextField 48, Button lg,
+  inset ListGroup, theme swatches); no Stitch screen generated for them, no change.

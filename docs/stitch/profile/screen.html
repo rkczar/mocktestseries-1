@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Profile - MockTestSeries</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "inverse-surface": "#2b322e",
+            "on-error-container": "#93000a",
+            "surface": "#f4fbf5",
+            "secondary-fixed-dim": "#bccabe",
+            "on-tertiary-container": "#fff2e4",
+            "on-tertiary-fixed-variant": "#5f4100",
+            "primary-fixed-dim": "#71de61",
+            "surface-tint": "#006e06",
+            "surface-container-highest": "#dde4df",
+            "surface-container-high": "#e3eae4",
+            "on-secondary-fixed-variant": "#3d4a40",
+            "on-error": "#ffffff",
+            "secondary": "#556158",
+            "tertiary-container": "#92680a",
+            "secondary-fixed": "#d8e6d9",
+            "inverse-primary": "#71de61",
+            "on-tertiary-fixed": "#271900",
+            "on-tertiary": "#ffffff",
+            "error": "#ba1a1a",
+            "primary": "#006605",
+            "on-primary-fixed-variant": "#005303",
+            "on-secondary": "#ffffff",
+            "surface-container-lowest": "#ffffff",
+            "surface-dim": "#d5dcd6",
+            "background": "#f4fbf5",
+            "on-background": "#161d1a",
+            "on-surface": "#161d1a",
+            "inverse-on-surface": "#ecf2ed",
+            "on-secondary-container": "#5b685d",
+            "surface-bright": "#f4fbf5",
+            "tertiary": "#745100",
+            "outline-variant": "#becab6",
+            "on-primary": "#ffffff",
+            "surface-variant": "#dde4df",
+            "primary-fixed": "#8cfb7a",
+            "tertiary-fixed": "#ffdea9",
+            "primary-container": "#008209",
+            "on-primary-fixed": "#002201",
+            "error-container": "#ffdad6",
+            "on-secondary-fixed": "#121e16",
+            "tertiary-fixed-dim": "#f3be5e",
+            "surface-container": "#e9f0ea",
+            "surface-container-low": "#eef5f0",
+            "on-primary-container": "#d8ffca",
+            "outline": "#6f7a69",
+            "on-surface-variant": "#3f4a3a",
+            "secondary-container": "#d8e6d9"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-xs": "0.25rem",
+            "space-md": "1rem",
+            "margin": "1rem",
+            "gutter": "1rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "space-lg": "1.5rem"
+          },
+          "fontFamily": {
+            "headline-md": ["Inter"],
+            "label-lg": ["Inter"],
+            "title-md": ["Inter"],
+            "headline-sm": ["Inter"],
+            "body-sm": ["Inter"],
+            "label-md": ["Inter"],
+            "headline-lg": ["Inter"],
+            "body-lg": ["Inter"],
+            "body-md": ["Inter"],
+            "label-sm": ["Inter"]
+          },
+          "fontSize": {
+            "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "headline-sm": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface min-h-screen flex flex-col antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<header class="sticky top-0 z-40 w-full bg-surface-container-lowest dark:bg-inverse-surface shadow-sm dark:shadow-none">
+<div class="flex justify-between items-center w-full px-4 h-14 max-w-3xl mx-auto">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-primary dark:text-inverse-primary">medical_services</span>
+<span class="font-headline-sm text-headline-sm font-bold tracking-tight text-on-surface dark:text-inverse-on-surface">MockTestSeries</span>
+</div>
+<button aria-label="Notifications" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-on-surface-variant dark:text-surface-variant hover:bg-surface-container dark:hover:bg-surface-container-high active:scale-95 transition-all duration-200" type="button">
+<span class="material-symbols-outlined">notifications</span>
+</button>
+</div>
+</header>
+<main class="flex-1 w-full max-w-3xl mx-auto px-margin pt-space-lg pb-28 space-y-space-md">
+<div class="px-1">
+<h1 class="font-headline-lg text-headline-lg text-on-surface">Profile</h1>
+</div>
+<section class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="flex items-start gap-space-md">
+<div class="w-14 h-14 shrink-0 rounded-full bg-primary-container text-on-primary flex items-center justify-center font-headline-md text-headline-md">
+          D
+        </div>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between gap-2 flex-wrap">
+<h2 class="font-headline-sm text-headline-sm text-on-surface truncate">Dr. Name</h2>
+<span class="inline-flex items-center gap-1 bg-tertiary-fixed text-on-tertiary-fixed rounded-full px-2.5 py-0.5 font-label-md text-label-md shrink-0">
+<span class="material-symbols-outlined text-on-tertiary-fixed" style="font-size: 14px;">shield</span>
+              Premium
+            </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1 truncate">
+            +91 98765 43210 • dr.name@example.com
+          </p>
+<p class="font-label-md text-label-md text-on-surface-variant mt-1.5">
+            Student ID: MTS-2027-4812
+          </p>
+</div>
+</div>
+</section>
+<section class="bg-surface-container-lowest rounded-xl px-space-md py-3 shadow-sm flex items-center justify-between gap-3">
+<div class="min-w-0">
+<p class="font-label-md text-label-md text-on-surface-variant">Active exam</p>
+<p class="font-title-md text-title-md text-on-surface truncate">RUHS Medical Officer</p>
+</div>
+<button class="min-h-[44px] px-3 rounded-lg font-label-lg text-label-lg text-primary-container hover:bg-secondary-container/50 active:scale-95 transition-all duration-200 shrink-0" type="button">
+        Change
+      </button>
+</section>
+<section class="space-y-space-sm">
+<h3 class="font-label-md text-label-md text-on-surface-variant px-2">ACCOUNT</h3>
+<div class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden divide-y divide-outline-variant/40">
+<button class="w-full min-h-[52px] px-space-md py-2.5 flex items-center justify-between gap-3 hover:bg-surface-container/60 active:scale-[0.99] transition-all duration-150 text-left" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">person_edit</span>
+<span class="font-body-md text-body-md text-on-surface truncate">Edit profile</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">chevron_right</span>
+</button>
+<button class="w-full min-h-[52px] px-space-md py-2.5 flex items-center justify-between gap-3 hover:bg-surface-container/60 active:scale-[0.99] transition-all duration-150 text-left" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">devices</span>
+<div class="min-w-0">
+<p class="font-body-md text-body-md text-on-surface truncate">Devices</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant truncate">Manage signed-in devices</p>
+</div>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">chevron_right</span>
+</button>
+<button class="w-full min-h-[52px] px-space-md py-2.5 flex items-center justify-between gap-3 hover:bg-surface-container/60 active:scale-[0.99] transition-all duration-150 text-left" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">workspace_premium</span>
+<div class="min-w-0">
+<p class="font-body-md text-body-md text-on-surface truncate">Premium</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant truncate">Free plan/Active</p>
+</div>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">chevron_right</span>
+</button>
+<button class="w-full min-h-[52px] px-space-md py-2.5 flex items-center justify-between gap-3 hover:bg-surface-container/60 active:scale-[0.99] transition-all duration-150 text-left" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">school</span>
+<span class="font-body-md text-body-md text-on-surface truncate">Exams</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">chevron_right</span>
+</button>
+</div>
+</section>
+<section class="space-y-space-sm">
+<h3 class="font-label-md text-label-md text-on-surface-variant px-2">PREFERENCES</h3>
+<div class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden divide-y divide-outline-variant/40">
+<button class="w-full min-h-[52px] px-space-md py-2.5 flex items-center justify-between gap-3 hover:bg-surface-container/60 active:scale-[0.99] transition-all duration-150 text-left" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">notifications</span>
+<span class="font-body-md text-body-md text-on-surface truncate">Notifications</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">chevron_right</span>
+</button>
+<button class="w-full min-h-[52px] px-space-md py-2.5 flex items-center justify-between gap-3 hover:bg-surface-container/60 active:scale-[0.99] transition-all duration-150 text-left" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">contrast</span>
+<div class="min-w-0">
+<p class="font-body-md text-body-md text-on-surface truncate">Appearance</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant truncate">System</p>
+</div>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">chevron_right</span>
+</button>
+</div>
+</section>
+<section class="space-y-space-sm">
+<h3 class="font-label-md text-label-md text-on-surface-variant px-2">SUPPORT</h3>
+<div class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden divide-y divide-outline-variant/40">
+<button class="w-full min-h-[52px] px-space-md py-2.5 flex items-center justify-between gap-3 hover:bg-surface-container/60 active:scale-[0.99] transition-all duration-150 text-left" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">help</span>
+<span class="font-body-md text-body-md text-on-surface truncate">Help &amp; support</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">chevron_right</span>
+</button>
+<button class="w-full min-h-[52px] px-space-md py-2.5 flex items-center justify-between gap-3 hover:bg-surface-container/60 active:scale-[0.99] transition-all duration-150 text-left" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">privacy_tip</span>
+<span class="font-body-md text-body-md text-on-surface truncate">Privacy policy</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">chevron_right</span>
+</button>
+<button class="w-full min-h-[52px] px-space-md py-2.5 flex items-center justify-between gap-3 hover:bg-surface-container/60 active:scale-[0.99] transition-all duration-150 text-left" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">description</span>
+<span class="font-body-md text-body-md text-on-surface truncate">Terms of service</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">chevron_right</span>
+</button>
+</div>
+</section>
+<section class="pt-space-xs">
+<div class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden divide-y divide-outline-variant/40">
+<button class="w-full min-h-[52px] px-space-md py-2.5 flex items-center justify-between gap-3 hover:bg-surface-container/60 active:scale-[0.99] transition-all duration-150 text-left" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">logout</span>
+<span class="font-body-md text-body-md text-on-surface truncate">Sign out</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant shrink-0">chevron_right</span>
+</button>
+<button class="w-full min-h-[52px] px-space-md py-2.5 flex items-center justify-between gap-3 hover:bg-error-container/30 active:scale-[0.99] transition-all duration-150 text-left" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-error shrink-0">delete_forever</span>
+<span class="font-body-md text-body-md text-error truncate">Delete account</span>
+</div>
+<span class="material-symbols-outlined text-error shrink-0">chevron_right</span>
+</button>
+</div>
+</section>
+<footer class="pt-space-sm pb-space-md text-center">
+<p class="font-label-sm text-label-sm text-on-surface-variant">MockTestSeries v2.4.1</p>
+</footer>
+</main>
+<nav aria-label="Primary Navigation" class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 py-2 bg-surface-container-lowest dark:bg-inverse-surface shadow-md dark:shadow-none md:hidden">
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-3 py-1.5 min-h-[44px] min-w-[44px] rounded-xl hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-inverse-on-surface active:scale-95 transition-all duration-200" href="#">
+<span class="material-symbols-outlined">home</span>
+<span class="font-label-sm text-label-sm mt-0.5">Home</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-3 py-1.5 min-h-[44px] min-w-[44px] rounded-xl hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-inverse-on-surface active:scale-95 transition-all duration-200" href="#">
+<span class="material-symbols-outlined">assignment</span>
+<span class="font-label-sm text-label-sm mt-0.5">Tests</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-3 py-1.5 min-h-[44px] min-w-[44px] rounded-xl hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-inverse-on-surface active:scale-95 transition-all duration-200" href="#">
+<span class="material-symbols-outlined">analytics</span>
+<span class="font-label-sm text-label-sm mt-0.5">Results</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-3 py-1.5 min-h-[44px] min-w-[44px] rounded-xl hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-inverse-on-surface active:scale-95 transition-all duration-200" href="#">
+<span class="material-symbols-outlined">notifications</span>
+<span class="font-label-sm text-label-sm mt-0.5">Alerts</span>
+</a>
+<a aria-current="page" class="flex flex-col items-center justify-center bg-secondary-container dark:bg-secondary text-primary dark:text-inverse-primary rounded-xl px-3 py-1.5 min-h-[44px] min-w-[44px] active:scale-95 transition-all duration-200" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">person</span>
+<span class="font-label-sm text-label-sm mt-0.5">Profile</span>
+</a>
+</nav>
+</body></html>

@@ -1,6 +1,6 @@
 import type { ReviewQuestion } from '@mts/api-contracts';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
 import { EmptyState, ErrorState, Segmented, SkeletonList } from '@/components/ui';
@@ -9,6 +9,7 @@ import { ReviewQuestionCard, type Lang } from '@/features/results/review-questio
 import { useTheme } from '@/theme';
 
 type Filter = 'ALL' | ReviewQuestion['status'];
+const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
 export default function Review() {
   const t = useTheme();
@@ -20,6 +21,9 @@ export default function Review() {
   const askAi = useConfig().data?.features.askAi ?? false;
   const [filter, setFilter] = useState<Filter>('ALL');
   const [lang, setLang] = useState<Lang>('en');
+  // Formula WebViews mount only for cards on screen; the rest show the plain-text fallback.
+  const [visible, setVisible] = useState<ReadonlySet<string>>(new Set());
+  const onViewable = useCallback(({ viewableItems }: { viewableItems: { key: string }[] }) => setVisible(new Set(viewableItems.map((v) => v.key))), []);
   const bilingual = useMemo(() => (q.data?.questions ?? []).some((x) => x.hi), [q.data]);
   const items = useMemo(() => (q.data?.questions ?? []).filter((x) => filter === 'ALL' || x.status === filter), [q.data, filter]);
   const pad = { paddingHorizontal: t.spacing.lg, width: '100%' as const, maxWidth: t.layout.maxContentWidth, alignSelf: 'center' as const };
@@ -38,6 +42,8 @@ export default function Review() {
       keyExtractor={(x) => x.questionId}
       initialNumToRender={4}
       windowSize={7}
+      onViewableItemsChanged={onViewable}
+      viewabilityConfig={VIEWABILITY}
       ListHeaderComponent={
         <View style={[pad, { gap: t.spacing.sm }]}>
           {bilingual ? (
@@ -64,7 +70,7 @@ export default function Review() {
       }
       renderItem={({ item }) => (
         <View style={pad}>
-          <ReviewQuestionCard q={item} attemptId={attemptId} askAi={askAi} lang={lang} />
+          <ReviewQuestionCard q={item} attemptId={attemptId} askAi={askAi} lang={lang} active={visible.has(item.questionId)} />
         </View>
       )}
       ListEmptyComponent={<View style={pad}>{q.isPending || result.isPending ? <SkeletonList rows={3} height={260} /> : <EmptyState icon="funnel-outline" title="Nothing in this filter" />}</View>}

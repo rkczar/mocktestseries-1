@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { RichHtml, richHtmlToText } from '@/components/rich-html';
 import { Badge, Button, Icon } from '@/components/ui';
 import { useTheme } from '@/theme';
 
@@ -31,6 +32,11 @@ export function QuestionView({ question, number, total, saved, answer, lang, pra
   const { colors, spacing, radius, typography, layout } = theme;
   const multi = question.questionType === 'MULTIPLE_CORRECT';
   const hi = lang === 'hi' ? question.hi : undefined;
+  // Hindi when chosen (and present); server KaTeX html when that language has it, else the plain text path.
+  const rich = hi ? hi.rich : question.rich;
+  const optHtml = (label: string) => rich?.optionHtml[label] || null;
+  const optText = (label: string, fallback: string) => hi?.options[label] || fallback;
+  const optLabel = (label: string, fallback: string) => (optHtml(label) ? richHtmlToText(optHtml(label)!) : optText(label, fallback));
   const withdrawn = question.withdrawn === true;
   const locked = disabled || withdrawn || (practice && committed);
   // Practice + multiple-correct: toggles stay local until "Check answer" commits the set.
@@ -70,10 +76,28 @@ export function QuestionView({ question, number, total, saved, answer, lang, pra
       ) : null}
 
       <View style={[{ backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }, theme.elevation(1)]}>
-        <Text style={[typography.question, { color: colors.text }]} selectable={false}>
-          {hi?.text || question.text}
-        </Text>
+        <RichHtml html={rich?.textHtml} text={hi?.text || question.text} testID="question-stem" />
         {question.imageUrl ? <ZoomableImage uri={question.imageUrl} label={`Figure for question ${number}`} /> : null}
+        {question.match
+          ? (
+              [
+                ['List I', question.match.listI],
+                ['List II', question.match.listII],
+              ] as const
+            ).map(([title, items]) => (
+              <View key={title} style={{ gap: spacing.xs }}>
+                <Text style={[typography.caption, { color: colors.textMuted, fontWeight: '700' }]}>{title}</Text>
+                {items.map((it) => (
+                  <View key={it.key} style={styles.matchRow}>
+                    <Text style={[typography.question, { color: colors.text }]}>{it.key}.</Text>
+                    <View style={{ flex: 1 }}>
+                      <RichHtml html={it.body.format === 'RICH_V1' ? it.body.html : null} text={it.body.format === 'PLAIN' ? it.body.text : ''} />
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ))
+          : null}
       </View>
 
       <View style={{ gap: spacing.sm }} accessibilityRole={multi ? undefined : 'radiogroup'}>
@@ -92,7 +116,7 @@ export function QuestionView({ question, number, total, saved, answer, lang, pra
               disabled={locked}
               accessibilityRole={multi ? 'checkbox' : 'radio'}
               accessibilityState={{ checked: selected, disabled: locked }}
-              accessibilityLabel={`Option ${opt.label}: ${hi?.options[opt.label] || opt.text}${isCorrect ? ', correct answer' : ''}`}
+              accessibilityLabel={`Option ${opt.label}: ${optLabel(opt.label, opt.text)}${isCorrect ? ', correct answer' : ''}`}
               style={({ pressed }) => [
                 styles.option,
                 {
@@ -114,8 +138,11 @@ export function QuestionView({ question, number, total, saved, answer, lang, pra
                 <Text style={[typography.callout, { color: selected ? colors.onPrimary : colors.textMuted }]}>{opt.label}</Text>
               </View>
               <View style={{ flex: 1, gap: spacing.sm }}>
-                {(hi?.options[opt.label] || opt.text) ? (
-                  <Text style={[typography.question, { color: colors.text }]}>{hi?.options[opt.label] || opt.text}</Text>
+                {optHtml(opt.label) || optText(opt.label, opt.text) ? (
+                  // Display only: touches fall through to the native option button, which also carries the spoken label.
+                  <View style={{ pointerEvents: 'none' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <RichHtml html={optHtml(opt.label)} text={optText(opt.label, opt.text)} fit testID={`option-${opt.label}-content`} />
+                  </View>
                 ) : null}
                 {opt.imageUrl ? <ZoomableImage uri={opt.imageUrl} label={`Figure for option ${opt.label}`} /> : null}
               </View>
@@ -171,4 +198,5 @@ const styles = StyleSheet.create({
   option: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   bullet: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   saved: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  matchRow: { flexDirection: 'row', gap: 6 },
 });

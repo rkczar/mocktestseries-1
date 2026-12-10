@@ -45,7 +45,7 @@ describe('Profile', () => {
     expect(screen.getByText('Dr. Asha Verma')).toBeTruthy();
     expect(screen.getByText('A')).toBeTruthy();
     expect(screen.getByText('+919876543210 · asha@example.in')).toBeTruthy();
-    expect(screen.getByText('ID MTS123')).toBeTruthy();
+    expect(screen.getByText('Student ID MTS123')).toBeTruthy();
     expect(await screen.findByText('Free plan')).toBeTruthy();
   });
 
@@ -107,7 +107,7 @@ describe('Exam selector', () => {
     expect(await screen.findByText('Your exams')).toBeTruthy();
     expect(screen.getByText('Exam e1')).toBeTruthy();
     expect(screen.getByText('Add an exam')).toBeTruthy();
-    expect(screen.getByText('ENROLL')).toBeTruthy();
+    expect(screen.getByText('Enroll')).toBeTruthy();
   });
 
   it('choosing an enrolled exam switches without enrolling, then goes back', async () => {

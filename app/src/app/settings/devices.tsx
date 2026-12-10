@@ -40,7 +40,7 @@ export default function Devices() {
                 title={d.displayName}
                 subtitle={`${d.os ?? d.deviceType} · last active ${fmtDateTime(d.lastSeenAt)}`}
                 chevron={false}
-                right={d.current ? <Badge label="THIS DEVICE" tone="primary" /> : <Button label="Remove" variant="ghost" onPress={() => confirm(d.id, d.displayName)} loading={remove.isPending && remove.variables === d.id} />}
+                right={d.current ? <Badge label="This device" tone="primary" /> : <Button label="Remove" variant="ghost" onPress={() => confirm(d.id, d.displayName)} loading={remove.isPending && remove.variables === d.id} />}
               />
             ))}
           </ListGroup>
