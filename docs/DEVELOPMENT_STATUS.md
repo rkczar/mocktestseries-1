@@ -36,13 +36,13 @@ Gate 4 is counted only where a QA report covers that area. Gate 4 counts only a 
 | M1 | Reliability: unsent answers, sign-out on lost response, sleep timer, OTA rollback | Done (0677bc2, 0ef5cae) |
 | M2 | Reliability P3s: time-unconfirmed banner, sleep tests, single-use grace, taken-over answers, force-update vs exam | Done (4d8e515) |
 | M3 | Module QA + fixes + tests for B, C, E, G | Done (95da342) |
-| M4 | Push pipeline + formula rendering (DEV-2) + Stitch exam/profile screens | QA-approved (QA13–QA16); awaiting owner commit approval. Real delivery needs FCM/APNs |
+| M4 | Push pipeline + formula rendering (DEV-2) + Stitch exam/profile screens | DONE (ef4ba70, f1c4e32, 718fc45). Push-blocker fixes, Google Sign-In fixes, Stitch Review + Alerts: QA17 PASS, awaiting commit. Real delivery needs FCM/APNs |
 | M5 | Staging host + first EAS builds + real-device test pass (incl. DEV-1) | Plan ready (docs/STAGING_PLAN.md); blocked: owner approvals, EXPO_TOKEN, devices |
 | M6 | Store purchases (Play Billing / Apple IAP) | Blocked: owner decisions D1–D7 |
 | M7 | Release prep: prod migration, website deploy, api.mocktestseries.in | Blocked: owner approval |
 | M8 | Store submission (internal track / TestFlight first) | Blocked: Apple + Play accounts |
 
-Totals: 9 milestones. Done 4, M4 QA-approved, remaining 4 (all blocked on the owner).
+Totals: 9 milestones. Done 5 (M0–M4), remaining 4 (all blocked on the owner).
 
 ## Build readiness
 - **Android (APK/AAB):** app config and EAS profiles are ready; jest, tsc and lint pass. Not buildable yet: needs EXPO_TOKEN + `eas init`, and Play Console for an AAB. The VPS cannot build locally (no SDK).
