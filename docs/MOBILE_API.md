@@ -6,6 +6,7 @@ Backend for the Expo app. It runs inside the Next.js app and uses the same datab
 - Success: `{ ...payload, serverNow }`. Failure: `{ error: { code, message, retryable }, serverNow }` (`ApiErrorCode`). Responses never contain stack traces. Unknown errors are logged by class name only.
 - Headers: `Authorization: Bearer <access>`, `X-Install-Id` (required on authed calls, bound to the device) and `X-App-Version`. An app version below `minSupportedVersion` gets `426 UPGRADE_REQUIRED`.
 - Maintenance (proxy.ts) returns a JSON `503 MAINTENANCE`. These stay open: `/config`, `/auth/refresh`, `/attempts/:id` with `/answers`, `/heartbeat` and `/submit` (as on the web player), and `/webhooks/*`.
+- Emergency Lockdown and single paused controls (Admin → Platform Controls) are **not** maintenance: `/config` keeps `maintenance.active=false` and turns the paused parts off in `features` (`googleLogin`, `otpLogin`, `liveCbt`, `storePurchases`, `askAi`). A paused action (login, registration, starting a test, store purchase) returns `503 NOT_AVAILABLE` with a student-safe message; running attempts keep saving, heartbeating and submitting.
 
 ## Auth (`lib/mobile/auth.ts`, `tokens.ts`, `google.ts`, `rate-limit.ts`)
 - Access token: HS256 JWT valid for 15 minutes. The key is derived with HKDF from `AUTH_SECRET`, using info `mts-mobile-access-token-v1`. Audience is `mts-mobile-v1`; claims are `sub`, `sid` and `did`.

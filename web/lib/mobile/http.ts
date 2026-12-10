@@ -71,7 +71,8 @@ export function toErrorResponse(error: unknown): Response {
     return fail(code, error.message, status, retryable ?? false);
   }
   if (error instanceof PaymentRequiredError) return fail(accessErrorCode(error.access), error.message, 403);
-  if (error instanceof PlatformPausedError) return fail("MAINTENANCE", error.message, 503, true);
+  // One paused action (lockdown / admin switch), not site maintenance: the app must not blank itself.
+  if (error instanceof PlatformPausedError) return fail("NOT_AVAILABLE", error.message, 503, true);
   if (error instanceof AuthRateLimitError) return fail("RATE_LIMITED", error.message, 429, true);
   if (error instanceof OtpError) {
     const m = error.message;

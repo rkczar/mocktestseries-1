@@ -1095,7 +1095,7 @@ function answerStatusFor(selectedOptionLabel: string | null, markForReview: bool
 }
 
 /** A stored saveSeq this far past server time came from a fast client clock; it must not block later saves. */
-const FUTURE_SEQ_TOLERANCE_MS = 2 * 60_000;
+export const FUTURE_SEQ_TOLERANCE_MS = 2 * 60_000;
 
 /**
  * Ordering guard for a conditional answer write: apply only when `seq` is newer than the stored one, or the

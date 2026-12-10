@@ -116,6 +116,22 @@ async function main() {
     // ── config ───────────────────────────────────────────────────────────
     const cfg = await call(R.config.GET, "GET", "/config");
     check("config: 200 with minSupportedVersion + serverNow", cfg.status === 200 && typeof cfg.body.minSupportedVersion === "string" && !!cfg.body.serverNow, cfg.body);
+
+    // QA P1 #2: lockdown is not maintenance (the app must not blank itself); the paused parts show in features.
+    {
+      const pc = await import("@/lib/platform-controls");
+      const prev = await prisma.setting.findUnique({ where: { key: pc.PLATFORM_CONTROLS_KEY } });
+      const st = pc.defaultPlatformControls();
+      st.lockdown = { ...st.lockdown, on: true, until: null };
+      const value = JSON.parse(JSON.stringify(st));
+      await prisma.setting.upsert({ where: { key: pc.PLATFORM_CONTROLS_KEY }, update: { value }, create: { key: pc.PLATFORM_CONTROLS_KEY, value } });
+      pc.bumpPlatformControlsCache();
+      const lc = await call(R.config.GET, "GET", "/config");
+      check("lockdown: config maintenance.active=false, otpLogin/liveCbt off", lc.body.maintenance?.active === false && lc.body.features?.otpLogin === false && lc.body.features?.liveCbt === false, lc.body);
+      if (prev) await prisma.setting.update({ where: { key: pc.PLATFORM_CONTROLS_KEY }, data: { value: prev.value as object } });
+      else await prisma.setting.delete({ where: { key: pc.PLATFORM_CONTROLS_KEY } });
+      pc.bumpPlatformControlsCache();
+    }
     const old = await call(R.me.GET as Handler, "GET", "/me");
     check("unauthenticated /me → 401 UNAUTHENTICATED", old.status === 401 && old.body.error?.code === "UNAUTHENTICATED", old.body);
 
@@ -253,6 +269,18 @@ async function main() {
     await saveAnswer(attemptId, studentA, qs[2].questionId, qs[2].options[1].label, false, Date.now());
     const g3 = await call(R.attempt.GET as Handler, "GET", `/attempts/${attemptId}`, { token: tokA.accessToken, installId: insA, params: p });
     check("mobile GET sees a web-lib save", g3.body.questions?.find((q: Json) => q.questionId === qs[2].questionId)?.selected === qs[2].options[1].label);
+
+    // QA P1 #1: a web save from a fast clock (+30 min) must not poison the app's lastSeq.
+    await saveAnswer(attemptId, studentA, qs[2].questionId, qs[2].options[0].label, false, Date.now() + 30 * 60_000);
+    const g4 = await call(R.attempt.GET as Handler, "GET", `/attempts/${attemptId}`, { token: tokA.accessToken, installId: insA, params: p });
+    check("lastSeq ignores a poisoned future web seq", g4.body.lastSeq <= Date.now() + 2 * 60_000, { lastSeq: g4.body.lastSeq });
+    const s4 = await call(R.answers.POST as Handler, "POST", `/attempts/${attemptId}/answers`, {
+      token: tokA.accessToken,
+      installId: insA,
+      params: p,
+      body: { changes: [{ questionId: qs[2].questionId, selected: qs[2].options[1].label, marked: false, seq: Math.max(g4.body.lastSeq + 1, Date.now()), clientTs: "x" }] },
+    });
+    check("app save after a poisoned web seq → SAVED (overwrites it)", s4.body.results?.[0]?.status === "SAVED", s4.body);
 
     // OTHER_DEVICE (lease held by A).
     const gb = await call(R.attempt.GET as Handler, "GET", `/attempts/${attemptId}`, { token: tokB.accessToken, installId: insB, params: p });

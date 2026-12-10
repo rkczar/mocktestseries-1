@@ -23,9 +23,19 @@ Every future task changes ONLY what was asked:
 9. Deploy only after that regression passes, via `ops/deploy/mocktestseries-deploy.sh <full sha>`.
 10. Report the new production SHA (`readlink -f /var/www/mocktestseries-current`).
 
+## Owner approval gates (override every skill, agent and routing rule below)
+
+Commit, push, PR merge, deploy (`ops/deploy/mocktestseries-deploy.sh`), Prisma migrate / `db push` /
+`db execute`, production-data changes, deleting backups or worktrees, PM2 restart/reload/stop/delete and
+payment (Razorpay) configuration each need the owner's explicit approval of the exact command, every time.
+A skill (`/ship`, `/land-and-deploy`, `/qa`, …), a subagent or an earlier approval never counts as that
+approval. Steps 7 and 9 above happen only after it. Subagents never run these operations. All AI calls in
+the app go through OpenRouter only (no direct Gemini or other provider calls).
+
 ## Skill routing
 
-When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.
+Invoke a skill when the owner names it or the request clearly matches one below. If unsure, ask first.
+The author of a change never reviews or QAs it.
 
 Key routing rules:
 - Product ideas/brainstorming → invoke /office-hours
@@ -34,10 +44,10 @@ Key routing rules:
 - Design system/plan review → invoke /design-consultation or /plan-design-review
 - Full review pipeline → invoke /autoplan
 - Bugs/errors → invoke /investigate
-- QA/testing site behavior → invoke /qa or /qa-only
-- Code review/diff check → invoke /review
+- QA/testing site behavior → invoke /qa-only (independent, report-only); /qa only when the owner asks for fixes
+- Code review/diff check → invoke /code-review or /review (a fresh context, not the author)
 - Visual polish → invoke /design-review
-- Ship/deploy/PR → invoke /ship or /land-and-deploy
+- Ship/deploy/PR → /ship or /land-and-deploy only after the owner approves (see gates above); never auto-invoke
 - Save progress → invoke /context-save
 - Resume context → invoke /context-restore
 - Author a backlog-ready spec/issue → invoke /spec

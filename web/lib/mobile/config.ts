@@ -98,7 +98,8 @@ export async function buildConfigResponse(): Promise<ConfigResponse> {
   ]);
   const site = await getSiteUrl();
   const audiences = await allowedGoogleAudiences();
-  const maintenance = eff.maintenanceOn || eff.lockdownActive;
+  // Lockdown is not maintenance: the website stays usable and the paused parts show in `features` (QA P1 #2).
+  const maintenance = eff.maintenanceOn;
   return {
     minSupportedVersion: cfg.minSupportedVersion,
     latestVersion: cfg.latestVersion,

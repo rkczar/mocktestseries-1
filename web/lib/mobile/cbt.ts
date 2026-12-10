@@ -17,6 +17,7 @@ import { prisma } from "@/lib/prisma";
 import {
   assertAttemptNotReset,
   finalizeIfExpired,
+  FUTURE_SEQ_TOLERANCE_MS,
   revealAnswer,
   revealAnswerLabels,
   saveAnswer,
@@ -189,7 +190,8 @@ export async function getAttempt(student: MobileStudent, attemptId: string): Pro
     status,
     answerMode: attempt.answerMode === AttemptAnswerMode.INSTANT ? ("PRACTICE" as const) : ("EXAM" as const),
     deadlineAt: deadlineOf(attempt)?.toISOString() ?? null,
-    lastSeq: Math.max(0, ...attempt.questions.map((q) => q.answer?.saveSeq ?? 0)),
+    // A poisoned future seq (fast web clock) is overwritable server-side; reporting it would make the app outrun MAX_FUTURE_SEQ_MS.
+    lastSeq: Math.max(0, ...attempt.questions.map((q) => q.answer?.saveSeq ?? 0).filter((s) => s <= Date.now() + FUTURE_SEQ_TOLERANCE_MS)),
   };
   // A finished attempt carries no question payload here: results/review have their own gates.
   if (status !== "IN_PROGRESS") return { ...base, questions: [] };
