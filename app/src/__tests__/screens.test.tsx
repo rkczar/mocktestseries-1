@@ -47,7 +47,7 @@ describe('Login (OTP send)', () => {
     await renderWithProviders(<Login />);
     await fireEvent.changeText(screen.getByTestId('mobile-input'), '+91 98765 43210');
     await fireEvent.press(screen.getByTestId('send-otp'));
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith({ pathname: '/verify', params: { mobile: '9876543210', resendAfter: '45', channel: 'SMS' } }));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith({ pathname: '/verify', params: { mobile: '9876543210', purpose: 'login', name: '', signUp: '1', resendAfter: '45', channel: 'SMS' } }));
     expect(api).toHaveBeenCalledWith('/auth/otp/send', expect.objectContaining({ method: 'POST', auth: false, body: expect.objectContaining({ mobile: '9876543210' }) }));
   });
 });

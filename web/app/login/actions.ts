@@ -1,6 +1,7 @@
 "use server";
 
 import { AuthError } from "next-auth";
+import { normalizeStudentName } from "@/lib/student-name";
 import { z } from "zod";
 import argon2 from "argon2";
 import { StudentAuthProvider } from "@prisma/client";
@@ -65,7 +66,11 @@ export async function loginWithPasswordAction(
 
 const registerSchema = z
   .object({
-    name: z.string().trim().min(2, "Full name is required."),
+    name: z
+      .string()
+      .max(200)
+      .refine((v) => normalizeStudentName(v) !== null, "Enter your full name (2–80 characters).")
+      .transform((v) => normalizeStudentName(v)!), // shared rule: lib/student-name.ts
     email: z.string().trim().toLowerCase().email("Enter a valid email address."),
     mobile: z.string().trim().regex(/^\+?[0-9]{7,15}$/, "Enter a valid mobile number."),
     password: z.string().min(8, "Password must be at least 8 characters."),
@@ -202,8 +207,7 @@ export async function verifyMobileOtpAction(
 }
 
 function parseFullName(raw: FormDataEntryValue | null): string | null {
-  const name = String(raw ?? "").trim().replace(/\s+/g, " ");
-  return name.length >= 2 && name.length <= 80 ? name : null;
+  return normalizeStudentName(String(raw ?? "")); // shared rule: lib/student-name.ts
 }
 
 /**

@@ -1,15 +1,15 @@
-import type { AuthResponse, OtpSendResponse } from '@mts/api-contracts';
-import { router } from 'expo-router';
+import type { AuthResponse, OtpPurpose, OtpSendResponse } from '@mts/api-contracts';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, View, type TextInputInstance } from 'react-native';
 
 import { AppText, Button, Icon, Screen, TextField, errorMessage } from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-context';
 import { googleAvailable, googleIdToken } from '@/features/auth/google';
-import { normalizeIndianMobile } from '@/features/auth/otp';
+import { isFullName, normalizeIndianMobile } from '@/features/auth/otp';
 import { useConfig } from '@/features/data/hooks';
-import { apiFetch } from '@/lib/api';
+import { ApiRequestError, apiFetch } from '@/lib/api';
 import { deviceInfo } from '@/lib/device';
 import { useTheme } from '@/theme';
 
@@ -17,24 +17,47 @@ export default function Login() {
   const t = useTheme();
   const { signIn } = useAuth();
   const config = useConfig();
-  const [mobile, setMobile] = useState('');
+  // verify.tsx sends a student with no account here as mode=register with the number filled in.
+  const params = useLocalSearchParams<{ mode?: string; mobile?: string }>();
+  const [mode, setMode] = useState<OtpPurpose>(params.mode === 'register' ? 'register' : 'login');
+  const [name, setName] = useState('');
+  const [mobile, setMobile] = useState(params.mobile?.replace(/^\+91/, '') ?? '');
   const [error, setError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const mobileInput = useRef<TextInputInstance>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
 
-  const otpEnabled = config.data?.features.otpLogin ?? true;
+  const signUpOpen = config.data?.features.otpSignUp ?? true;
+  const otpLoginOpen = config.data?.features.otpLogin ?? true;
+  // Phone sign-in off but sign-up open: the OTP block shows Create account only (QA20-F1).
+  const register = signUpOpen && (mode === 'register' || !otpLoginOpen);
+  const otpEnabled = register || otpLoginOpen;
+  const canSwitch = signUpOpen && otpLoginOpen;
   const showGoogle = googleAvailable(config.data);
 
+  const switchMode = () => {
+    setMode(register ? 'login' : 'register');
+    setError(null);
+    setNameError(null);
+  };
+
   const sendOtp = async () => {
+    if (register && !isFullName(name)) return setNameError('Enter your full name (2–80 characters).');
+    setNameError(null);
     const m = normalizeIndianMobile(mobile);
     if (!m) return setError('Enter a valid 10-digit Indian mobile number.');
     setError(null);
     setSending(true);
+    const purpose: OtpPurpose = register ? 'register' : 'login';
+    const fullName = register ? name.trim().replace(/\s+/g, ' ') : undefined;
     try {
-      const r = await apiFetch<OtpSendResponse>('/auth/otp/send', { method: 'POST', body: { mobile: m, device: deviceInfo() }, auth: false });
-      router.push({ pathname: '/verify', params: { mobile: m, resendAfter: String(r.resendAfterSeconds), channel: r.channel } });
+      const r = await apiFetch<OtpSendResponse>('/auth/otp/send', { method: 'POST', body: { mobile: m, device: deviceInfo(), purpose, name: fullName }, auth: false });
+      router.push({ pathname: '/verify', params: { mobile: m, purpose, name: fullName ?? '', signUp: signUpOpen ? '1' : '0', resendAfter: String(r.resendAfterSeconds), channel: r.channel } });
     } catch (e) {
-      setError(errorMessage(e));
+      // The server's name rule is stricter than isFullName (letters, hidden characters): show it under the name field.
+      if (register && e instanceof ApiRequestError && e.code === 'VALIDATION' && /full name/i.test(e.message)) setNameError(e.message);
+      else setError(errorMessage(e));
     } finally {
       setSending(false);
     }
@@ -64,16 +87,37 @@ export default function Login() {
             <Icon name="medical" size={30} color="onPrimary" />
           </View>
           <AppText variant="title1" accessibilityRole="header">
-            Welcome, Doctor
+            {register ? 'Create your account' : 'Welcome, Doctor'}
           </AppText>
           <AppText variant="subhead" color="textMuted">
-            Sign in to continue your RUHS MO and UPSC CMS preparation.
+            {register ? 'Start your RUHS MO and UPSC CMS preparation.' : 'Sign in to continue your RUHS MO and UPSC CMS preparation.'}
           </AppText>
         </View>
 
         {otpEnabled && (
           <View style={{ gap: t.spacing.md, marginTop: t.spacing.lg }}>
+            {register && (
+              <TextField
+                label="Full name"
+                value={name}
+                onChangeText={(v) => {
+                  setName(v);
+                  if (nameError) setNameError(null);
+                }}
+                autoComplete="name"
+                textContentType="name"
+                autoCapitalize="words"
+                maxLength={80}
+                placeholder="Your full name"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => mobileInput.current?.focus()}
+                error={nameError}
+                testID="name-input"
+              />
+            )}
             <TextField
+              ref={mobileInput}
               label="Mobile number"
               prefix="+91"
               value={mobile}
@@ -92,6 +136,15 @@ export default function Login() {
               testID="mobile-input"
             />
             <Button label="Send OTP" size="lg" fullWidth loading={sending} onPress={sendOtp} testID="send-otp" />
+            {canSwitch && (
+              <Button
+                label={register ? 'Already have an account? Sign in' : 'New here? Create an account'}
+                variant="ghost"
+                onPress={switchMode}
+                style={{ borderWidth: 0 }}
+                testID="switch-mode"
+              />
+            )}
           </View>
         )}
 

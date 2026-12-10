@@ -21,7 +21,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
               accessibilityLabel={o.label}
               style={{
                 flexGrow: 1,
-                minHeight: 40,
+                minHeight: 44,
                 paddingHorizontal: t.spacing.md,
                 alignItems: 'center',
                 justifyContent: 'center',

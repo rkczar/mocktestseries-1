@@ -110,6 +110,7 @@ export async function buildConfigResponse(): Promise<ConfigResponse> {
     features: {
       googleLogin: provider.google.enabled && audiences.length > 0 && eff.loginOpen,
       otpLogin: provider.otpEnabled && eff.loginOpen,
+      otpSignUp: provider.registerEnabled && eff.registrationsOpen,
       askAi: eff.aiOpen,
       storePurchases: storePurchasesEnabled() && eff.paymentsOpen,
       liveCbt: eff.testsOpen,

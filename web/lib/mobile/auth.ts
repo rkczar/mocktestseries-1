@@ -19,6 +19,7 @@ import { INDIAN_MOBILE_ERROR, parseIndianMobile } from "@/lib/indian-mobile";
 import { isMobileVerificationRequired } from "@/lib/mobile-verification";
 import { GoogleLinkUnverifiedError, isStudentAuthEligible } from "@/lib/student-lifecycle";
 import { signInWithGoogle, signInWithOtp, StudentSignInError } from "@/lib/student-signin";
+import { normalizeStudentName } from "@/lib/student-name";
 import { MobileApiError } from "@/lib/mobile/http";
 import { signAccessToken, verifyAccessToken } from "@/lib/mobile/tokens";
 import { assertMobileLimit, recordMobileEvent } from "@/lib/mobile/rate-limit";
@@ -343,16 +344,24 @@ export async function logoutByRefreshToken(refreshToken: string): Promise<void> 
 
 export const OTP_RESEND_SECONDS = 60;
 
-export async function sendLoginOtp(request: Request, rawMobile: string, device: DeviceInfo) {
-  const parsed = parseIndianMobile(rawMobile);
+/**
+ * Sends a LOGIN (sign in) or REGISTER (create account) code — the website's two
+ * flows. Sign-up gates and the name are checked here, before any code exists;
+ * whether the number has an account is only revealed after the OTP is proven.
+ */
+export async function sendLoginOtp(request: Request, body: { mobile: string; device: DeviceInfo; purpose?: "login" | "register"; name?: string }) {
+  const parsed = parseIndianMobile(body.mobile);
   if (!parsed) throw new MobileApiError("VALIDATION", INDIAN_MOBILE_ERROR, 400);
+  const register = body.purpose === "register";
   const config = await getAuthProviderConfig();
-  if (!config.otpEnabled && !config.registerEnabled) throw new MobileApiError("FORBIDDEN", "Mobile OTP login is currently disabled.", 403);
-  await assertPlatformOpen("login");
-  await assertMobileLimit("otp_send_install", device.installId);
-  // Always the LOGIN purpose: whether the number has an account is only revealed after the OTP is proven.
-  await requestOtp(parsed.e164, OtpPurpose.LOGIN, requestIp(request));
-  await recordMobileEvent("otp_send_install", device.installId);
+  if (register) {
+    if (!config.registerEnabled) throw toMobileError(new StudentSignInError("REGISTER_DISABLED"));
+    if (!isFullName(body.name)) throw toMobileError(new StudentSignInError("NAME_INVALID"));
+  } else if (!config.otpEnabled) throw toMobileError(new StudentSignInError("OTP_DISABLED"));
+  await assertPlatformOpen(register ? "registrations" : "login");
+  await assertMobileLimit("otp_send_install", body.device.installId);
+  await requestOtp(parsed.e164, register ? OtpPurpose.REGISTER : OtpPurpose.LOGIN, requestIp(request));
+  await recordMobileEvent("otp_send_install", body.device.installId);
   return { sent: true as const, resendAfterSeconds: OTP_RESEND_SECONDS, channel: "SMS" as const };
 }
 
@@ -373,6 +382,9 @@ function toMobileError(error: unknown): unknown {
     case "NO_EMAIL":
     case "NAME_INVALID":
       return new MobileApiError("VALIDATION", error.message, 400);
+    case "NO_ACCOUNT":
+      // The app offers "Create account" on this code (only after the OTP proved the number).
+      return new MobileApiError("NOT_FOUND", error.message, 404);
     default:
       return new MobileApiError("FORBIDDEN", error.message, 403);
   }
@@ -382,31 +394,39 @@ function toMobileError(error: unknown): unknown {
 const admitFor = (request: Request, device: DeviceInfo) => (studentDbId: string, method: SignInMethod, identifier: string) =>
   issueSession(request, studentDbId, method, device, identifier);
 
+const isFullName = (raw?: string) => normalizeStudentName(raw) !== null;
+
 /**
- * OTP sign-in, or sign-up when no account holds the number: the shared
- * sequence (lib/student-signin.ts, mode "auto"), plus the app's per-install and
- * per-number limits. A new account without a name gets "Student" and needsProfile = true.
+ * OTP sign-in (purpose login: existing account only) or Create Account
+ * (purpose register: name required): the shared sequence
+ * (lib/student-signin.ts), plus the app's per-install and per-number limits.
  */
-export async function verifyLoginOtp(request: Request, body: { mobile: string; code: string; device: DeviceInfo; name?: string }): Promise<AuthResponse> {
+export async function verifyLoginOtp(
+  request: Request,
+  body: { mobile: string; code: string; device: DeviceInfo; purpose?: "login" | "register"; name?: string }
+): Promise<AuthResponse> {
   const parsed = parseIndianMobile(body.mobile);
   if (!parsed) throw new MobileApiError("VALIDATION", INDIAN_MOBILE_ERROR, 400);
-  await assertMobileLimit("otp_verify_fail_install", body.device.installId);
-  await assertMobileLimit("otp_verify_fail_mobile", parsed.e164);
   try {
     const r = await signInWithOtp({
       mobile: parsed,
       code: body.code,
       ip: requestIp(request),
-      mode: "auto",
+      mode: body.purpose === "register" ? "register" : "login",
       name: body.name,
       client: "mobile",
       admit: admitFor(request, body.device),
+      // After the toggles and Platform Controls (QA19-F1: OTP off / paused answers 403/503, not 429).
+      beforeVerify: async () => {
+        await assertMobileLimit("otp_verify_fail_install", body.device.installId);
+        await assertMobileLimit("otp_verify_fail_mobile", parsed.e164);
+      },
       onVerifyFailed: async () => {
         await recordMobileEvent("otp_verify_fail_install", body.device.installId);
         await recordMobileEvent("otp_verify_fail_mobile", parsed.e164);
       },
     });
-    return authResponse(r.student.id, r.admitted, r.created, r.needsProfile);
+    return authResponse(r.student.id, r.admitted, r.created, false);
   } catch (error) {
     throw toMobileError(error);
   }

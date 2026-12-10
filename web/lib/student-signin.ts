@@ -10,6 +10,7 @@ import { isStudentAuthEligible, resolveGoogleStudent } from "@/lib/student-lifec
 import { ensureDefaultExamEnrollmentSafely } from "@/lib/default-enrollment";
 import { queueFirstLoginEmail, queueWelcomeEmail } from "@/lib/email/events";
 import { findOtpSignInStudent, findStudentsByMobile } from "@/lib/mobile-verification";
+import { normalizeStudentName } from "@/lib/student-name";
 import type { IndianMobile } from "@/lib/indian-mobile";
 import type { SignInMethod } from "@/lib/student-devices";
 
@@ -83,25 +84,22 @@ export interface OtpSignInInput<T> {
   code: string;
   ip: string;
   /**
-   * register: website Create Account (REGISTER OTP, name required).
-   * login: website sign-in (LOGIN OTP, existing account only).
-   * auto: app — LOGIN OTP, then sign in or create the account (name optional → "Student").
+   * register: Create Account (REGISTER OTP, name required, sign-up must be open).
+   * login: sign-in (LOGIN OTP, existing account only; never creates one).
+   * Website and app both use these two modes.
    */
-  mode: "login" | "register" | "auto";
+  mode: "login" | "register";
   name?: string;
   email?: string;
   client?: "mobile";
   admit: AdmitFn<T>;
+  /** Extra platform checks after the toggles/Platform Controls, before the code is checked (the app's per-install limits). */
+  beforeVerify?: () => Promise<void>;
   /** Extra bookkeeping after a wrong/expired code (the app's per-install/per-number counters). */
   onVerifyFailed?: () => Promise<void>;
 }
 
-export interface OtpSignInResult<T> extends SignInResult<T> {
-  /** auto mode only: a new account created without a usable name (named "Student"). */
-  needsProfile: boolean;
-}
-
-export async function signInWithOtp<T>(input: OtpSignInInput<T>): Promise<OtpSignInResult<T>> {
+export async function signInWithOtp<T>(input: OtpSignInInput<T>): Promise<SignInResult<T>> {
   const { mode, ip } = input;
   const mobile = input.mobile.e164;
   const config = await getAuthProviderConfig();
@@ -109,11 +107,15 @@ export async function signInWithOtp<T>(input: OtpSignInInput<T>): Promise<OtpSig
   // toggle does not apply to Create Account (registerEnabled alone governs it).
   if (mode === "register") {
     if (!config.registerEnabled) throw new StudentSignInError("REGISTER_DISABLED");
-  } else if (!config.otpEnabled && (mode === "login" || !config.registerEnabled)) {
+  } else if (!config.otpEnabled) {
     throw new StudentSignInError("OTP_DISABLED");
   }
   await assertPlatformOpen(mode === "register" ? "registrations" : "login");
   await assertOtpVerifyAllowed(ip);
+  await input.beforeVerify?.();
+  // Sign-up: the name is checked before the code is consumed too (input, not account state: nothing is revealed).
+  const name = normalizeStudentName(input.name ?? "");
+  if (mode === "register" && !name) throw new StudentSignInError("NAME_INVALID");
 
   const attemptMethod = mode === "register" ? "CREATE_ACCOUNT" : "PHONE_OTP";
   const failedAttempt = (studentId?: string) =>
@@ -128,13 +130,12 @@ export async function signInWithOtp<T>(input: OtpSignInInput<T>): Promise<OtpSig
   }
 
   // Everything below runs only after the OTP succeeded, so only the number's owner sees these answers.
-  if (mode !== "register") {
+  if (mode === "login") {
     // OTP sign-in reaches only an account that PROVED this number (verified, or
     // created by OTP sign-up). A number merely typed into a password/Google
     // account is never trusted: that student signs in the usual way and verifies.
     const { match, candidates } = await findOtpSignInStudent(input.mobile);
     if (match) {
-      if (!config.otpEnabled) throw new StudentSignInError("OTP_DISABLED"); // auto mode with only registration on
       if (!match.mobileVerifiedAt) {
         // OTP sign-up account proving its number again: record it as verified (E.164).
         await prisma.student.updateMany({ where: { id: match.id, mobileVerifiedAt: null }, data: { mobile, mobileVerifiedAt: new Date() } });
@@ -142,37 +143,26 @@ export async function signInWithOtp<T>(input: OtpSignInInput<T>): Promise<OtpSig
       const student = await prisma.student.findUniqueOrThrow({ where: { id: match.id } });
       const admitted = await input.admit(student.id, "OTP", mobile);
       await recordReturningSignIn(student, ip, { identifier: mobile, method: attemptMethod }, activityMeta("otp", input.client));
-      return { student, created: false, admitted, needsProfile: false };
+      return { student, created: false, admitted };
     }
-    if (mode === "login" || candidates.length > 0) {
-      await failedAttempt(candidates[0]?.id);
-      throw new StudentSignInError(candidates.length === 0 ? "NO_ACCOUNT" : "MOBILE_UNVERIFIED");
-    }
-    // auto mode, no account holds the number: sign-up below.
-    // Known P3 (AUTH-OTP-SIGNUP, docs/QA_TRACKER.md): these checks run after the code was consumed.
-    if (!config.registerEnabled) throw new StudentSignInError("REGISTER_DISABLED");
-    await assertPlatformOpen("registrations");
+    await failedAttempt(candidates[0]?.id);
+    throw new StudentSignInError(candidates.length === 0 ? "NO_ACCOUNT" : "MOBILE_UNVERIFIED");
   }
 
   // Sign-up. The account is created already verified, decided only by the
   // verifyOtp() above. Any spelling of the number on ANY account counts as taken.
   const existing = await findStudentsByMobile(input.mobile);
   if (existing.length > 0) {
-    // shortcut: the app's sign-up path records no failed attempt here (kept as before this refactor).
-    if (mode === "register") await failedAttempt(existing[0].id);
+    await failedAttempt(existing[0].id);
     throw new StudentSignInError("ACCOUNT_EXISTS");
   }
-  const name = (input.name ?? "").trim().replace(/\s+/g, " ");
-  const named = name.length >= 2 && name.length <= 80;
-  // Known P3 (AUTH-OTP-NAMELESS): the app creates "Student" + needsProfile instead of requiring a name.
-  if (!named && mode === "register") throw new StudentSignInError("NAME_INVALID");
 
   let student: Student;
   try {
     student = await prisma.student.create({
       data: {
         studentId: await nextStudentId(),
-        name: named ? name : "Student",
+        name: name!, // register mode only, checked above
         mobile,
         mobileVerifiedAt: new Date(),
         email: input.email?.trim().toLowerCase() || undefined,
@@ -193,7 +183,7 @@ export async function signInWithOtp<T>(input: OtpSignInInput<T>): Promise<OtpSig
   });
   await queueWelcomeEmail(student.id);
   await queueFirstLoginEmail(student.id);
-  return { student, created: true, admitted, needsProfile: !named };
+  return { student, created: true, admitted };
 }
 
 // ─── Google ─────────────────────────────────────────────────────────────────

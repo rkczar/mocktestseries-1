@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeStudentName } from "@/lib/student-name";
 
 /** zod validation for every mobile API v1 request body (shapes = packages/api-contracts). */
 
@@ -13,18 +14,28 @@ export const deviceInfoSchema = z.object({
   appVersion: z.string().max(32),
 });
 
-export const otpSendSchema = z.object({ mobile: z.string().min(10).max(20), device: deviceInfoSchema });
+/** login = sign in (default, existing account only); register = Create Account (name required, checked server-side). */
+const otpPurposeSchema = z.enum(["login", "register"]).default("login");
+export const otpSendSchema = z.object({ mobile: z.string().min(10).max(20), device: deviceInfoSchema, purpose: otpPurposeSchema, name: z.string().max(200).optional() });
 export const otpVerifySchema = z.object({
   mobile: z.string().min(10).max(20),
   code: z.string().regex(/^[0-9]{6}$/, "enter the 6-digit code"),
   device: deviceInfoSchema,
-  name: z.string().max(80).optional(),
+  purpose: otpPurposeSchema,
+  name: z.string().max(200).optional(),
 });
 export const googleLoginSchema = z.object({ idToken: z.string().min(20).max(8192), device: deviceInfoSchema });
 export const refreshSchema = z.object({ refreshToken: z.string().min(20).max(200), installId: installIdSchema });
 export const logoutSchema = z.object({ refreshToken: z.string().min(20).max(200) });
 
-export const updateMeSchema = z.object({ name: z.string().trim().min(2).max(80).optional() });
+export const updateMeSchema = z.object({
+  name: z
+    .string()
+    .max(200)
+    .optional()
+    .refine((v) => v === undefined || normalizeStudentName(v) !== null, "Enter your full name (2–80 characters).")
+    .transform((v) => (v === undefined ? undefined : normalizeStudentName(v)!)),
+});
 export const deleteRequestSchema = z.object({ reason: z.string().max(500).optional() });
 export const mobileVerifySendSchema = z.object({ mobile: z.string().min(10).max(20) });
 export const mobileVerifyConfirmSchema = z.object({ mobile: z.string().min(10).max(20), code: z.string().max(10) });

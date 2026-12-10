@@ -36,7 +36,8 @@ export function ListItem({ title, subtitle, icon, iconColor = 'textMuted', right
     </>
   );
   const style = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: t.spacing.md, minHeight: 52, paddingVertical: t.spacing.sm, paddingHorizontal: t.spacing.lg };
-  if (!onPress) return <View style={style} accessible accessibilityLabel={[title, subtitle].filter(Boolean).join(', ')}>{content}</View>;
+  // A row holding its own control (Switch, Remove) must not merge it away from VoiceOver/TalkBack.
+  if (!onPress) return <View style={style} accessible={!right} accessibilityLabel={[title, subtitle].filter(Boolean).join(', ')}>{content}</View>;
   return (
     <Pressable
       onPress={onPress}

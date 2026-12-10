@@ -110,10 +110,12 @@ async function main() {
     const e164 = `+91${digits}`;
     if (!mobiles.includes(e164)) mobiles.push(e164);
     const code = String(Math.floor(100000 + Math.random() * 899999));
+    // Sign-in never creates an account (AUTH-OTP-NAMELESS): a new number goes through Create Account.
+    const register = (await prisma.student.count({ where: { mobile: e164 } })) === 0;
     await prisma.otpRequest.create({
-      data: { mobile: e164, purpose: "LOGIN", otpHash: await argon2.hash(code), expiresAt: new Date(Date.now() + 5 * 60_000), ipAddress: "10.0.0.1", maxAttempts: 5 },
+      data: { mobile: e164, purpose: register ? "REGISTER" : "LOGIN", otpHash: await argon2.hash(code), expiresAt: new Date(Date.now() + 5 * 60_000), ipAddress: "10.0.0.1", maxAttempts: 5 },
     });
-    const r = await call(R.otpVerify.POST, "POST", "/auth/otp/verify", { body: { mobile: digits, code, device: device(installId), name: `Verify ${RUN}` } });
+    const r = await call(R.otpVerify.POST, "POST", "/auth/otp/verify", { body: { mobile: digits, code, device: device(installId), purpose: register ? "register" : "login", name: `Verify ${RUN}` } });
     if (r.body.student?.id && !createdStudents.includes(r.body.student.id)) createdStudents.push(r.body.student.id);
     return { ...r, digits, e164 };
   }

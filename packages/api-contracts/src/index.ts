@@ -40,7 +40,8 @@ export interface ConfigResponse {
   minSupportedVersion: string;
   latestVersion: string;
   maintenance: { active: boolean; message: string | null };
-  features: { googleLogin: boolean; otpLogin: boolean; askAi: boolean; storePurchases: boolean; liveCbt: boolean };
+  /** otpSignUp: Create Account by mobile OTP is open (website registerEnabled + registrations Platform Control). */
+  features: { googleLogin: boolean; otpLogin: boolean; otpSignUp: boolean; askAi: boolean; storePurchases: boolean; liveCbt: boolean };
   googleClientIds: { android: string | null; ios: string | null; web: string | null };
   supportEmail: string | null;
   privacyUrl: string;
@@ -50,13 +51,17 @@ export interface ConfigResponse {
 // ─── Auth ───────────────────────────────────────────────────────────────────
 export interface DeviceInfo { installId: string; platform: "android" | "ios"; model: string | null; osVersion: string | null; appVersion: string }
 /** POST /auth/otp/send */
-export interface OtpSendRequest { mobile: string; device: DeviceInfo }
+/** login (default) = sign in to an existing account; register = Create Account (name required, 2–80 chars). */
+export type OtpPurpose = "login" | "register";
+export interface OtpSendRequest { mobile: string; device: DeviceInfo; purpose?: OtpPurpose; name?: string }
 export interface OtpSendResponse { sent: true; resendAfterSeconds: number; channel: "SMS" | "WHATSAPP" }
 /** POST /auth/otp/verify */
-export interface OtpVerifyRequest { mobile: string; code: string; device: DeviceInfo; name?: string }
+/** login: no account for the number → 404 NOT_FOUND (offer Create account). register: send the same name again. */
+export interface OtpVerifyRequest { mobile: string; code: string; device: DeviceInfo; purpose?: OtpPurpose; name?: string }
 /** POST /auth/google  (idToken from native Google Sign-In; verified server-side) */
 export interface GoogleLoginRequest { idToken: string; device: DeviceInfo }
 export interface AuthTokens { accessToken: string; accessTokenExpiresAt: string; refreshToken: string; refreshTokenExpiresAt: string }
+/** needsProfile: always false since accounts are created with a name (kept for the profile-setup safety net). */
 export interface AuthResponse { tokens: AuthTokens; student: StudentMe; isNewStudent: boolean; needsProfile: boolean }
 /**
  * POST /auth/refresh — rotates the refresh token; reuse of an old one revokes the session.

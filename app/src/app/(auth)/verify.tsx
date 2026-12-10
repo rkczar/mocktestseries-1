@@ -1,4 +1,4 @@
-import type { AuthResponse, OtpSendResponse } from '@mts/api-contracts';
+import type { AuthResponse, OtpPurpose, OtpSendResponse } from '@mts/api-contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, TextInput, View, type TextInputInstance } from 'react-native';
@@ -6,7 +6,7 @@ import { KeyboardAvoidingView, Platform, Pressable, TextInput, View, type TextIn
 import { AppText, Button, Screen, errorMessage } from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-context';
 import { isValidOtp, maskMobile } from '@/features/auth/otp';
-import { apiFetch } from '@/lib/api';
+import { ApiRequestError, apiFetch } from '@/lib/api';
 import { deviceInfo } from '@/lib/device';
 import { useTheme } from '@/theme';
 
@@ -15,8 +15,12 @@ const LEN = 6;
 export default function Verify() {
   const t = useTheme();
   const { signIn } = useAuth();
-  const params = useLocalSearchParams<{ mobile: string; resendAfter?: string; channel?: string }>();
+  const params = useLocalSearchParams<{ mobile: string; purpose?: string; name?: string; signUp?: string; resendAfter?: string; channel?: string }>();
   const mobile = params.mobile ?? '';
+  const purpose: OtpPurpose = params.purpose === 'register' ? 'register' : 'login';
+  const name = purpose === 'register' ? params.name : undefined;
+  const [noAccount, setNoAccount] = useState(false);
+  const signUpOpen = params.signUp !== '0'; // from Login's config (features.otpSignUp)
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -35,9 +39,10 @@ export default function Verify() {
     setError(null);
     setBusy(true);
     try {
-      const r = await apiFetch<AuthResponse>('/auth/otp/verify', { method: 'POST', body: { mobile, code: value, device: deviceInfo() }, auth: false });
+      const r = await apiFetch<AuthResponse>('/auth/otp/verify', { method: 'POST', body: { mobile, code: value, device: deviceInfo(), purpose, name }, auth: false });
       await signIn(r);
     } catch (e) {
+      setNoAccount(e instanceof ApiRequestError && e.code === 'NOT_FOUND');
       setError(errorMessage(e));
       setCode('');
       input.current?.focus();
@@ -49,7 +54,7 @@ export default function Verify() {
   const resend = async () => {
     setError(null);
     try {
-      const r = await apiFetch<OtpSendResponse>('/auth/otp/send', { method: 'POST', body: { mobile, device: deviceInfo() }, auth: false });
+      const r = await apiFetch<OtpSendResponse>('/auth/otp/send', { method: 'POST', body: { mobile, device: deviceInfo(), purpose, name }, auth: false });
       setWait(r.resendAfterSeconds);
       setChannel(r.channel === 'WHATSAPP' ? 'WhatsApp' : 'SMS');
     } catch (e) {
@@ -61,6 +66,7 @@ export default function Verify() {
     const digits = v.replace(/\D/g, '').slice(0, LEN);
     setCode(digits);
     if (error) setError(null);
+    setNoAccount(false);
     if (digits.length === LEN && !busy) void verify(digits);
   };
 
@@ -110,7 +116,12 @@ export default function Verify() {
             {error}
           </AppText>
         ) : null}
-        <Button label="Verify" size="lg" fullWidth loading={busy} onPress={() => verify()} testID="verify-otp" />
+        {noAccount && signUpOpen ? (
+          // shortcut: leaves the first Login under this one in the stack (P3 STITCH-BACKSTACK); fine until a fresh-params pop exists.
+          <Button label="Create an account" size="lg" fullWidth onPress={() => router.replace({ pathname: '/login', params: { mode: 'register', mobile } })} testID="create-account" />
+        ) : (
+          <Button label="Verify" size="lg" fullWidth loading={busy} onPress={() => verify()} testID="verify-otp" />
+        )}
         <View style={{ alignItems: 'center' }}>
           {wait > 0 ? (
             <AppText variant="subhead" color="textMuted" accessibilityLiveRegion="polite" style={{ fontVariant: ['tabular-nums'] }}>
