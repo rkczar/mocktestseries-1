@@ -70,7 +70,7 @@ export default function Review() {
       }
       renderItem={({ item }) => (
         <View style={pad}>
-          <ReviewQuestionCard q={item} attemptId={attemptId} askAi={askAi} lang={lang} active={visible.has(item.questionId)} />
+          <ReviewQuestionCard q={item} attemptId={attemptId} askAi={askAi} lang={lang} active={visible.has(item.questionId)} total={q.data?.questions.length} />
         </View>
       )}
       ListEmptyComponent={<View style={pad}>{q.isPending || result.isPending ? <SkeletonList rows={3} height={260} /> : <EmptyState icon="funnel-outline" title="Nothing in this filter" />}</View>}

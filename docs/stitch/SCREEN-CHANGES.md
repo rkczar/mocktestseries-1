@@ -127,3 +127,40 @@ new `app/src/features/profile/exam-card.tsx`; tests `app/src/features/profile/__
 - Footer version and Student ID moved from `textSubtle` to `textMuted` (essential text must be AA).
 - `profile-setup.tsx`, `settings/account.tsx`, `settings/appearance.tsx`: already on the design system (TextField 48, Button lg,
   inset ListGroup, theme swatches); no Stitch screen generated for them, no change.
+
+## Answer review + Alerts (2026-12-10, applied)
+
+Stitch screens (same project/design system):
+- Review — `28acd9b845f24f9481d482480ec1dfb5` → `docs/stitch/review/`
+- Alerts tab — `e713a48a901145a4aefa2271e8302599` → `docs/stitch/notifications/`
+  (a combined Alerts + notification-settings prompt timed out in Stitch and was not retrievable; settings got no Stitch screen.)
+
+Implemented: `app/src/features/results/review-question.tsx`, `app/src/app/results/[attemptId]/review.tsx` (passes `total` only),
+`app/src/app/(tabs)/notifications.tsx`, `app/src/app/settings/notifications.tsx`, new `app/src/features/notifications/notification-card.tsx`;
+tests `features/results/__tests__/review-design.test.tsx`, `features/notifications/__tests__/notification-card.test.tsx`.
+Unchanged behaviour: RichHtml/formula rendering, lazy `active` mounting, Premium/held gating, Hindi toggle, Match lists,
+Ask AI, push/preferences, deep links, mark-read (push.ts / deep-link.ts untouched).
+
+**Review — adopted**
+- Meta row "Q {n} of {total}" (headline, tabular-nums), section as primary pill, status pill with icon (Correct/Incorrect/Not attempted/Withdrawn).
+- Option rows: min height 52, 40pt letter bullet; correct = `successSoft` + 2px `success` border, solid `success` bullet;
+  wrong pick = `dangerSoft` + 2px `danger`; others card + hairline + `elevated` bullet. Inline note "Correct answer" / "Your answer"
+  (both when the pick was right). Padding compensates the 2px border.
+- Match lists in `elevated` blocks; "Explanation" / "AI explanation" headings in sentence case with bulb / sparkles icons; Ask AI full width.
+
+**Review — differences and why**
+- Bullet letter uses `successSoft`/`dangerSoft` on the solid bullet, not white: those are the AA-tested pairs in all 4 themes
+  (white on `success` fails in Dark/Midnight). Trailing check/x icons kept (already there); status is also in text and in the a11y label.
+- "List I/II" labels stay `textMuted` (Stitch green) — `primary` on `elevated` is 4.37:1 in Light.
+- "AI explanations left today" moved from `textMuted` to `onPrimarySoft` on the AI block (guaranteed AA pair).
+- Header subtitle (test name) in the Stitch nav bar not added: route title is owned by `_layout.tsx`.
+- Stitch sample questions/explanations are illustration only; nothing copied.
+
+**Alerts — adopted**: "{n} unread" under the title (server `unread`), cards with 40pt icon disc, title weight by read state,
+unread `primarySoft` tint + 8pt `primary` dot top-right, clock icon + time, chevron only when the item has a link.
+**Alerts — differences and why**
+- Body is not truncated to 2 lines: there is no detail screen, so truncating would hide content.
+- One bell icon for all items: `NotificationItem` has no category field (contract change needed for per-type icons).
+- Timestamp `textSubtle` → `textMuted` (essential text must be AA); press feedback = opacity (no `elevated` fill).
+- Stitch top app bar + 5-tab bar not adopted (native tabs stay).
+**Notification settings**: only "What to send" title on the category group; no Stitch screen (see above), rest already on the design system.

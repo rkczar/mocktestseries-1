@@ -68,7 +68,7 @@ export default function NotificationSettings() {
         />
       </ListGroup>
       {on && (
-        <ListGroup>
+        <ListGroup title="What to send">
           {CATEGORIES.map((c) => (
             <ListItem
               key={c.key}

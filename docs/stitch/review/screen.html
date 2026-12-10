@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Review - MockTestSeries</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "outline": "#6f7a69",
+            "on-error-container": "#93000a",
+            "surface-container-high": "#e3eae4",
+            "on-background": "#161d1a",
+            "inverse-surface": "#2b322e",
+            "surface-container-lowest": "#ffffff",
+            "tertiary-container": "#92680a",
+            "surface-container": "#e9f0ea",
+            "surface-bright": "#f4fbf5",
+            "on-surface-variant": "#3f4a3a",
+            "tertiary-fixed": "#ffdea9",
+            "error": "#ba1a1a",
+            "on-tertiary": "#ffffff",
+            "on-secondary-fixed": "#121e16",
+            "on-error": "#ffffff",
+            "surface": "#f4fbf5",
+            "inverse-primary": "#71de61",
+            "secondary-fixed": "#d8e6d9",
+            "primary-fixed": "#8cfb7a",
+            "surface-variant": "#dde4df",
+            "tertiary-fixed-dim": "#f3be5e",
+            "error-container": "#ffdad6",
+            "surface-container-highest": "#dde4df",
+            "secondary-container": "#d8e6d9",
+            "on-secondary": "#ffffff",
+            "on-secondary-container": "#5b685d",
+            "on-secondary-fixed-variant": "#3d4a40",
+            "secondary": "#556158",
+            "primary-container": "#008209",
+            "on-tertiary-fixed": "#271900",
+            "background": "#f4fbf5",
+            "surface-dim": "#d5dcd6",
+            "on-tertiary-fixed-variant": "#5f4100",
+            "secondary-fixed-dim": "#bccabe",
+            "surface-tint": "#006e06",
+            "primary": "#006605",
+            "surface-container-low": "#eef5f0",
+            "outline-variant": "#becab6",
+            "on-primary-container": "#d8ffca",
+            "primary-fixed-dim": "#71de61",
+            "on-primary-fixed": "#002201",
+            "tertiary": "#745100",
+            "on-surface": "#161d1a",
+            "on-tertiary-container": "#fff2e4",
+            "on-primary-fixed-variant": "#005303",
+            "inverse-on-surface": "#ecf2ed",
+            "on-primary": "#ffffff"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-xs": "0.25rem",
+            "space-md": "1rem",
+            "space-xl": "2rem",
+            "margin": "1rem",
+            "space-sm": "0.5rem",
+            "gutter": "1rem",
+            "space-lg": "1.5rem"
+          },
+          "fontFamily": {
+            "body-lg": ["Inter"],
+            "headline-md": ["Inter"],
+            "body-md": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-lg": ["Inter"],
+            "label-sm": ["Inter"],
+            "headline-lg": ["Inter"],
+            "title-md": ["Inter"],
+            "label-md": ["Inter"],
+            "body-sm": ["Inter"]
+          },
+          "fontSize": {
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-sm": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface min-h-screen antialiased">
+<div class="max-w-[720px] mx-auto min-h-screen flex flex-col">
+<!-- Native Stack Header -->
+<header class="sticky top-0 z-40 bg-surface-container-lowest shadow-sm">
+<div class="flex items-center justify-between px-4 h-14">
+<div class="flex items-center gap-2">
+<button aria-label="Back" class="w-11 h-11 -ml-2 flex items-center justify-center rounded-full text-on-surface hover:bg-surface-container active:scale-95 transition-all duration-200" type="button">
+<span class="material-symbols-outlined text-[24px]">arrow_back</span>
+</button>
+<h1 class="font-headline-sm text-headline-sm font-bold tracking-tight text-on-surface">Review</h1>
+</div>
+<span class="font-label-md text-label-md text-on-surface-variant tabular-nums">RUHS MO Mock #04</span>
+</div>
+</header>
+<!-- Top Controls -->
+<section class="px-4 pt-4 pb-2 space-y-3">
+<!-- Language Segmented Control -->
+<div aria-label="Language selection" class="inline-flex p-1 rounded-xl bg-surface-container-high w-full sm:w-auto" role="group">
+<button class="flex-1 sm:flex-none px-4 py-2 min-h-[40px] rounded-lg bg-surface-container-lowest text-on-surface shadow-sm font-label-lg text-label-lg transition-all" id="lang-en" onclick="setLanguage('en')" type="button">
+          English
+        </button>
+<button class="flex-1 sm:flex-none px-4 py-2 min-h-[40px] rounded-lg text-on-surface-variant font-label-lg text-label-lg hover:text-on-surface transition-all" id="lang-hi" onclick="setLanguage('hi')" type="button">
+          हिंदी
+        </button>
+</div>
+<!-- Filter Segmented Control -->
+<div aria-label="Question filter" class="grid grid-cols-4 p-1 rounded-xl bg-surface-container-high gap-1" role="group">
+<button class="filter-btn min-h-[44px] rounded-lg bg-surface-container-lowest text-primary shadow-sm font-label-md text-label-md transition-all" data-filter="all" onclick="filterCards('all')" type="button">
+          All
+        </button>
+<button class="filter-btn min-h-[44px] rounded-lg text-on-surface-variant font-label-md text-label-md hover:text-on-surface transition-all" data-filter="incorrect" onclick="filterCards('incorrect')" type="button">
+          Incorrect
+        </button>
+<button class="filter-btn min-h-[44px] rounded-lg text-on-surface-variant font-label-md text-label-md hover:text-on-surface transition-all" data-filter="skipped" onclick="filterCards('skipped')" type="button">
+          Skipped
+        </button>
+<button class="filter-btn min-h-[44px] rounded-lg text-on-surface-variant font-label-md text-label-md hover:text-on-surface transition-all" data-filter="correct" onclick="filterCards('correct')" type="button">
+          Correct
+        </button>
+</div>
+</section>
+<!-- Question Review Cards -->
+<main class="px-4 py-3 space-y-4 pb-10">
+<!-- Card 1: Incorrect Example -->
+<article class="review-card bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-sm p-4 space-y-4" data-status="incorrect">
+<!-- Meta Row -->
+<div class="flex items-center justify-between gap-2 flex-wrap">
+<div class="flex items-center gap-2">
+<span class="font-title-md text-title-md text-on-surface tabular-nums">Q 12 of 100</span>
+<span class="px-2.5 py-1 rounded-full bg-secondary-container text-primary font-label-md text-label-md">Medicine</span>
+</div>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-label-md text-label-md">
+<span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">cancel</span>
+            Incorrect
+          </span>
+</div>
+<!-- Question Stem -->
+<p class="font-body-lg text-body-lg leading-[26px] text-on-surface">
+          A 58-year-old male with stage 4 chronic kidney disease presents to the emergency department with muscle weakness. Serum potassium is 6.8 mEq/L, and ECG shows peaked T waves with widened QRS complexes. Which of the following is the most appropriate immediate first step in management?
+        </p>
+<!-- Options -->
+<div class="space-y-2.5">
+<!-- Option A: Correct Answer -->
+<div class="min-h-[52px] rounded-xl bg-secondary-container/55 border-2 border-primary px-3 py-2.5 flex items-center gap-3">
+<span class="w-10 h-10 shrink-0 rounded-full bg-primary text-on-primary flex items-center justify-center font-label-lg text-label-lg">A</span>
+<div class="flex-1 min-w-0">
+<p class="font-body-md text-body-md text-on-surface font-medium">Intravenous calcium gluconate</p>
+<p class="font-label-sm text-label-sm text-primary mt-0.5">Correct answer</p>
+</div>
+<span class="material-symbols-outlined text-primary text-[22px] shrink-0" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</div>
+<!-- Option B: User's Wrong Choice -->
+<div class="min-h-[52px] rounded-xl bg-error-container/45 border-2 border-error px-3 py-2.5 flex items-center gap-3">
+<span class="w-10 h-10 shrink-0 rounded-full bg-error text-on-error flex items-center justify-center font-label-lg text-label-lg">B</span>
+<div class="flex-1 min-w-0">
+<p class="font-body-md text-body-md text-on-surface font-medium">Regular insulin with 50% dextrose</p>
+<p class="font-label-sm text-label-sm text-error mt-0.5">Your answer</p>
+</div>
+<span class="material-symbols-outlined text-error text-[22px] shrink-0" style="font-variation-settings: 'FILL' 1;">cancel</span>
+</div>
+<!-- Option C -->
+<div class="min-h-[52px] rounded-xl bg-surface-container-lowest border border-outline-variant/50 px-3 py-2.5 flex items-center gap-3">
+<span class="w-10 h-10 shrink-0 rounded-full bg-surface-container text-on-surface-variant flex items-center justify-center font-label-lg text-label-lg">C</span>
+<p class="font-body-md text-body-md text-on-surface flex-1">Nebulized salbutamol</p>
+</div>
+<!-- Option D -->
+<div class="min-h-[52px] rounded-xl bg-surface-container-lowest border border-outline-variant/50 px-3 py-2.5 flex items-center gap-3">
+<span class="w-10 h-10 shrink-0 rounded-full bg-surface-container text-on-surface-variant flex items-center justify-center font-label-lg text-label-lg">D</span>
+<p class="font-body-md text-body-md text-on-surface flex-1">Oral sodium polystyrene sulfonate</p>
+</div>
+</div>
+<!-- Explanation Block -->
+<div class="rounded-xl bg-surface-container-low p-3.5 space-y-1.5">
+<div class="flex items-center gap-2 text-on-surface">
+<span class="material-symbols-outlined text-[20px] text-primary">lightbulb</span>
+<span class="font-label-lg text-label-lg">Explanation</span>
+</div>
+<p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
+            In severe hyperkalemia accompanied by ECG changes (peaked T waves, widened QRS), IV calcium gluconate is the immediate first-line step to stabilize the cardiac membrane. Insulin-dextrose and salbutamol shift potassium intracellularly afterward.
+          </p>
+</div>
+<!-- Ask AI Button -->
+<button class="w-full min-h-[48px] rounded-xl bg-secondary-container text-primary font-label-lg text-label-lg flex items-center justify-center gap-2 hover:bg-secondary-fixed active:scale-95 transition-all duration-200" type="button">
+<span class="material-symbols-outlined text-[20px]">auto_awesome</span>
+          Ask AI to explain
+        </button>
+</article>
+<!-- Card 2: Correct Example with List I / List II -->
+<article class="review-card bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-sm p-4 space-y-4" data-status="correct">
+<!-- Meta Row -->
+<div class="flex items-center justify-between gap-2 flex-wrap">
+<div class="flex items-center gap-2">
+<span class="font-title-md text-title-md text-on-surface tabular-nums">Q 13 of 100</span>
+<span class="px-2.5 py-1 rounded-full bg-secondary-container text-primary font-label-md text-label-md">Pharmacology</span>
+</div>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container text-primary font-label-md text-label-md">
+<span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+            Correct
+          </span>
+</div>
+<!-- Question Stem -->
+<p class="font-body-lg text-body-lg leading-[26px] text-on-surface">
+          Match List I (Antidote) with List II (Toxicology indication) and select the correct answer using the codes given below:
+        </p>
+<!-- List I / List II Match Blocks -->
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+<div class="rounded-xl bg-surface-container-low border border-outline-variant/40 p-3 space-y-1.5">
+<p class="font-label-md text-label-md text-primary">List I</p>
+<ul class="font-body-md text-body-md text-on-surface space-y-1">
+<li>1. N-acetylcysteine</li>
+<li>2. Flumazenil</li>
+<li>3. Atropine</li>
+<li>4. Deferoxamine</li>
+</ul>
+</div>
+<div class="rounded-xl bg-surface-container-low border border-outline-variant/40 p-3 space-y-1.5">
+<p class="font-label-md text-label-md text-primary">List II</p>
+<ul class="font-body-md text-body-md text-on-surface space-y-1">
+<li>A. Organophosphate poisoning</li>
+<li>B. Iron overload</li>
+<li>C. Acetaminophen toxicity</li>
+<li>D. Benzodiazepine overdose</li>
+</ul>
+</div>
+</div>
+<!-- Options -->
+<div class="space-y-2.5">
+<!-- Option A -->
+<div class="min-h-[52px] rounded-xl bg-surface-container-lowest border border-outline-variant/50 px-3 py-2.5 flex items-center gap-3">
+<span class="w-10 h-10 shrink-0 rounded-full bg-surface-container text-on-surface-variant flex items-center justify-center font-label-lg text-label-lg">A</span>
+<p class="font-body-md text-body-md text-on-surface flex-1">1-C, 2-A, 3-D, 4-B</p>
+</div>
+<!-- Option B: Correct Answer -->
+<div class="min-h-[52px] rounded-xl bg-secondary-container/55 border-2 border-primary px-3 py-2.5 flex items-center gap-3">
+<span class="w-10 h-10 shrink-0 rounded-full bg-primary text-on-primary flex items-center justify-center font-label-lg text-label-lg">B</span>
+<div class="flex-1 min-w-0">
+<p class="font-body-md text-body-md text-on-surface font-medium">1-C, 2-D, 3-A, 4-B</p>
+<p class="font-label-sm text-label-sm text-primary mt-0.5">Correct answer</p>
+</div>
+<span class="material-symbols-outlined text-primary text-[22px] shrink-0" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</div>
+<!-- Option C -->
+<div class="min-h-[52px] rounded-xl bg-surface-container-lowest border border-outline-variant/50 px-3 py-2.5 flex items-center gap-3">
+<span class="w-10 h-10 shrink-0 rounded-full bg-surface-container text-on-surface-variant flex items-center justify-center font-label-lg text-label-lg">C</span>
+<p class="font-body-md text-body-md text-on-surface flex-1">1-B, 2-D, 3-A, 4-C</p>
+</div>
+<!-- Option D -->
+<div class="min-h-[52px] rounded-xl bg-surface-container-lowest border border-outline-variant/50 px-3 py-2.5 flex items-center gap-3">
+<span class="w-10 h-10 shrink-0 rounded-full bg-surface-container text-on-surface-variant flex items-center justify-center font-label-lg text-label-lg">D</span>
+<p class="font-body-md text-body-md text-on-surface flex-1">1-D, 2-C, 3-B, 4-A</p>
+</div>
+</div>
+<!-- Explanation Block -->
+<div class="rounded-xl bg-surface-container-low p-3.5 space-y-1.5">
+<div class="flex items-center gap-2 text-on-surface">
+<span class="material-symbols-outlined text-[20px] text-primary">lightbulb</span>
+<span class="font-label-lg text-label-lg">Explanation</span>
+</div>
+<p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
+            N-acetylcysteine replenishes glutathione in acetaminophen toxicity (1-C). Flumazenil is a competitive benzodiazepine antagonist (2-D). Atropine reverses muscarinic effects of organophosphates (3-A), and deferoxamine chelates iron (4-B).
+          </p>
+</div>
+<!-- Ask AI Button -->
+<button class="w-full min-h-[48px] rounded-xl bg-secondary-container text-primary font-label-lg text-label-lg flex items-center justify-center gap-2 hover:bg-secondary-fixed active:scale-95 transition-all duration-200" type="button">
+<span class="material-symbols-outlined text-[20px]">auto_awesome</span>
+          Ask AI to explain
+        </button>
+</article>
+<!-- Empty State for Skipped Filter -->
+<div class="hidden rounded-2xl bg-surface-container-lowest border border-outline-variant/40 p-8 text-center space-y-2" id="empty-state">
+<span class="material-symbols-outlined text-[36px] text-on-surface-variant">assignment_turned_in</span>
+<p class="font-title-md text-title-md text-on-surface">No questions in this filter</p>
+<p class="font-body-md text-body-md text-on-surface-variant">You have no skipped questions in this mock test.</p>
+</div>
+</main>
+</div>
+<script>
+    function setLanguage(lang) {
+      const enBtn = document.getElementById('lang-en');
+      const hiBtn = document.getElementById('lang-hi');
+      if (lang === 'en') {
+        enBtn.className = 'flex-1 sm:flex-none px-4 py-2 min-h-[40px] rounded-lg bg-surface-container-lowest text-on-surface shadow-sm font-label-lg text-label-lg transition-all';
+        hiBtn.className = 'flex-1 sm:flex-none px-4 py-2 min-h-[40px] rounded-lg text-on-surface-variant font-label-lg text-label-lg hover:text-on-surface transition-all';
+      } else {
+        hiBtn.className = 'flex-1 sm:flex-none px-4 py-2 min-h-[40px] rounded-lg bg-surface-container-lowest text-on-surface shadow-sm font-label-lg text-label-lg transition-all';
+        enBtn.className = 'flex-1 sm:flex-none px-4 py-2 min-h-[40px] rounded-lg text-on-surface-variant font-label-lg text-label-lg hover:text-on-surface transition-all';
+      }
+    }
+
+    function filterCards(filter) {
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        if (btn.dataset.filter === filter) {
+          btn.className = 'filter-btn min-h-[44px] rounded-lg bg-surface-container-lowest text-primary shadow-sm font-label-md text-label-md transition-all';
+        } else {
+          btn.className = 'filter-btn min-h-[44px] rounded-lg text-on-surface-variant font-label-md text-label-md hover:text-on-surface transition-all';
+        }
+      });
+
+      let visibleCount = 0;
+      document.querySelectorAll('.review-card').forEach(card => {
+        if (filter === 'all' || card.dataset.status === filter) {
+          card.classList.remove('hidden');
+          visibleCount++;
+        } else {
+          card.classList.add('hidden');
+        }
+      });
+
+      const emptyState = document.getElementById('empty-state');
+      if (visibleCount === 0) {
+        emptyState.classList.remove('hidden');
+      } else {
+        emptyState.classList.add('hidden');
+      }
+    }
+  </script>
+</body></html>
