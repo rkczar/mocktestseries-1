@@ -88,7 +88,7 @@ export default function Verify() {
               return (
                 <View
                   key={i}
-                  style={{ flex: 1, maxWidth: 48, height: 48, borderRadius: t.radius.md, borderWidth: active ? 2 : 1, borderColor: error ? t.colors.danger : active ? t.colors.primary : t.colors.borderStrong, backgroundColor: t.colors.card, alignItems: 'center', justifyContent: 'center' }}>
+                  style={{ flex: 1, maxWidth: 48, height: 48, borderRadius: t.radius.md, borderWidth: active ? 2 : 1, borderColor: error ? t.colors.danger : active ? t.colors.primary : t.colors.inputBorder, backgroundColor: t.colors.card, alignItems: 'center', justifyContent: 'center' }}>
                   <AppText variant="title2" style={{ fontVariant: ['tabular-nums'] }}>
                     {code[i] ?? ''}
                   </AppText>

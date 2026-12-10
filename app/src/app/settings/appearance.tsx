@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { AccessibilityInfo, View } from 'react-native';
 
 import { AppText, Icon, ListGroup, ListItem, Screen } from '@/components/ui';
 import { palettes, themeLabels, useTheme, useThemePreference, type ThemePreference } from '@/theme';
@@ -25,7 +25,7 @@ export default function Appearance() {
     <Screen>
       <ListGroup title="Theme">
         {ORDER.map((p) => (
-          <ListItem key={p} title={themeLabels[p]} chevron={false} onPress={() => setPreference(p)} right={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><Swatch pref={p} />{preference === p ? <Icon name="checkmark-circle" size={22} color="primary" /> : <View style={{ width: 22 }} />}</View>} accessibilityHint={preference === p ? 'Selected' : 'Applies this theme'} />
+          <ListItem key={p} title={themeLabels[p]} chevron={false} selected={preference === p} onPress={() => { setPreference(p); AccessibilityInfo.announceForAccessibility(`${themeLabels[p]} theme selected`); }} right={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><Swatch pref={p} />{preference === p ? <Icon name="checkmark-circle" size={22} color="primary" /> : <View style={{ width: 22 }} />}</View>} accessibilityHint={preference === p ? undefined : 'Applies this theme'} />
         ))}
       </ListGroup>
       <AppText variant="footnote" color="textMuted">

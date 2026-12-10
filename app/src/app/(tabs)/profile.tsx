@@ -7,6 +7,7 @@ import { AppText, Badge, Button, Card, ListGroup, ListItem, Screen } from '@/com
 import { useAuth } from '@/features/auth/auth-context';
 import { useActiveExamId, useConfig, useEntitlements, useExams } from '@/features/data/hooks';
 import { APP_VERSION } from '@/lib/env';
+import { doctorName } from '@/lib/format';
 import { themeLabels, useTheme, useThemePreference } from '@/theme';
 
 export default function Profile() {
@@ -36,7 +37,7 @@ export default function Profile() {
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: t.spacing.sm }}>
             <AppText variant="headline" numberOfLines={1} style={{ flexShrink: 1 }}>
-              Dr. {student?.name || 'Student'}
+              {doctorName(student?.name)}
             </AppText>
             {ent?.hasFullAccess && <Badge label="Premium" tone="premium" />}
           </View>

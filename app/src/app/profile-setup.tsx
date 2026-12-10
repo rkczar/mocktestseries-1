@@ -33,7 +33,7 @@ export default function ProfileSetup() {
       <AppText variant="body" color="textMuted">
         Your name appears on your results and the leaderboard.
       </AppText>
-      <TextField label="Full name" value={name} onChangeText={setName} autoComplete="name" textContentType="name" autoCapitalize="words" placeholder="Dr. Your Name" error={error} returnKeyType="done" onSubmitEditing={save} />
+      <TextField label="Full name" value={name} onChangeText={setName} autoComplete="name" textContentType="name" autoCapitalize="words" placeholder="Your full name" error={error} returnKeyType="done" onSubmitEditing={save} />
       <Button label="Continue" size="lg" fullWidth loading={busy} onPress={save} />
       <Button label="Sign out" variant="ghost" onPress={signOut} style={{ borderWidth: 0 }} />
     </Screen>

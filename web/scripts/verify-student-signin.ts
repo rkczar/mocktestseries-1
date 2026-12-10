@@ -168,8 +168,42 @@ async function main() {
         ["Dr. A. K. Sharma", "Dr. A. K. Sharma"],
         ["O\u2019Brien-Rao", "O\u2019Brien-Rao"],
         ["\u200d\u200d", null],
+        // QA22-N1: stray joiners deleted; Malayalam old-style chillu (virama + ZWJ at word end) kept.
+        ["\u200dRavi\u200d \u200d", "Ravi"],
+        ["A\u200dB Kumar", "A\u200dB Kumar"],
+        ["Ravi\u200c\u200d Kumar", "Ravi Kumar"],
+        ["അന്\u200dവര്\u200d സാദത്ത്", "അന്\u200dവര്\u200d സാദത്ത്"],
+        ["അൻവർ", "അൻവർ"],
+        ["রবীন্দ্রনাথ ঠাকুর", "রবীন্দ্রনাথ ঠাকুর"],
+        // QA22-N2: lone surrogates and Hangul fillers refused, not stored as U+FFFD.
+        ["Rahul\uD800", null],
+        ["\uDC00Asha", null],
+        ["Asha\u3164", null],
+        // QA22-N3: NFD and NFC spellings store the same NFC bytes; length counts code points.
+        ["Jose\u0301 Go\u0301mez", "Jos\u00e9 G\u00f3mez"],
+        ["\u{20000}".repeat(41), "\u{20000}".repeat(41)],
+        ["\u{20000}".repeat(81), null],
       ];
       for (const [input, want] of cases) check(`QA21-F1: name ${JSON.stringify(input)} → ${JSON.stringify(want)}`, normalizeStudentName(input) === want, normalizeStudentName(input));
+      // QA23-F5: the single-pass joiner rule equals the old repeat-until-stable loop on every string of up to
+      // 5 symbols over {Latin letter, Devanagari letter, virama, Malayalam chillu, ZWJ, ZWNJ, space}, with valid prefixes.
+      const looped = (raw: string) => {
+        let t = raw.normalize("NFC").replace(/\p{Cc}/gu, " ").replace(/(?![\u200c\u200d])\p{Cf}/gu, ""), prev;
+        do { prev = t; t = t.replace(/(?<![\p{L}\p{M}])[\u200c\u200d]|(?<=\p{L})[\u200c\u200d](?![\p{L}\p{M}])/gu, ""); } while (t !== prev);
+        t = t.replace(/\s+/g, " ").trim();
+        const n = [...t].length;
+        return n < 2 || n > 80 || (t.match(/\p{L}/gu)?.length ?? 0) < 2 ? null : t;
+      };
+      const alphabet = ["A", "\u0915", "\u094d", "\u0d7b", "\u200d", "\u200c", " "];
+      let all = [""], tried = 0, diff: string | null = null;
+      for (let len = 1; len <= 5 && !diff; len++) {
+        all = all.flatMap((p) => alphabet.map((a) => p + a));
+        for (const body of all) for (const w of [body, `Ravi ${body}`, `${body} Kumar`]) {
+          tried++;
+          if (normalizeStudentName(w) !== looped(w)) { diff = w; break; }
+        }
+      }
+      check(`QA23-F5: single-pass joiner rule == looped rule on ${tried} strings`, diff === null, diff && JSON.stringify(diff));
     }
     {
       const c = await config();

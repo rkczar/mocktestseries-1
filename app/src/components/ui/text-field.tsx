@@ -13,7 +13,7 @@ export const TextField = forwardRef<TextInputInstance, TextInputProps & { label:
       <AppText variant="footnote" color="textMuted" weight="500">
         {label}
       </AppText>
-      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: t.layout.controlHeight, borderRadius: t.radius.md, borderWidth: focused || error ? 2 : 1, borderColor: error ? t.colors.danger : focused ? t.colors.primary : t.colors.borderStrong, backgroundColor: t.colors.card, paddingHorizontal: t.spacing.md - (focused || error ? 1 : 0), gap: t.spacing.sm }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: t.layout.controlHeight, borderRadius: t.radius.md, borderWidth: focused || error ? 2 : 1, borderColor: error ? t.colors.danger : focused ? t.colors.primary : t.colors.inputBorder, backgroundColor: t.colors.card, paddingHorizontal: t.spacing.md - (focused || error ? 1 : 0), gap: t.spacing.sm }}>
         {prefix ? <AppText variant="body" color="textMuted">{prefix}</AppText> : null}
         <TextInput
           ref={ref}

@@ -16,3 +16,10 @@ export function fmtDuration(seconds: number | null | undefined) {
 }
 
 export const KIND_LABEL: Record<TestKind, string> = { MOCK: 'Full Mock', SUBJECT: 'Subject Test', PYQ: 'PYQ', LIVE: 'Live CBT' };
+
+/** "Dr. <name>" for the profile header; a stored name already starting with "Dr"/"Dr." + space or dot is shown as is (QA23-F1). */
+export function doctorName(name: string | null | undefined): string {
+  const n = (name ?? '').trim();
+  if (!n) return 'Dr. Student';
+  return /^dr(?:\.|\s|$)/i.test(n) ? n : `Dr. ${n}`;
+}

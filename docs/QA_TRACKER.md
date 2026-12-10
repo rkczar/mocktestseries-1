@@ -66,16 +66,25 @@ Reports: `/root/mts-evidence/mobile-dev/qa*/`. Status: OPEN, FIXED (awaiting ind
 | QA20-F6 | P3 | verify-mobile-api.ts: 4 no-explicit-any lint errors | OPEN (also in HEAD) |
 | STITCH-A11Y-1 | P1 | VoiceOver could not reach Switch/Remove inside list rows (`list-item.tsx`) | FIXED: `accessible={!right}`; QA22 confirmed in code; real VoiceOver/TalkBack check still needed (D17) |
 | STITCH-TOUCH-1 | P2 | Segmented tabs 40 pt high | FIXED: 44 pt |
-| STITCH-CONTRAST-1 | P2 | Input/OTP-box/switch-track borders 1.59–1.75:1 (< 3:1) in the 4 themes | OPEN: needs an `inputBorder` token per theme (Stitch design pass) |
-| STITCH-THEME-A11Y | P2 | Selected theme not announced (`settings/appearance.tsx:70`) | OPEN |
+| STITCH-CONTRAST-1 | P2 | Input/OTP-box/switch-track borders 1.59–1.75:1 (< 3:1) in the 4 themes | FIXED 2026-12-10 (Step 3): new `inputBorder` token per theme (light #858C88, dark #6B7A72, midnight #6E6E6E, mono #858585; 3.2–4.3:1 on card/background/surface) for TextField, OTP boxes, Switch off-track; theme.test.ts asserts ≥ 3:1 — QA23 PASS WITH FIXES |
+| STITCH-THEME-A11Y | P2 | Selected theme not announced (`settings/appearance.tsx:70`) | FIXED 2026-12-10 (Step 3): `announceForAccessibility("<Theme> theme selected")` + `accessibilityState.selected` on theme rows (ListItem `selected` prop); real TalkBack/VoiceOver check = AUTH_DEVICE_TEST_KIT D20 — QA23 PASS WITH FIXES |
 | STITCH-P3 | P3 | Placeholder contrast 3.22–4.43:1; Google button not in Google colours; small Terms/Privacy targets; Android keyboard may cover buttons; Verify → Create account leaves 2 Login screens in the stack; profile name rules differ in the app | OPEN — /root/mts-evidence/mobile-dev/stitch-auth/STITCH-AUTH-AUDIT.md |
 | QA21-F1 | P2 | Name rule turned ZWJ/ZWNJ into spaces, splitting Indic names | FIXED: ZWJ/ZWNJ kept, other format characters deleted; 7 checks (signin suite 51/0); QA22 PASS — Hindi/Bengali/Malayalam stored byte-exact on all 4 paths |
 | QA21-F2 | P2 | Website password Create Account skipped the name rule (NUL → 500, invisible names stored) | FIXED: registerSchema uses normalizeStudentName; QA22 PASS over HTTP (NUL → name error, not 500) |
 | QA21-F6 | P2 | App lets students rename themselves (PATCH /me, settings/account.tsx); the website forbids it | OWNER DECISION |
 | QA21-F4 | P3 | Server name error shown under the Mobile field | FIXED + jest |
 | QA21-F3/F5 | P3 | Double space-collapse in account.ts; Hangul filler / private-use characters still accepted in names | OPEN |
-| QA22-N1 | P3 | ZWJ/ZWNJ kept even outside words (`web/lib/student-name.ts:11`): a name can carry invisible characters | OPEN — keep them only between letters/marks |
-| QA22-N2 | P3 | Unpaired surrogate stored as U+FFFD instead of rejected | OPEN |
-| QA22-N3 | P3 | No Unicode NFC normalisation (NFD/NFC spellings stored differently); length counted in UTF-16 units | OPEN |
-| QA22-N4 | P3 | `auth-signup.test.tsx:91-103` (QA21-F4 test) still passes with the fix disabled; QA22's stronger test in qa22/ | OPEN — adopt it |
-| QA22-N5 | P3 | Google sign-up names (`web/lib/student-lifecycle.ts:375`) skip the shared name rule | OPEN |
+| QA22-N1 | P3 | ZWJ/ZWNJ kept even outside words (`web/lib/student-name.ts:11`): a name can carry invisible characters | FIXED 2026-12-10 (Step 3): joiners kept only between letters/marks or after a mark at a word end (Malayalam old-style chillu, Hindi half forms); deleted elsewhere; verify cases — QA23 PASS WITH FIXES |
+| QA22-N2 | P3 | Unpaired surrogate stored as U+FFFD instead of rejected | FIXED 2026-12-10 (Step 3): lone surrogates and Hangul fillers (U+115F/1160/3164/FFA0) refused; closes QA21-F5 for these — QA23 PASS WITH FIXES |
+| QA22-N3 | P3 | No Unicode NFC normalisation (NFD/NFC spellings stored differently); length counted in UTF-16 units | FIXED 2026-12-10 (Step 3): `normalize("NFC")` first; length in code points; existing stored names are not rewritten — QA23 PASS WITH FIXES |
+| QA22-N4 | P3 | `auth-signup.test.tsx:91-103` (QA21-F4 test) still passes with the fix disabled; QA22's stronger test in qa22/ | FIXED 2026-12-10 (Step 3): `app/src/__tests__/auth-name-field.test.tsx` (QA22's test, `within(nameField)`); mutation of login.tsx:59 → 2 FAIL (step3/mutation-N4.log) — QA23 PASS WITH FIXES |
+| QA22-N5 | P3 | Google sign-up names (`web/lib/student-lifecycle.ts:375`) skip the shared name rule | FIXED 2026-12-10 (Step 3): Google sign-up stores `normalizeStudentName(name) ?? "Student"` (student-lifecycle.ts; website + app share it); 2 verify checks — QA23 PASS WITH FIXES |
+| DR-DUP | P3 | Profile showed "Dr. Dr. Name" when the student typed "Dr." (setup placeholder suggested it) | FIXED 2026-12-10 (Step 3): profile adds "Dr." only when the name does not start with "Dr"/"Dr."; placeholder "Your full name" — QA23 PASS WITH FIXES |
+| QA23-F1 | P3 | "Dr.Sharma" (no space) showed "Dr. Dr.Sharma" | FIXED: `doctorName()` in `app/src/lib/format.ts` (`/^dr(?:\.|\s|$)/i`), `doctor-name.test.ts` (19 cases) — QA24 CLOSED |
+| QA23-F2 | P3 | Theme announcement may be cut off by the re-render (iOS) or double "selected" (TalkBack); re-tapping announces again; no test | OPEN — radio role/checked like `attempt-setup.tsx`; device D20 |
+| QA23-F3 | P3 | Contrast claim covers inputs/OTP/Switch only (answer options ~1.2:1, allowed); test omits `elevated` (light 3.004) ; iOS Switch off-track fill unchecked | OPEN |
+| QA23-F4 | P3 | Other invisibles still accepted (U+034F, FE00–FE0F, U+2800, U+17B4/5, U+180B–D, U+FFFC, ZWJ between Latin letters) | OPEN — strip Default_Ignorable except script-needed joiners |
+| QA23-F5 | P3 | Redundant joiner loop in `student-name.ts` | FIXED: single pass; verify-student-signin proves equality with the loop on 58,821 strings — QA24 CLOSED |
+| QA23-F6 | P3 | Existing stored names keep hidden chars / "Dr. Dr." until edited | OPEN — document; backfill only with owner approval |
+| QA23-F7 | P3 | Author eslint log predated the last edit | CLOSED — re-run after final edit: same 4 pre-existing errors (step3/web-eslint-final.log) |
+| QA24-F1 | P4 | Profile avatar initial uses `charAt(0)`: half of a non-BMP letter; stored "Dr. Sharma" shows "D" (`(tabs)/profile.tsx:34`, pre-existing) | OPEN |

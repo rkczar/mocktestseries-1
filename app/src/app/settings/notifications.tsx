@@ -64,7 +64,7 @@ export default function NotificationSettings() {
           title="Push notifications"
           subtitle="Announcements, live test reminders, results and Premium updates"
           chevron={false}
-          right={<Switch value={on} onValueChange={toggle} disabled={busy} trackColor={{ true: t.colors.primary, false: t.colors.borderStrong }} accessibilityLabel="Push notifications" />}
+          right={<Switch value={on} onValueChange={toggle} disabled={busy} trackColor={{ true: t.colors.primary, false: t.colors.inputBorder }} accessibilityLabel="Push notifications" />}
         />
       </ListGroup>
       {on && (
@@ -81,7 +81,7 @@ export default function NotificationSettings() {
                   value={prefs.data?.[c.key] ?? true}
                   onValueChange={(v) => updatePrefs.mutate({ [c.key]: v })}
                   disabled={!prefs.data}
-                  trackColor={{ true: t.colors.primary, false: t.colors.borderStrong }}
+                  trackColor={{ true: t.colors.primary, false: t.colors.inputBorder }}
                   accessibilityLabel={c.title}
                 />
               }

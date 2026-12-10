@@ -542,6 +542,13 @@ async function main() {
     const gOk = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-3`, email: okEmail, email_verified: true, name: "G Verify" }), device: device(insG) } });
     if (gOk.body.student?.id) createdStudents.push(gOk.body.student.id);
     check("google: valid token → signed in (new account)", gOk.status === 200 && gOk.body.isNewStudent === true && !!gOk.body.tokens?.accessToken, gOk.body);
+    // QA22-N5: Google sign-up names pass the shared student-name rule (hidden characters removed; invalid → "Student").
+    for (const [i, raw, want] of [["n5a", "\u202eG\u200b Name\u0007", "G Name"], ["n5b", "\u200b\u200b", "Student"]] as const) {
+      const g = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-${i}`, email: `verify-g-${i}-${RUN}@example.test`, email_verified: true, name: raw }), device: device(insG) } });
+      if (g.body.student?.id) createdStudents.push(g.body.student.id);
+      const stored = g.body.student?.id ? (await prisma.student.findUnique({ where: { id: g.body.student.id }, select: { name: true } }))?.name : undefined;
+      check(`QA22-N5: Google name ${JSON.stringify(raw)} stored as ${JSON.stringify(want)}`, g.status === 200 && stored === want, { status: g.status, stored });
+    }
     setGoogleKeySetForTests(null);
 
     // ── Premium / store / push ───────────────────────────────────────────

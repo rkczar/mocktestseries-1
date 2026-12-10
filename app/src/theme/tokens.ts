@@ -16,6 +16,7 @@ export interface ColorTokens {
   textSubtle: string; // placeholders, disabled (decorative only — not for essential text)
   border: string;
   borderStrong: string;
+  inputBorder: string; // unfocused input/OTP boundaries + Switch off-track: >= 3:1 on card and background (WCAG 1.4.11)
   primary: string; // brand action
   onPrimary: string;
   primarySoft: string; // tinted backgrounds for selected chips, banners
@@ -44,6 +45,7 @@ const light: ColorTokens = {
   textSubtle: '#8A918D',
   border: '#E2E5E3',
   borderStrong: '#C9CECB',
+  inputBorder: '#858C88',
   primary: '#008209',
   onPrimary: '#FFFFFF',
   primarySoft: '#E5F3E6',
@@ -72,6 +74,7 @@ const dark: ColorTokens = {
   textSubtle: '#6F7873',
   border: '#24302A',
   borderStrong: '#34423A',
+  inputBorder: '#6B7A72',
   primary: '#3FC24A',
   onPrimary: '#04210A',
   primarySoft: '#123A1A',
@@ -101,6 +104,7 @@ const midnight: ColorTokens = {
   textSubtle: '#7A7A7A',
   border: '#262626',
   borderStrong: '#3D3D3D',
+  inputBorder: '#6E6E6E',
   primary: '#FFFFFF',
   onPrimary: '#000000',
   primarySoft: '#1F1F1F',
@@ -130,6 +134,7 @@ const mono: ColorTokens = {
   textSubtle: '#8F8F8F',
   border: '#E5E5E5',
   borderStrong: '#C7C7C7',
+  inputBorder: '#858585',
   primary: '#111111',
   onPrimary: '#FFFFFF',
   primarySoft: '#EFEFEF',

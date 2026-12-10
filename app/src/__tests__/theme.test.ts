@@ -27,3 +27,11 @@ describe.each(names)('%s theme contrast (WCAG AA)', (name) => {
 it('brand primary is #008209 in the light theme', () => {
   expect(palettes.light.primary).toBe('#008209');
 });
+
+// STITCH-CONTRAST-1: input, OTP-box and Switch off-track boundaries (WCAG 1.4.11 non-text >= 3:1).
+describe.each(names)('%s theme input boundary', (name) => {
+  const c = palettes[name];
+  it.each(['card', 'background', 'surface'] as const)('inputBorder on %s >= 3', (bg) => {
+    expect(contrastRatio(c.inputBorder, c[bg])).toBeGreaterThanOrEqual(3);
+  });
+});

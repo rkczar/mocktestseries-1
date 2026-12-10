@@ -6,7 +6,7 @@ import { useTheme, type ColorTokens } from '@/theme';
 import { Icon, type IconName } from './icon';
 import { AppText } from './text';
 
-export function ListItem({ title, subtitle, icon, iconColor = 'textMuted', right, onPress, destructive, accessibilityHint, chevron = !!onPress }: {
+export function ListItem({ title, subtitle, icon, iconColor = 'textMuted', right, onPress, destructive, accessibilityHint, selected, chevron = !!onPress }: {
   title: string;
   subtitle?: string | null;
   icon?: IconName;
@@ -15,6 +15,8 @@ export function ListItem({ title, subtitle, icon, iconColor = 'textMuted', right
   onPress?: () => void;
   destructive?: boolean;
   accessibilityHint?: string;
+  /** Radio-style rows (theme picker): screen readers announce "selected". */
+  selected?: boolean;
   chevron?: boolean;
 }) {
   const t = useTheme();
@@ -44,6 +46,7 @@ export function ListItem({ title, subtitle, icon, iconColor = 'textMuted', right
       accessibilityRole="button"
       accessibilityLabel={[title, subtitle].filter(Boolean).join(', ')}
       accessibilityHint={accessibilityHint}
+      accessibilityState={selected === undefined ? undefined : { selected }}
       style={({ pressed }) => [style, pressed && { backgroundColor: t.colors.elevated }]}>
       {content}
     </Pressable>

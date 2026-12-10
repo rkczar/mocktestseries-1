@@ -42,12 +42,13 @@ Gate 4 is counted only where a QA report covers that area. Gate 4 counts only a 
 | M3 | Module QA + fixes + tests for B, C, E, G | Done (95da342) |
 | M4 | Push pipeline + formula rendering (DEV-2) + Stitch exam/profile screens | DONE (ef4ba70, f1c4e32, 718fc45). Push-blocker fixes, Google Sign-In fixes, Stitch Review + Alerts: QA17 PASS, awaiting commit. Real delivery needs FCM/APNs |
 | M4b | Auth hardening: AUTH-SHARED, Create Account with name, sign-up gates, name sanitising, permanent signin suite | Done: AUTH-SHARED 92b4c41 + auth hardening commit (QA22 PASS WITH FIXES); real-device sign-in = AUTH-DEVICE (M5) |
+| M4c | Step 3 quality hardening: input-border contrast (4 themes), theme announcement, "Dr." duplication, QA22-N1–N5 | Done (Step 3 commit; QA23 PASS WITH FIXES, F1+F5 fixed, QA24 PASS); app jest 395, tsc/lint 0; web tsc 0; verify-mobile-api 205/0; verify-student-signin 64/0; reports `/root/mts-evidence/mobile-dev/qa23/`, `qa24/` |
 | M5 | Staging host + first EAS builds + real-device test pass (incl. DEV-1, AUTH-DEVICE) | Plan + approval checklist ready (STAGING_PLAN.md, RELEASE_CHECKLIST.md S1–S12); blocked: owner approvals, EXPO_TOKEN, devices |
 | M6 | Store purchases (Play Billing / Apple IAP) | Blocked: owner decisions D1–D7 |
 | M7 | Release prep: prod migration, website deploy, api.mocktestseries.in | Blocked: owner approval |
 | M8 | Store submission (internal track / TestFlight first) | Blocked: Apple + Play accounts |
 
-Totals: 10 milestones. Done 6 (M0–M4b), remaining 4 (M5–M8, all blocked on the owner).
+Totals: 11 milestones. Done 7 (M0–M4c), remaining 4 (M5–M8, all blocked on the owner).
 
 ## Build readiness
 - **Android (APK/AAB):** app config and EAS profiles are ready; jest, tsc and lint pass. Not buildable yet: needs EXPO_TOKEN + `eas init`, and Play Console for an AAB. The VPS cannot build locally (no SDK).

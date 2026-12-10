@@ -4,6 +4,7 @@ import { maskEmail, maskPhone } from "@/lib/pii-mask";
 import { nextStudentId } from "@/lib/student-id";
 import { ensureDefaultExamEnrollmentSafely } from "@/lib/default-enrollment";
 import { assertPlatformOpen } from "@/lib/platform-controls";
+import { normalizeStudentName } from "@/lib/student-name";
 
 /**
  * Student account lifecycle — the single implementation of account-deletion
@@ -371,7 +372,7 @@ export async function resolveGoogleStudent(input: {
 
   const studentId = await nextStudentId();
   const created = await prisma.student.create({
-    data: { studentId, name: input.name ?? "Student", email, authProvider: StudentAuthProvider.GOOGLE },
+    data: { studentId, name: normalizeStudentName(input.name) ?? "Student", email, authProvider: StudentAuthProvider.GOOGLE },
   });
   await prisma.studentProfile.create({ data: { studentId: created.id, photoUrl: input.picture ?? undefined } });
   await prisma.studentOAuthAccount.create({
