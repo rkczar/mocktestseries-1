@@ -99,7 +99,7 @@ describe('Home', () => {
     expect(screen.getByText('Welcome, Doctor')).toBeTruthy();
     expect(screen.getByText('Asha Verma')).toBeTruthy();
     expect(await screen.findByText('42')).toBeTruthy();
-    expect(screen.getByText('68%')).toBeTruthy();
+    expect(screen.getByText('68.4%')).toBeTruthy();
     expect(screen.getByText('Full Mock 3')).toBeTruthy();
     expect(screen.getByText('Free trial available')).toBeTruthy();
     await fireEvent.press(screen.getByText('Full Mock 3'));

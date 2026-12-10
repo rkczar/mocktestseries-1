@@ -31,5 +31,16 @@ Reports: `/root/mts-evidence/mobile-dev/qa*/`. Status: OPEN, FIXED (awaiting ind
 | QA8-5 | P3 | Misplaced doc comment in engine.ts | FIXED 2026-12-10 |
 | QA9-1 | P3 | MOBILE_API.md said the client keeps "the winner's" pair | FIXED 2026-12-10 (docs) |
 | QA9-2 | P3 | A refresh 409 shows as "offline" in the exam banner / error screen though the server answered | OPEN (cosmetic) |
+| QA10-P1a | P1 | Subject Tests could not start (no examId/count) | FIXED 2026-12-10 — QA11 PASS |
+| QA10-P1b | P1 | Live CBT had no Enroll; start failed | FIXED 2026-12-10 — QA11 PASS |
+| QA10-P2a | P2 | Result screen ignored review.available | FIXED 2026-12-10 — QA11 PASS |
+| QA10-P2b | P2 | No Exam/Practice mode choice | FIXED 2026-12-10 — QA11 PASS |
+| QA10-P2c | P2 | Review dropped rich/Match/Hindi | FIXED 2026-12-10 (formulas shown as TeX text) — QA11 PASS |
+| QA10-P2d | P2 | Study streak differed from the website | FIXED 2026-12-10 — QA11 PASS |
+| QA11-1 | P2 | Dashboard ran the whole web dashboard + analytics (~78 queries/load) + double fetch | FIXED 2026-12-10 (`computeStudyStreak` exported, accuracy groupBy; dashboard waits for exams; 78 → 48 queries) — QA12 PASS |
+| QA11-P3 | P3 | 11 items in /root/mts-evidence/mobile-dev/qa11/QA11-REPORT.md (rich-text entity throw, held Live accuracy on Home, cross-subject topic 500, raw float scores, "Dr." strings, …) | OPEN |
+| QA12-1 | P3 | `analyticsAccuracy` copies the web formula and could drift (verify catches a mismatch) | OPEN |
+| QA12-2 | P3 | Stale doc comment on getDashboard | FIXED 2026-12-10 |
+| DEV-2 | — | Typeset formulas (KaTeX via react-native-webview) in exam + review | WAITING owner decision |
 | DEV-1 | — | Real-device sleep/resume timer test (Android + iOS, screen off 10+ min, online and offline) | WAITING for devices |
 | QA3-8/9/10 | P3 | Accepted in QA3 | OPEN (accepted) |

@@ -105,8 +105,30 @@ export default function Result() {
       </View>
 
       <View style={{ gap: t.spacing.sm }}>
-        <Button label="Review answers" size="lg" fullWidth icon="document-text-outline" onPress={() => router.push(`/results/${attemptId}/review`)} />
-        {testKind && testId ? <Button label="Leaderboard" icon="trophy-outline" variant="secondary" fullWidth onPress={() => router.push({ pathname: '/leaderboard', params: { testKind, testId } })} /> : null}
+        {/* Same as the web result page (getAttemptReviewAccess + held key): paywall, held, or open. */}
+        {r.review.reason === 'PREMIUM_REQUIRED' ? (
+          <>
+            <Button label="Unlock Answer Review" size="lg" fullWidth icon="lock-open-outline" onPress={() => router.push('/premium')} />
+            <AppText variant="footnote" color="textMuted" style={{ textAlign: 'center' }}>
+              Answer review for this test needs Premium access. Your score and result summary stay available.
+            </AppText>
+          </>
+        ) : (
+          <>
+            <Button label="Review answers" size="lg" fullWidth icon="document-text-outline" disabled={!r.review.available} onPress={() => router.push(`/results/${attemptId}/review`)} />
+            {r.review.available ? null : (
+              <AppText variant="footnote" color="textMuted" style={{ textAlign: 'center' }}>
+                Answer review will be available once results are published.
+              </AppText>
+            )}
+          </>
+        )}
+        {testKind && testId ? (
+          <>
+            <Button label="Practice again" icon="refresh-outline" variant="secondary" fullWidth onPress={() => router.push({ pathname: '/test/[kind]/[id]', params: { kind: testKind, id: testId } })} />
+            <Button label="Leaderboard" icon="trophy-outline" variant="secondary" fullWidth onPress={() => router.push({ pathname: '/leaderboard', params: { testKind, testId } })} />
+          </>
+        ) : null}
       </View>
 
       {r.subjects.length > 0 && (

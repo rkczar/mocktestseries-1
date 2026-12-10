@@ -1,6 +1,6 @@
 /** Typed React Query hooks over the mobile API v1 contract. */
 import type {
-  AttemptsResponse, ConfigResponse, DashboardResponse, DevicesResponse, EntitlementsResponse, ExamsResponse, LeaderboardResponse,
+  AttemptsResponse, ConfigResponse, EnrollResponse, DashboardResponse, DevicesResponse, EntitlementsResponse, ExamsResponse, LeaderboardResponse,
   MeResponse, NotificationsResponse, PlansResponse, ResultResponse, ReviewResponse, TestDetailResponse, TestKind, TestsResponse,
 } from '@mts/api-contracts';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,8 +28,9 @@ const qs = (o: Record<string, string | null | undefined>) => {
   return s ? `?${s}` : '';
 };
 
-export const useDashboard = (examId: string | null) =>
-  useQuery({ queryKey: ['dashboard', examId], queryFn: ({ signal }) => apiFetch<DashboardResponse>(`/dashboard${qs({ examId })}`, { signal }) });
+/** `enabled` = false until the exam list has loaded, so a cold start fetches once (with the real examId), not twice. */
+export const useDashboard = (examId: string | null, enabled = true) =>
+  useQuery({ queryKey: ['dashboard', examId], queryFn: ({ signal }) => apiFetch<DashboardResponse>(`/dashboard${qs({ examId })}`, { signal }), enabled });
 
 export const useTests = (examId: string | null, kind: TestKind) =>
   useQuery({ queryKey: ['tests', examId, kind], queryFn: ({ signal }) => apiFetch<TestsResponse>(`/tests${qs({ examId, kind })}`, { signal }), enabled: !!examId });
@@ -92,5 +93,14 @@ export function useSetActiveExam() {
       qc.invalidateQueries({ queryKey: ['tests'] });
       qc.invalidateQueries({ queryKey: ['attempts'] });
     },
+  });
+}
+
+/** Live CBT enrollment (POST /tests/LIVE/:id/enroll); never starts an attempt. Refreshes the detail + list. */
+export function useEnrollLiveTest(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch<EnrollResponse>(`/tests/LIVE/${encodeURIComponent(id)}/enroll`, { method: 'POST', body: {} }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ['test', 'LIVE', id] }), qc.invalidateQueries({ queryKey: ['tests'] })]),
   });
 }

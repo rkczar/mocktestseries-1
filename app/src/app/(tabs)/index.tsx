@@ -7,7 +7,8 @@ import { useAuth } from '@/features/auth/auth-context';
 import { useActiveExamId, useDashboard, useExams } from '@/features/data/hooks';
 import { AttemptRow } from '@/features/home/attempt-row';
 import { PremiumCard } from '@/features/home/premium-card';
-import { KIND_LABEL, fmtPercent } from '@/lib/format';
+import { WeakTopics } from '@/features/home/weak-topics';
+import { KIND_LABEL } from '@/lib/format';
 import { useTheme } from '@/theme';
 
 const SERIES: { kind: TestKind; label: string; icon: IconName; hint: string }[] = [
@@ -17,6 +18,9 @@ const SERIES: { kind: TestKind; label: string; icon: IconName; hint: string }[] 
   { kind: 'LIVE', label: 'Live CBT', icon: 'radio-outline', hint: 'Scheduled all-India tests' },
 ];
 
+/** Web dashboard style: one decimal, dash when there is no data yet. */
+const fmtFixed = (n: number | null | undefined, unit = '') => (n == null ? '—' : `${n.toFixed(1)}${unit}`);
+
 const COUNTDOWN_CAPTION: Record<Countdown['status'], string> = { UPCOMING: 'Days left', TODAY: 'Today', PAST: 'Exam over', TBA: 'Date TBA', POSTPONED: 'Postponed' };
 
 export default function Home() {
@@ -24,7 +28,7 @@ export default function Home() {
   const { student } = useAuth();
   const exams = useExams();
   const examId = useActiveExamId();
-  const dash = useDashboard(examId);
+  const dash = useDashboard(examId, !exams.isPending);
   const d = dash.data;
   const exam = d?.exam ?? exams.data?.exams.find((e) => e.id === examId) ?? null;
   const inProgress = d?.recent.find((a) => a.status === 'IN_PROGRESS');
@@ -89,11 +93,19 @@ export default function Home() {
             </Card>
           )}
 
+          {/* Same figures and labels as the web Student Dashboard; streak and accuracy span all exams there too. */}
           <View style={{ flexDirection: 'row', gap: t.spacing.md }}>
-            <StatTile icon="flame-outline" tone="warning" label="Day streak" value={String(d.stats.streakDays)} />
+            <StatTile icon="flame-outline" tone="warning" label="Study streak (all exams)" value={`${d.stats.streakDays}d`} />
             <StatTile icon="checkmark-done-outline" label="Tests completed" value={String(d.stats.testsCompleted)} />
-            <StatTile icon="locate-outline" tone="info" label="Accuracy" value={fmtPercent(d.stats.accuracyPercent)} />
+            <StatTile icon="locate-outline" tone="info" label="Accuracy (all exams)" value={fmtFixed(d.stats.accuracyPercent, '%')} />
           </View>
+          {d.stats.mcqSolvedToday !== undefined && (
+            <View style={{ flexDirection: 'row', gap: t.spacing.md }}>
+              <StatTile icon="checkmark-circle-outline" tone="success" label="MCQs solved today" value={String(d.stats.mcqSolvedToday)} />
+              <StatTile icon="list-outline" label="Questions attempted" value={String(d.stats.questionsAttempted ?? 0)} />
+              <StatTile icon="bar-chart-outline" tone="info" label="Average score" value={fmtFixed(d.stats.averageScore)} />
+            </View>
+          )}
 
           {inProgress ? (
             <Card accessibilityLabel={`In progress: ${inProgress.title}`}>
@@ -113,6 +125,8 @@ export default function Home() {
           ) : null}
 
           <PremiumCard premium={d.premium} />
+
+          {d.weakTopics && <WeakTopics topics={d.weakTopics} />}
         </>
       ) : null}
 

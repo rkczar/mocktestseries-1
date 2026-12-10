@@ -1,4 +1,4 @@
-import type { AskAiResponse, ReviewQuestion } from '@mts/api-contracts';
+import type { AskAiResponse, RichAsset, ReviewQuestion } from '@mts/api-contracts';
 import { useMutation } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { memo } from 'react';
@@ -8,6 +8,15 @@ import { AppText, Badge, Button, Card, Icon, errorMessage, type Tone } from '@/c
 import { apiFetch } from '@/lib/api';
 import { useTheme } from '@/theme';
 
+import { mediaUri, renderedText, richHtmlToText } from './rich-text';
+
+export type Lang = 'en' | 'hi';
+
+const Assets = ({ assets }: { assets: RichAsset[] }) =>
+  assets.map((a) => (
+    <Image key={a.url} source={mediaUri(a.url)} style={{ width: '100%', aspectRatio: a.width && a.height ? a.width / a.height : 16 / 9 }} contentFit="contain" accessibilityLabel={a.alt || 'Figure'} />
+  ));
+
 const STATUS: Record<ReviewQuestion['status'], { label: string; tone: Tone }> = {
   CORRECT: { label: 'Correct', tone: 'success' },
   INCORRECT: { label: 'Incorrect', tone: 'danger' },
@@ -15,8 +24,14 @@ const STATUS: Record<ReviewQuestion['status'], { label: string; tone: Tone }> = 
   WITHDRAWN: { label: 'Withdrawn', tone: 'warning' },
 };
 
-export const ReviewQuestionCard = memo(function ReviewQuestionCard({ q, attemptId, askAi }: { q: ReviewQuestion; attemptId: string; askAi: boolean }) {
+export const ReviewQuestionCard = memo(function ReviewQuestionCard({ q, attemptId, askAi, lang = 'en' }: { q: ReviewQuestion; attemptId: string; askAi: boolean; lang?: Lang }) {
   const t = useTheme();
+  // Same content as the exam: Hindi when chosen (and present), rich (formula) html when the question has it.
+  const hi = lang === 'hi' ? q.hi : undefined;
+  const rich = hi ? hi.rich : q.rich;
+  const text = rich ? richHtmlToText(rich.textHtml) : hi?.text || q.text;
+  const optText = (label: string, fallback: string) => (rich?.optionHtml[label] ? richHtmlToText(rich.optionHtml[label]) : hi?.options[label] || fallback);
+  const explanation = q.explanationRich ? renderedText(q.explanationRich.body) : q.explanation;
   const correct = new Set(q.correctLabels ?? [q.correctLabel]);
   const chosen = new Set(q.selectedLabels ?? (q.selected ? [q.selected] : []));
   const ai = useMutation({ mutationFn: () => apiFetch<AskAiResponse>('/ai/explain', { method: 'POST', body: { attemptId, questionId: q.questionId } }) });
@@ -31,9 +46,32 @@ export const ReviewQuestionCard = memo(function ReviewQuestionCard({ q, attemptI
         <Badge label={STATUS[q.status].label} tone={STATUS[q.status].tone} />
       </View>
       <AppText variant="question" selectable>
-        {q.text}
+        {text}
       </AppText>
-      {q.imageUrl ? <Image source={q.imageUrl} style={{ width: '100%', aspectRatio: 16 / 9 }} contentFit="contain" accessibilityLabel="Question figure" /> : null}
+      {q.imageUrl ? <Image source={mediaUri(q.imageUrl)} style={{ width: '100%', aspectRatio: 16 / 9 }} contentFit="contain" accessibilityLabel="Question figure" /> : null}
+      {q.rich ? <Assets assets={q.rich.assets.filter((a) => !a.optionLabel)} /> : null}
+      {q.match
+        ? (
+            [
+              ['List I', q.match.listI],
+              ['List II', q.match.listII],
+            ] as const
+          ).map(([title, items]) => (
+            <View key={title} style={{ gap: t.spacing.xs }}>
+              <AppText variant="caption" color="textMuted" weight="700">
+                {title}
+              </AppText>
+              {items.map((it) => (
+                <View key={it.key} style={{ gap: t.spacing.xs }}>
+                  <AppText variant="question" selectable>
+                    {it.key}. {renderedText(it.body)}
+                  </AppText>
+                  <Assets assets={it.assets} />
+                </View>
+              ))}
+            </View>
+          ))
+        : null}
       <View style={{ gap: t.spacing.sm }}>
         {q.options.map((o) => {
           const isCorrect = correct.has(o.label);
@@ -44,28 +82,32 @@ export const ReviewQuestionCard = memo(function ReviewQuestionCard({ q, attemptI
             <View
               key={o.label}
               accessible
-              accessibilityLabel={`Option ${o.label}: ${o.text}${isCorrect ? ', correct answer' : ''}${isChosen ? ', your answer' : ''}`}
+              accessibilityLabel={`Option ${o.label}: ${optText(o.label, o.text)}${isCorrect ? ', correct answer' : ''}${isChosen ? ', your answer' : ''}`}
               style={{ flexDirection: 'row', gap: t.spacing.md, padding: t.spacing.md, borderRadius: t.radius.md, borderWidth: 1, borderColor: border, backgroundColor: bg }}>
               <AppText variant="callout" weight="700" color={isCorrect ? 'success' : isChosen ? 'danger' : 'textMuted'}>
                 {o.label}
               </AppText>
               <View style={{ flex: 1, gap: t.spacing.xs }}>
-                <AppText variant="question">{o.text}</AppText>
-                {o.imageUrl ? <Image source={o.imageUrl} style={{ width: '100%', aspectRatio: 2 }} contentFit="contain" accessibilityLabel={`Option ${o.label} figure`} /> : null}
+                <AppText variant="question">{optText(o.label, o.text)}</AppText>
+                {o.imageUrl ? <Image source={mediaUri(o.imageUrl)} style={{ width: '100%', aspectRatio: 2 }} contentFit="contain" accessibilityLabel={`Option ${o.label} figure`} /> : null}
+                {q.rich ? <Assets assets={q.rich.assets.filter((a) => a.optionLabel === o.label)} /> : null}
               </View>
               {isCorrect ? <Icon name="checkmark-circle" color="success" /> : isChosen ? <Icon name="close-circle" color="danger" /> : null}
             </View>
           );
         })}
       </View>
-      {q.explanation ? (
+      {explanation || q.explanationRich?.assets.length ? (
         <View style={{ gap: t.spacing.xs, padding: t.spacing.md, borderRadius: t.radius.md, backgroundColor: t.colors.infoSoft }}>
           <AppText variant="caption" color="info" weight="700">
             EXPLANATION
           </AppText>
-          <AppText variant="question" selectable>
-            {q.explanation}
-          </AppText>
+          {explanation ? (
+            <AppText variant="question" selectable>
+              {explanation}
+            </AppText>
+          ) : null}
+          {q.explanationRich ? <Assets assets={q.explanationRich.assets} /> : null}
         </View>
       ) : null}
       {askAi && q.status !== 'WITHDRAWN' ? (

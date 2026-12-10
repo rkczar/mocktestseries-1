@@ -16,6 +16,7 @@ import type {
 import { prisma } from "@/lib/prisma";
 import {
   getActiveExamsCatalog,
+  computeStudyStreak,
   getDashboardPreviousYearPapers,
   getEnrolledExams,
   getExamScopedDashboardMetrics,
@@ -24,7 +25,6 @@ import {
   getScheduledMockTestsForStudent,
   getSubjectTestSetup,
   isStudentEnrolledInExam,
-  resultReleasedAttemptWhere,
 } from "@/lib/student-data";
 import { evaluateContentAccess, hasPaidPlanForEveryEnrolledExam, loadAccessContext, type AccessResult, type ContentDescriptor } from "@/lib/payments/access";
 import { examShortName, examStatusNote } from "@/lib/exam-editorial-facts";
@@ -256,36 +256,33 @@ function toCountdown(examDate: string | null, note: string | null): Countdown {
   }
 }
 
-/** Consecutive IST days (ending today or yesterday) with at least one answered question. */
-async function streakDays(studentId: string): Promise<number> {
-  const rows = await prisma.$queryRaw<{ d: string }[]>`
-    SELECT DISTINCT to_char(("answeredAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS d
-    FROM "Answer" WHERE "studentId" = ${studentId} AND "answeredAt" > now() - interval '90 days'`;
-  const days = new Set(rows.map((r) => r.d));
-  const ist = (ms: number) => new Date(ms + 330 * 60_000).toISOString().slice(0, 10);
-  let n = 0;
-  let t = Date.now();
-  if (!days.has(ist(t))) t -= 86_400_000; // today not practised yet: the streak may still be alive from yesterday
-  while (days.has(ist(t))) {
-    n++;
-    t -= 86_400_000;
-  }
-  return n;
+/** Accuracy exactly as web getStudentAnalytics (student scope, lib/student-data.ts): correct ÷ (correct + incorrect) over non-excluded answers. */
+async function analyticsAccuracy(studentId: string): Promise<number | null> {
+  const rows = await prisma.answer.groupBy({ by: ["isCorrect"], where: { studentId, isCorrect: { not: null }, statsExcludedAt: null }, _count: { _all: true } });
+  const correct = rows.find((r) => r.isCorrect === true)?._count._all ?? 0;
+  const incorrect = rows.find((r) => r.isCorrect === false)?._count._all ?? 0;
+  return correct + incorrect > 0 ? (correct / (correct + incorrect)) * 100 : null;
 }
 
+/** Same numbers as the web Student Dashboard and Analytics page: web computeStudyStreak + getExamScopedDashboardMetrics, and the Analytics accuracy formula (analyticsAccuracy; verify-mobile-api checks equality). */
 export async function getDashboard(studentId: string, examIdParam: string | null): Promise<DashboardResponse> {
   const examId = await scopedExamId(studentId, examIdParam);
-  const premium = await getEntitlements(studentId, examId);
+  // Study streak is global on the web ("Study Streak (All Exams)"), as is Analytics accuracy.
+  // Only the two numbers needed (QA11 P2: running the whole web dashboard + analytics cost ~78 queries per load).
+  const [premium, streakDays, accuracy] = await Promise.all([getEntitlements(studentId, examId), computeStudyStreak(studentId), analyticsAccuracy(studentId)]);
+  const accuracyPercent = accuracy === null ? null : Math.round(accuracy * 10) / 10;
   if (!examId) {
-    return { exam: null, countdown: null, stats: { testsCompleted: 0, accuracyPercent: null, averageScorePercent: null, streakDays: await streakDays(studentId) }, recent: [], premium };
+    return {
+      exam: null,
+      countdown: null,
+      stats: { testsCompleted: 0, accuracyPercent, averageScorePercent: null, streakDays },
+      recent: [],
+      premium,
+    };
   }
-  const [exam, metrics, sums, recent, streak] = await Promise.all([
+  const [exam, metrics, recent] = await Promise.all([
     prisma.exam.findUniqueOrThrow({ where: { id: examId }, select: { id: true, code: true, name: true, publicSlug: true, examDate: true, upcomingDate: true } }),
     getExamScopedDashboardMetrics(studentId, examId),
-    prisma.testAttempt.aggregate({
-      where: { studentId, examId, status: AttemptStatus.SUBMITTED, invalidatedAt: null, ...resultReleasedAttemptWhere() },
-      _sum: { correctCount: true, incorrectCount: true, score: true, maxScore: true },
-    }),
     prisma.testAttempt.findMany({
       where: { studentId, examId, invalidatedAt: null },
       orderBy: { startedAt: "desc" },
@@ -300,21 +297,24 @@ export async function getDashboard(studentId: string, examIdParam: string | null
         liveTest: { select: { title: true, status: true } },
       },
     }),
-    streakDays(studentId),
   ]);
+  // getWeakTopics returns topicId only; the app links each topic to its Subject Test.
+  const topics = await prisma.topic.findMany({ where: { id: { in: metrics.weakTopics.map((w) => w.topicId) } }, select: { id: true, subjectId: true } });
+  const subjectOf = new Map(topics.map((x) => [x.id, x.subjectId]));
   const summary = examSummary(exam, true);
-  const c = sums._sum.correctCount ?? 0;
-  const i = sums._sum.incorrectCount ?? 0;
-  const max = sums._sum.maxScore ?? 0;
   return {
     exam: summary,
     countdown: toCountdown(summary.examDate, summary.examDateNote),
     stats: {
       testsCompleted: metrics.testsCompleted,
-      accuracyPercent: c + i > 0 ? Math.round((c / (c + i)) * 1000) / 10 : null,
-      averageScorePercent: max > 0 ? Math.round(((sums._sum.score ?? 0) / max) * 1000) / 10 : null,
-      streakDays: streak,
+      accuracyPercent,
+      averageScorePercent: null,
+      streakDays,
+      mcqSolvedToday: metrics.mcqSolvedToday,
+      questionsAttempted: metrics.questionsAttempted,
+      averageScore: metrics.averageScore,
     },
+    weakTopics: metrics.weakTopics.map((w) => ({ ...w, subjectId: subjectOf.get(w.topicId) ?? null })),
     recent: recent.map(toListItem),
     premium,
   };

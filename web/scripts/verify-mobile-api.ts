@@ -22,7 +22,7 @@ if (!/\/mts_mobile_flows(\?|$)/.test(process.env.DATABASE_URL ?? "")) {
   process.exit(2);
 }
 // Never reach a real SMS / Google / store provider from a test process.
-for (const k of Object.keys(process.env)) if (/^(MSG91_|MOBILE_STORE_|APPLE_IAP_|GOOGLE_PLAY_)/.test(k)) delete process.env[k];
+for (const k of Object.keys(process.env)) if (/^(MSG91_|MOBILE_STORE_|APPLE_IAP_|GOOGLE_PLAY_|OPENROUTER|ANTHROPIC|OPENAI|GEMINI|GOOGLE_AI|OLLAMA)/.test(k)) delete process.env[k];
 process.env.GOOGLE_CLIENT_ID = "verify-web.apps.googleusercontent.com";
 process.env.GOOGLE_CLIENT_SECRET = "verify-secret";
 process.env.MOBILE_GOOGLE_CLIENT_IDS = JSON.stringify({ android: "verify-android.apps.googleusercontent.com" });
@@ -80,11 +80,14 @@ async function main() {
     purchase: await import("@/app/api/mobile/v1/purchases/verify/route"),
     push: await import("@/app/api/mobile/v1/push-tokens/route"),
     notifications: await import("@/app/api/mobile/v1/notifications/route"),
+    examsActive: await import("@/app/api/mobile/v1/exams/active/route"),
+    leaderboard: await import("@/app/api/mobile/v1/leaderboard/route"),
+    aiExplain: await import("@/app/api/mobile/v1/ai/explain/route"),
   };
 
   const createdStudents: string[] = [];
   const mobiles: string[] = [];
-  const freeMockBefore = await prisma.mockTest.findUniqueOrThrow({ where: { id: FREE_MOCK }, select: { resultReleaseMode: true, resultReleaseAt: true } });
+  const freeMockBefore = await prisma.mockTest.findUniqueOrThrow({ where: { id: FREE_MOCK }, select: { resultReleaseMode: true, resultReleaseAt: true, availableFrom: true, availableUntil: true } });
 
   const ipFor = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
   const install = () => `verify_${RUN}_${randomBytes(8).toString("hex")}`;
@@ -567,6 +570,262 @@ async function main() {
     check("web submit visible to mobile (SUBMITTED, no questions)", mobGet.body.status === "SUBMITTED" && mobGet.body.questions?.length === 0, mobGet.body);
     const stray = await call(R.attempt.GET as Handler, "GET", `/attempts/${pd.id}`, { token: f.body.tokens.accessToken, installId: insF, params: pd });
     check("another student's attempt → 404", stray.status === 404, stray.body);
+    // ═══ M3: B dashboard/profile/exams · C tests · E results/review/leaderboard · G Ask AI ═══
+    {
+      const insX = install();
+      const x = await otpLogin(insX);
+      const tokX = x.body.tokens;
+      const sx = x.body.student?.id as string;
+      const as = { token: tokX.accessToken, installId: insX };
+      const BOGUS = `cm${RUN}notanexam0000000`;
+
+      // ── B. /me, /exams, /exams/active, /dashboard ──────────────────────
+      for (const [name, h, path] of [["/me", R.me.GET, "/me"], ["/exams", R.exams.GET, "/exams"], ["/dashboard", R.dashboard.GET, "/dashboard"], ["/tests", R.tests.GET, "/tests"]] as const) {
+        const u = await call(h as Handler, "GET", path);
+        check(`B/C: unauthenticated ${name} → 401`, u.status === 401 && u.body.error?.code === "UNAUTHENTICATED", u.body);
+      }
+      const meX = await call(R.me.GET as Handler, "GET", "/me", as);
+      check("B: /me → own id, name, mobile", meX.status === 200 && meX.body.student?.id === sx && meX.body.student?.name === `Verify ${RUN}` && meX.body.student?.mobile?.endsWith(x.digits), meX.body);
+      const exX = await call(R.exams.GET as Handler, "GET", "/exams", as);
+      const exRow = exX.body.exams?.find((e: Json) => e.id === EXAM);
+      check("B: /exams lists the exam enrolled + active", exX.status === 200 && exRow?.enrolled === true && exX.body.activeExamId === EXAM && typeof exRow.slug === "string", exX.body);
+      const actBad = await call(R.examsActive.PUT as Handler, "PUT", "/exams/active", { ...as, body: { examId: BOGUS } });
+      check("B: set active exam not enrolled → 403 FORBIDDEN", actBad.status === 403 && actBad.body.error?.code === "FORBIDDEN", actBad.body);
+      const actEmpty = await call(R.examsActive.PUT as Handler, "PUT", "/exams/active", { ...as, body: {} });
+      check("B: set active exam without examId → 400", actEmpty.status === 400, actEmpty.body);
+      const actOk = await call(R.examsActive.PUT as Handler, "PUT", "/exams/active", { ...as, body: { examId: EXAM } });
+      const prof = await prisma.studentProfile.findUnique({ where: { studentId: sx }, select: { targetExamId: true } });
+      check("B: set active exam (enrolled) → 200 + saved as web targetExamId", actOk.status === 200 && actOk.body.activeExamId === EXAM && prof?.targetExamId === EXAM, actOk.body);
+      const dBad = await call(R.dashboard.GET as Handler, "GET", `/dashboard?examId=${BOGUS}`, as);
+      check("B: dashboard for a non-enrolled exam → 403", dBad.status === 403 && dBad.body.error?.code === "FORBIDDEN", dBad.body);
+      const d0 = await call(R.dashboard.GET as Handler, "GET", `/dashboard?examId=${EXAM}`, as);
+      check(
+        "B: fresh dashboard → 0 tests, null accuracy/avg, no recent, countdown + premium present",
+        d0.status === 200 && d0.body.stats?.testsCompleted === 0 && d0.body.stats.accuracyPercent === null && d0.body.stats.averageScorePercent === null && d0.body.recent?.length === 0 && !!d0.body.countdown?.status && typeof d0.body.premium?.hasFullAccess === "boolean",
+        d0.body
+      );
+
+      // ── C. /tests list + detail ────────────────────────────────────────
+      const tBad = await call(R.tests.GET as Handler, "GET", `/tests?examId=${BOGUS}&kind=MOCK`, as);
+      check("C: tests for a non-enrolled exam → 403 FORBIDDEN", tBad.status === 403 && tBad.body.error?.code === "FORBIDDEN", tBad.body);
+      const tKind = await call(R.tests.GET as Handler, "GET", `/tests?examId=${EXAM}&kind=NOPE`, as);
+      check("C: tests with an unknown kind → 400", tKind.status === 400, tKind.body);
+      const tMock = await call(R.tests.GET as Handler, "GET", `/tests?examId=${EXAM}&kind=MOCK`, as);
+      const mockCards = (tMock.body.tests ?? []) as Json[];
+      const upcoming = mockCards.find((c) => c.availableFrom && Date.parse(c.availableFrom) > Date.now());
+      check("C: kind=MOCK returns only MOCK cards", tMock.status === 200 && mockCards.length >= 2 && mockCards.every((c) => c.kind === "MOCK"), mockCards.map((c) => c.kind));
+      check("C: upcoming mock carries its future availableFrom", !!upcoming, mockCards.map((c) => [c.title, c.availableFrom]));
+      check("C: unattempted cards have no in-progress/last attempt", mockCards.every((c) => c.inProgressAttemptId === null && c.lastAttemptId === null), mockCards);
+      const tAll = await call(R.tests.GET as Handler, "GET", "/tests", as);
+      const kinds = new Set(((tAll.body.tests ?? []) as Json[]).map((c) => c.kind));
+      check("C: no kind/examId → active exam, MOCK + SUBJECT cards", tAll.status === 200 && kinds.has("MOCK") && kinds.has("SUBJECT"), [...kinds]);
+      const subj = ((tAll.body.tests ?? []) as Json[]).filter((c) => c.kind === "SUBJECT");
+      check("C: subject cards are untimed with a question count", subj.length > 0 && subj.every((c) => c.durationMinutes === null && typeof c.questionCount === "number"), subj);
+      const dPaid = await call(R.testDetail.GET as Handler, "GET", `/tests/MOCK/${PAID_MOCK}`, { ...as, params: { kind: "MOCK", id: PAID_MOCK } });
+      check("C: paid mock detail → LOCKED for a free student", dPaid.status === 200 && dPaid.body.test?.access === "LOCKED", dPaid.body);
+      const dFree = await call(R.testDetail.GET as Handler, "GET", `/tests/MOCK/${FREE_MOCK}`, { ...as, params: { kind: "MOCK", id: FREE_MOCK } });
+      check("C: free mock detail → FREE + instructions array", dFree.status === 200 && dFree.body.test?.access === "FREE" && Array.isArray(dFree.body.instructions), dFree.body);
+      const dLive = await call(R.testDetail.GET as Handler, "GET", `/tests/LIVE/${FREE_MOCK}`, { ...as, params: { kind: "LIVE", id: FREE_MOCK } });
+      check("C: non-live mock asked as LIVE → 404", dLive.status === 404, dLive.body);
+      const dNone = await call(R.testDetail.GET as Handler, "GET", `/tests/MOCK/${BOGUS}`, { ...as, params: { kind: "MOCK", id: BOGUS } });
+      check("C: unknown test → 404", dNone.status === 404, dNone.body);
+
+      // Availability window (restored with freeMockBefore in finally).
+      await prisma.mockTest.update({ where: { id: FREE_MOCK }, data: { availableFrom: new Date(Date.now() + 24 * 60 * 60_000), availableUntil: null } });
+      const wCards = await call(R.tests.GET as Handler, "GET", `/tests?examId=${EXAM}&kind=MOCK`, as);
+      const wCard = (wCards.body.tests as Json[] | undefined)?.find((c) => c.id === FREE_MOCK);
+      check("C: window not open yet → card availableFrom in the future (or hidden)", !wCard || Date.parse(wCard.availableFrom) > Date.now(), wCard);
+      const wStart = await call(R.attempts.POST as Handler, "POST", "/attempts", { ...as, body: { kind: "MOCK", testId: FREE_MOCK } });
+      check("C: start before the window opens → refused 4xx, no attempt", wStart.status >= 400 && wStart.status < 500 && !wStart.body.attemptId, wStart.body);
+      await prisma.mockTest.update({ where: { id: FREE_MOCK }, data: { availableFrom: null, availableUntil: new Date(Date.now() - 60_000) } });
+      const cStart = await call(R.attempts.POST as Handler, "POST", "/attempts", { ...as, body: { kind: "MOCK", testId: FREE_MOCK } });
+      check("C: start after the window closed → refused 4xx, no attempt", cStart.status >= 400 && cStart.status < 500 && !cStart.body.attemptId, cStart.body);
+      await prisma.mockTest.update({ where: { id: FREE_MOCK }, data: { availableFrom: freeMockBefore.availableFrom, availableUntil: freeMockBefore.availableUntil, resultReleaseMode: "IMMEDIATE", resultReleaseAt: null } });
+
+      // ── E. attempt on the free mock, compared with the web's own reads ─
+      const stX = await call(R.attempts.POST as Handler, "POST", "/attempts", { ...as, body: { kind: "MOCK", testId: FREE_MOCK, config: { answerMode: "EXAM" } } });
+      const ax = stX.body.attemptId as string;
+      const px = { id: ax };
+      const gx = await call(R.attempt.GET as Handler, "GET", `/attempts/${ax}`, { ...as, params: px });
+      const qx = (gx.body.questions ?? []) as Json[];
+      const resIP = await call(R.result.GET as Handler, "GET", `/attempts/${ax}/result`, { ...as, params: px });
+      check("E: result of an in-progress attempt → 409 NOT_AVAILABLE", resIP.status === 409 && resIP.body.error?.code === "NOT_AVAILABLE", resIP.body);
+      const revIP = await call(R.review.GET as Handler, "GET", `/attempts/${ax}/review`, { ...as, params: px });
+      check("E: review of an in-progress attempt → 409 (no answer key before submit)", revIP.status === 409 && !revIP.body.questions, revIP.body);
+
+      // ── G (part 1): Ask AI gates before submit. AI is paused for the whole G block → no provider call can happen. ──
+      const pc = await import("@/lib/platform-controls");
+      const prevPc = await prisma.setting.findUnique({ where: { key: pc.PLATFORM_CONTROLS_KEY } });
+      const st0 = prevPc ? (prevPc.value as unknown as ReturnType<typeof pc.defaultPlatformControls>) : pc.defaultPlatformControls();
+      const paused = JSON.parse(JSON.stringify({ ...st0, ai: { ...st0.ai, open: false } }));
+      await prisma.setting.upsert({ where: { key: pc.PLATFORM_CONTROLS_KEY }, update: { value: paused }, create: { key: pc.PLATFORM_CONTROLS_KEY, value: paused } });
+      pc.bumpPlatformControlsCache();
+      const createdExplanations: string[] = [];
+      try {
+        const aiUnauth = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { body: { attemptId: ax, questionId: qx[0]?.questionId } });
+        check("G: Ask AI unauthenticated → 401", aiUnauth.status === 401, aiUnauth.body);
+        const aiBadBody = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { ...as, body: { attemptId: ax } });
+        check("G: Ask AI without questionId → 400", aiBadBody.status === 400, aiBadBody.body);
+        const aiIP = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { ...as, body: { attemptId: ax, questionId: qx[0].questionId } });
+        check("G: Ask AI during an in-progress EXAM attempt → 403 FORBIDDEN (answer not revealed)", aiIP.status === 403 && aiIP.body.error?.code === "FORBIDDEN", aiIP.body);
+        const paidQ = await prisma.mockTestQuestion.findFirst({ where: { mockTestId: PAID_MOCK, questionId: { notIn: qx.map((q) => q.questionId) } }, select: { questionId: true } });
+        if (paidQ) {
+          const aiPaid = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { ...as, body: { attemptId: ax, questionId: paidQ.questionId } });
+          check("G: Ask AI on a premium question never attempted → 403 (PREMIUM_REQUIRED/FORBIDDEN)", aiPaid.status === 403 && ["PREMIUM_REQUIRED", "FORBIDDEN"].includes(aiPaid.body.error?.code), aiPaid.body);
+        }
+        const aiRows0 = await prisma.aIExplanation.count({ where: { questionId: { in: qx.map((q) => q.questionId) } } });
+        const aiAct0 = await prisma.studentActivity.count({ where: { studentId: sx, activity: { in: ["AI_EXPLANATION_VIEWED", "AI_EXPLANATION_GENERATED"] } } });
+        check("G: refused asks wrote nothing (no explanation row, no usage logged)", aiRows0 === 0 && aiAct0 === 0, { aiRows0, aiAct0 });
+
+        // Answer: q0..q5 option A (some right, some wrong), q6..q9 left blank.
+        const changes = qx.slice(0, 6).map((q, i) => ({ questionId: q.questionId, selected: q.options[i % 2].label, marked: false, seq: Date.now() + i, clientTs: "x" }));
+        const subX = await call(R.submit.POST as Handler, "POST", `/attempts/${ax}/submit`, { ...as, params: px, body: { submissionId: `sub-${RUN}-x`, changes } });
+        check("E: submit seeded attempt → SUBMITTED, result available", subX.status === 200 && subX.body.resultAvailable === true, subX.body);
+
+        const res = await call(R.result.GET as Handler, "GET", `/attempts/${ax}/result`, { ...as, params: px });
+        const web = (await getOwnedAttempt(ax, sx))!;
+        const r = res.body;
+        check(
+          "E: result score/max/correct/incorrect/unanswered/time = web attempt row",
+          res.status === 200 && r.score === web.score && r.maxScore === web.maxScore && r.correct === (web.correctCount ?? 0) && r.incorrect === (web.incorrectCount ?? 0) && r.unattempted === web.unansweredCount && r.timeTakenSeconds === web.timeTakenSeconds,
+          { mobile: [r.score, r.maxScore, r.correct, r.incorrect, r.unattempted, r.timeTakenSeconds], web: [web.score, web.maxScore, web.correctCount, web.incorrectCount, web.unansweredCount, web.timeTakenSeconds] }
+        );
+        check("E: correct + incorrect + unanswered = 10 questions, 6 attempted", r.correct + r.incorrect + r.unattempted === 10 && r.correct + r.incorrect === 6, r);
+        const c = web.correctCount ?? 0;
+        const i = web.incorrectCount ?? 0;
+        check("E: accuracy = correct / attempted (1 dp)", r.accuracyPercent === (c + i ? Math.round((c / (c + i)) * 1000) / 10 : null), { mobile: r.accuracyPercent, c, i });
+
+        // Web Result page subject breakdown (app/student/attempt/[attemptId]/result/page.tsx buildPerformanceBreakdown — module-private, mirrored here).
+        const meta = await prisma.question.findMany({ where: { id: { in: web.questions.map((q) => q.questionId) } }, select: { id: true, subject: { select: { name: true } } } });
+        const subjName = new Map(meta.map((m) => [m.id, m.subject?.name ?? "Uncategorized"]));
+        const webSubj = new Map<string, { correct: number; incorrect: number; unanswered: number; attempted: number }>();
+        for (const q of web.questions) {
+          if ((q.questionSnapshot as { withdrawn?: boolean } | null)?.withdrawn) continue;
+          const n = subjName.get(q.questionId)!;
+          const row = webSubj.get(n) ?? { correct: 0, incorrect: 0, unanswered: 0, attempted: 0 };
+          const attempted = q.answer?.selectedOptionLabel != null || (q.answer?.selectedLabels?.length ?? 0) > 0;
+          if (attempted) row.attempted++;
+          else row.unanswered++;
+          if (q.answer?.isCorrect === true) row.correct++;
+          else if (q.answer?.isCorrect === false) row.incorrect++;
+          webSubj.set(n, row);
+        }
+        const subjDiff = [...webSubj.entries()].filter(([n, w]) => {
+          const m = (r.subjects as Json[]).find((s) => s.name === n);
+          const webAcc = w.attempted > 0 ? Math.round((w.correct / w.attempted) * 1000) / 10 : 0;
+          return !m || m.correct !== w.correct || m.incorrect !== w.incorrect || m.unattempted !== w.unanswered || (m.accuracyPercent ?? 0) !== webAcc;
+        });
+        check("E: subject-wise correct/incorrect/unanswered/accuracy = web Result page", webSubj.size >= 2 && r.subjects.length === webSubj.size && subjDiff.length === 0, { mobile: r.subjects, web: [...webSubj] });
+
+        const { getAttemptRanking, getLeaderboard } = await import("@/lib/leaderboard");
+        const webRank = await getAttemptRanking(web, { pageSize: 3 });
+        const ws = webRank?.board?.self ?? null;
+        check("E: result rank = web getAttemptRanking", ws ? r.rank?.rank === ws.rank && r.rank?.total === webRank!.board!.totalParticipants : r.rank === null, { mobile: r.rank, web: ws && { rank: ws.rank, total: webRank?.board?.totalParticipants } });
+
+        const rev = await call(R.review.GET as Handler, "GET", `/attempts/${ax}/review`, { ...as, params: px });
+        const rq = (rev.body.questions ?? []) as Json[];
+        const by = (s: string) => rq.filter((q) => q.status === s).length;
+        check("E: review statuses match result counts", rev.status === 200 && by("CORRECT") === r.correct && by("INCORRECT") === r.incorrect && by("UNATTEMPTED") === r.unattempted, { C: by("CORRECT"), I: by("INCORRECT"), U: by("UNATTEMPTED"), r });
+        const keyDiff = rq.filter((q) => {
+          const w = web.questions.find((x) => x.questionId === q.questionId);
+          return (w?.questionSnapshot as { correctLabel?: string } | null)?.correctLabel !== q.correctLabel || (w?.answer?.selectedOptionLabel ?? null) !== q.selected;
+        });
+        check("E: review correctLabel/selected = web frozen snapshot + answer", rq.length === 10 && keyDiff.length === 0, keyDiff.map((q) => q.questionId));
+        check("E: review explanation is string|null on every question (after release)", rq.every((q) => q.explanation === null || typeof q.explanation === "string"));
+
+        // Leaderboard = web lib.
+        const lb = await call(R.leaderboard.GET as Handler, "GET", `/leaderboard?testKind=MOCK&testId=${FREE_MOCK}`, as);
+        const wlb = await getLeaderboard({ kind: "MOCK_TEST", id: FREE_MOCK }, sx, { pageSize: 50 });
+        check(
+          "E: leaderboard entries/me/total = web getLeaderboard",
+          lb.status === 200 &&
+            lb.body.total === wlb.totalParticipants &&
+            JSON.stringify(lb.body.entries) === JSON.stringify(wlb.rows.map((x) => ({ rank: x.rank, name: x.displayName, score: x.score, isMe: x.isSelf }))) &&
+            (wlb.self ? lb.body.me?.rank === wlb.self.rank && lb.body.me?.score === wlb.self.score : lb.body.me === null),
+          { mobile: lb.body, webTotal: wlb.totalParticipants, webSelf: wlb.self }
+        );
+        check("E: leaderboard marks at most one row as me", ((lb.body.entries ?? []) as Json[]).filter((e) => e.isMe).length <= 1, lb.body);
+        const lbMissing = await call(R.leaderboard.GET as Handler, "GET", "/leaderboard?testKind=MOCK", as);
+        check("E: leaderboard without testId → 400", lbMissing.status === 400, lbMissing.body);
+        const lbSubj = await call(R.leaderboard.GET as Handler, "GET", `/leaderboard?testKind=SUBJECT&testId=${FREE_MOCK}`, as);
+        check("E: leaderboard for a subject test → 400", lbSubj.status === 400, lbSubj.body);
+        const lbNot = await call(R.leaderboard.GET as Handler, "GET", `/leaderboard?testKind=MOCK&testId=${PAID_MOCK}`, as);
+        check("E: leaderboard without own submission → 409 NOT_AVAILABLE", lbNot.status === 409 && lbNot.body.error?.code === "NOT_AVAILABLE", lbNot.body);
+
+        // Dashboard after one released attempt: every number = the web dashboard / analytics libs for this same student.
+        const d1 = await call(R.dashboard.GET as Handler, "GET", "/dashboard", as);
+        const sd = await import("@/lib/student-data");
+        const [wg, we, wa] = await Promise.all([sd.getDashboardMetrics(sx), sd.getExamScopedDashboardMetrics(sx, EXAM), sd.getStudentAnalytics(sx)]);
+        const st = d1.body.stats ?? {};
+        check(
+          "B: dashboard numbers = web libs (streak, tests, MCQs today, attempted, avg score, accuracy, weak topics)",
+          d1.status === 200 &&
+            st.streakDays === wg.studyStreak &&
+            st.testsCompleted === we.testsCompleted && we.testsCompleted === 1 &&
+            st.mcqSolvedToday === we.mcqSolvedToday &&
+            st.questionsAttempted === we.questionsAttempted &&
+            st.averageScore === we.averageScore &&
+            st.accuracyPercent === (wa.accuracy === null ? null : Math.round(wa.accuracy * 10) / 10) &&
+            st.averageScorePercent === null &&
+            JSON.stringify(((d1.body.weakTopics ?? []) as Json[]).map(({ topicId, name, incorrectCount }) => ({ topicId, name, incorrectCount }))) === JSON.stringify(we.weakTopics),
+          { mobile: d1.body.stats, weakTopics: d1.body.weakTopics, web: { streak: wg.studyStreak, ...we, inProgress: undefined, accuracy: wa.accuracy } }
+        );
+        const wt = (d1.body.weakTopics ?? []) as Json[];
+        const topicRows = await prisma.topic.findMany({ where: { id: { in: wt.map((w) => w.topicId) } }, select: { id: true, subjectId: true } });
+        check("B: dashboard weak topics carry their real subjectId", wt.every((w) => topicRows.find((x) => x.id === w.topicId)?.subjectId === w.subjectId), wt);
+        check("B: dashboard recent lists the submitted attempt", d1.body.recent?.[0]?.attemptId === ax, d1.body.recent);
+
+        // Another student's attempt is not theirs to see.
+        const insY = install();
+        const y = await otpLogin(insY);
+        const asY = { token: y.body.tokens.accessToken, installId: insY };
+        const resY = await call(R.result.GET as Handler, "GET", `/attempts/${ax}/result`, { ...asY, params: px });
+        const revY = await call(R.review.GET as Handler, "GET", `/attempts/${ax}/review`, { ...asY, params: px });
+        check("E: another student's result/review → 404", resY.status === 404 && revY.status === 404, { resY: resY.body, revY: revY.body });
+        const lbY = await call(R.leaderboard.GET as Handler, "GET", `/leaderboard?testKind=MOCK&testId=${FREE_MOCK}`, asY);
+        check("E: leaderboard for a student who did not submit → 409", lbY.status === 409, lbY.body);
+
+        // ── G (part 2): after release ───────────────────────────────────
+        const aiY = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { ...asY, body: { attemptId: ax, questionId: qx[0].questionId } });
+        check("G: Ask AI on another student's attempt → 403", aiY.status === 403, aiY.body);
+        const aiPaused = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { ...as, body: { attemptId: ax, questionId: qx[1].questionId } });
+        check("G: reviewable question, no cache, AI paused → 503 NOT_AVAILABLE (engine refuses, no provider)", aiPaused.status === 503 && aiPaused.body.error?.code === "NOT_AVAILABLE", aiPaused.body);
+        const content = { concept: `Verify concept ${RUN}`, optionAnalysis: { A: "a" }, pointsToRemember: ["p1"], memoryTrick: "trick", examinerTraps: [], trapWords: [], examinerVariation: "" };
+        const cachedQ = qx[0].questionId as string;
+        await prisma.aIExplanation.create({ data: { questionId: cachedQ, content, model: "verify-cache", provider: "verify", status: "COMPLETED", generatedAt: new Date() } });
+        createdExplanations.push(cachedQ);
+        const { getAiSettings } = await import("@/lib/ai-settings");
+        const lim = (await getAiSettings()).freeDailyLimit;
+        const ok1 = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { ...as, body: { attemptId: ax, questionId: cachedQ } });
+        check("G: cached explanation → 200, served without provider, one credit used", ok1.status === 200 && ok1.body.answer?.includes(`Verify concept ${RUN}`) && ok1.body.content?.concept === content.concept && ok1.body.remainingToday === lim - 1, ok1.body);
+        const ok2 = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { ...as, body: { attemptId: ax, questionId: cachedQ } });
+        check("G: re-opening the same question is free (remaining unchanged)", ok2.status === 200 && ok2.body.remainingToday === lim - 1, ok2.body);
+
+        // New-generation rate limit (30/hour) → 429 retryable before the engine is reached.
+        await prisma.studentActivity.createMany({ data: Array.from({ length: 30 }, () => ({ studentId: sx, activity: "AI_EXPLANATION_GENERATED", metadata: { questionId: "verify-seed" } })) });
+        const rl = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { ...as, body: { attemptId: ax, questionId: qx[2].questionId } });
+        check("G: 30 new generations in the hour → 429 RATE_LIMITED retryable", rl.status === 429 && rl.body.error?.code === "RATE_LIMITED" && rl.body.error?.retryable === true, rl.body);
+        const rlCached = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { ...as, body: { attemptId: ax, questionId: cachedQ } });
+        check("G: a cache hit is never generation-rate-limited", rlCached.status === 200, rlCached.body);
+
+        // Daily quota (distinct questions) → 429 not retryable; an already-viewed question stays free.
+        await prisma.studentActivity.createMany({ data: Array.from({ length: lim }, (_, k) => ({ studentId: sx, activity: "AI_EXPLANATION_VIEWED", metadata: { questionId: `verify-q-${k}` } })) });
+        const q2 = qx[3].questionId as string;
+        await prisma.aIExplanation.create({ data: { questionId: q2, content, model: "verify-cache", provider: "verify", status: "COMPLETED", generatedAt: new Date() } });
+        createdExplanations.push(q2);
+        const quota = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { ...as, body: { attemptId: ax, questionId: q2 } });
+        check("G: daily AI limit reached → 429 RATE_LIMITED (even for a cached answer)", quota.status === 429 && quota.body.error?.code === "RATE_LIMITED" && quota.body.error?.retryable === false, quota.body);
+        const quotaSeen = await call(R.aiExplain.POST as Handler, "POST", "/ai/explain", { ...as, body: { attemptId: ax, questionId: cachedQ } });
+        check("G: already-viewed question still opens at the limit", quotaSeen.status === 200 && quotaSeen.body.remainingToday === 0, quotaSeen.body);
+        const genRows = await prisma.aIExplanation.count({ where: { questionId: { in: qx.map((q) => q.questionId) }, NOT: { provider: "verify" } } });
+        check("G: no explanation was generated by a provider during the run", genRows === 0, genRows);
+      } finally {
+        await prisma.aIExplanation.deleteMany({ where: { questionId: { in: createdExplanations }, provider: "verify" } }).catch(() => {});
+        if (prevPc) await prisma.setting.update({ where: { key: pc.PLATFORM_CONTROLS_KEY }, data: { value: prevPc.value as object } });
+        else await prisma.setting.delete({ where: { key: pc.PLATFORM_CONTROLS_KEY } }).catch(() => {});
+        pc.bumpPlatformControlsCache();
+      }
+    }
   } catch (error) {
     failCount++;
     console.log(`FAIL unexpected exception :: ${error instanceof Error ? `${error.name}: ${error.message}\n${error.stack}` : String(error)}`);

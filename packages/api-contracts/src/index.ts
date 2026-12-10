@@ -97,7 +97,20 @@ export interface Countdown { status: "UPCOMING" | "TODAY" | "PAST" | "TBA" | "PO
 export interface DashboardResponse {
   exam: ExamSummary | null;
   countdown: Countdown | null;
-  stats: { testsCompleted: number; accuracyPercent: number | null; averageScorePercent: number | null; streakDays: number };
+  stats: {
+    testsCompleted: number;
+    /** Web Analytics "Accuracy" (all exams, answer-level, 1 decimal). */
+    accuracyPercent: number | null;
+    /** @deprecated always null; use averageScore (the web dashboard's raw Average Score). */
+    averageScorePercent: number | null;
+    /** Web "Study Streak (All Exams)". */
+    streakDays: number;
+    mcqSolvedToday?: number;
+    questionsAttempted?: number;
+    averageScore?: number | null;
+  };
+  /** Web dashboard Weak Topics for the active exam; subjectId null = topic without a subject (no link). */
+  weakTopics?: { topicId: string; name: string; incorrectCount: number; subjectId: string | null }[];
   recent: AttemptListItem[];
   premium: EntitlementSummary;
 }

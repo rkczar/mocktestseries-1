@@ -1108,7 +1108,7 @@ const DASHBOARD_ATTEMPT_INCLUDE = {
 } as const;
 
 /** Consecutive-day study streak in IST, walking back from today until a day with no activity is hit. */
-async function computeStudyStreak(studentId: string): Promise<number> {
+export async function computeStudyStreak(studentId: string): Promise<number> {
   const since = new Date(Date.now() - 60 * 24 * 60 * 60_000); // 60 days is more than enough to find any real gap
   const activity = await prisma.studentActivity.findMany({
     where: { studentId, createdAt: { gte: since } },

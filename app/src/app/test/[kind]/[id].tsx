@@ -5,7 +5,9 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { AppText, Badge, Button, Card, ErrorState, Icon, Screen, Skeleton, errorMessage } from '@/components/ui';
-import { useTestDetail } from '@/features/data/hooks';
+import { useActiveExamId, useEnrollLiveTest, useTestDetail } from '@/features/data/hooks';
+import { AttemptSetup } from '@/features/tests/attempt-setup';
+import { buildStartRequest, initialSetup, type SetupState } from '@/features/tests/test-setup';
 import { testState } from '@/features/tests/test-state';
 import { ApiRequestError, apiFetch } from '@/lib/api';
 import { KIND_LABEL, fmtDateTime } from '@/lib/format';
@@ -14,8 +16,11 @@ import { useTheme } from '@/theme';
 export default function TestDetail() {
   const t = useTheme();
   const qc = useQueryClient();
-  const { kind, id } = useLocalSearchParams<{ kind: TestKind; id: string }>();
+  const { kind, id, topicId } = useLocalSearchParams<{ kind: TestKind; id: string; topicId?: string }>();
   const q = useTestDetail(kind, id);
+  const examId = useActiveExamId();
+  const enroll = useEnrollLiveTest(id);
+  const [setupDraft, setSetup] = useState<SetupState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,14 +35,21 @@ export default function TestDetail() {
   }
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
 
-  const { test, instructions, sections } = q.data;
+  const { test, instructions, sections, enrollment } = q.data;
   const state = testState(test);
+  // SUBJECT always takes a setup (count + mode); the server says whether other tests allow a choice.
+  const configurable = test.kind === 'SUBJECT' || !!q.data.configurable;
+  const setup = setupDraft ?? initialSetup(test);
+  const needsEnroll = !!enrollment?.required && !enrollment.enrolled;
+  const showSetup = state === 'AVAILABLE' && !needsEnroll && configurable;
 
   const start = async () => {
+    const req = buildStartRequest(test, { configurable, setup, examId, topicId });
+    if (!req.ok) return setError(req.error);
     setBusy(true);
     setError(null);
     try {
-      const r = await apiFetch<StartAttemptResponse>('/attempts', { method: 'POST', body: { kind: test.kind, testId: test.id } });
+      const r = await apiFetch<StartAttemptResponse>('/attempts', { method: 'POST', body: req.body });
       void qc.invalidateQueries({ queryKey: ['tests'] });
       router.push(`/attempt/${r.attemptId}` as never);
     } catch (e) {
@@ -48,11 +60,18 @@ export default function TestDetail() {
     }
   };
 
+  const doEnroll = () => {
+    setError(null);
+    enroll.mutate(undefined, { onError: (e) => setError(errorMessage(e)) });
+  };
+
   const cta =
-    state === 'LOCKED' ? <Button label="Unlock with Premium" icon="diamond-outline" size="lg" fullWidth onPress={() => router.push('/premium')} />
-    : state === 'UPCOMING' ? <Button label={`Opens ${fmtDateTime(test.availableFrom)}`} size="lg" fullWidth disabled />
+    state === 'IN_PROGRESS' ? <Button label="Resume test" icon="play" size="lg" fullWidth onPress={() => router.push(`/attempt/${test.inProgressAttemptId}` as never)} testID="start-test" />
+    : state === 'LOCKED' ? <Button label="Unlock with Premium" icon="diamond-outline" size="lg" fullWidth onPress={() => router.push('/premium')} />
     : state === 'CLOSED' ? <Button label="This test window has closed" size="lg" fullWidth disabled />
-    : <Button label={state === 'IN_PROGRESS' ? 'Resume test' : test.lastAttemptId ? 'Reattempt' : 'Start test'} icon="play" size="lg" fullWidth loading={busy} onPress={start} testID="start-test" />;
+    : needsEnroll ? <Button label={enroll.isPending ? 'Enrolling…' : 'Enroll in Live Test'} icon="checkmark-circle-outline" size="lg" fullWidth loading={enroll.isPending} onPress={doEnroll} testID="enroll-test" />
+    : state === 'UPCOMING' ? <Button label={`Opens ${fmtDateTime(test.availableFrom)}`} size="lg" fullWidth disabled />
+    : <Button label={test.lastAttemptId ? 'Reattempt' : 'Start test'} icon="play" size="lg" fullWidth loading={busy} onPress={start} testID="start-test" />;
 
   return (
     <>
@@ -119,6 +138,18 @@ export default function TestDetail() {
           ))}
         </Card>
 
+        {showSetup ? <AttemptSetup test={test} setup={setup} onChange={setSetup} configurable={configurable} topicSelected={!!topicId} /> : null}
+
+        {enrollment?.required && enrollment.enrolled && state !== 'CLOSED' ? (
+          <AppText variant="subhead" color="primary" accessibilityRole="text">
+            {state === 'UPCOMING' ? `You're enrolled. The test opens ${fmtDateTime(test.availableFrom)}.` : "You're enrolled in this Live Test."}
+          </AppText>
+        ) : null}
+        {needsEnroll && state === 'UPCOMING' ? (
+          <AppText variant="footnote" color="textMuted">
+            Enroll now. The test opens {fmtDateTime(test.availableFrom)}.
+          </AppText>
+        ) : null}
         {error ? (
           <AppText variant="footnote" color="danger" accessibilityRole="alert">
             {error}
