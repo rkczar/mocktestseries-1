@@ -14,7 +14,8 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  */
 const BRAND = '#008209';
 const iosUrlScheme = process.env.GOOGLE_IOS_URL_SCHEME;
-const easProjectId = process.env.EAS_PROJECT_ID;
+// Expo project (owner-created 2026-12-10). Not a secret: it ships in every build. Env can override for a separate staging project.
+const easProjectId = process.env.EAS_PROJECT_ID || '52696e86-7ed9-40f1-aad1-8e6d1acea01b';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,

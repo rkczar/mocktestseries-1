@@ -41,6 +41,9 @@ Reports: `/root/mts-evidence/mobile-dev/qa*/`. Status: OPEN, FIXED (awaiting ind
 | QA11-P3 | P3 | 11 items in /root/mts-evidence/mobile-dev/qa11/QA11-REPORT.md (rich-text entity throw, held Live accuracy on Home, cross-subject topic 500, raw float scores, "Dr." strings, …) | OPEN |
 | QA12-1 | P3 | `analyticsAccuracy` copies the web formula and could drift (verify catches a mismatch) | OPEN |
 | QA12-2 | P3 | Stale doc comment on getDashboard | FIXED 2026-12-10 |
-| DEV-2 | — | Typeset formulas (KaTeX via react-native-webview) in exam + review | WAITING owner decision |
+| DEV-2 | — | Typeset formulas (KaTeX via react-native-webview) in exam + review | DONE (QA13 → fixes → QA15 GO); device check pending |
+| QA13/15 | P3 | Remaining: blank Match item edge case, review flash on scroll-back, bold-italic font face, review text not selectable, long formula shrinks to ~9.7 px (check on 360 dp), exam screen omits rich.assets figures | OPEN |
+| QA14 | P2×2 | Website hook shared the main flag; push taps opened any URL | FIXED (own flag MOBILE_PUSH_ANNOUNCEMENT_HOOK; safeAppPath; EXPO_ACCESS_TOKEN required) — QA16 PASS |
+| QA16 | P3 | Queued pushes never expire (late reminders) · watermark not reset on re-enable · scheduled announcements under main flag only · contract comment deliveryId vs notificationId · token re-bind 403 can lock out a real account on the same phone | OPEN (fix before enabling push) |
 | DEV-1 | — | Real-device sleep/resume timer test (Android + iOS, screen off 10+ min, online and offline) | WAITING for devices |
 | QA3-8/9/10 | P3 | Accepted in QA3 | OPEN (accepted) |

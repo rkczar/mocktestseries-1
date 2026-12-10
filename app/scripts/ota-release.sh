@@ -26,8 +26,6 @@ runtime_of() { npx expo-updates runtimeversion:resolve --platform "$1" | node -e
 runtime() { for p in android ios; do echo "$p runtime: $(runtime_of "$p")"; done; }
 
 check() {
-  # The fingerprint includes updates.url/enabled: without the real project id it would not match the builds.
-  [[ -n "${EAS_PROJECT_ID:-}" ]] || die "EAS_PROJECT_ID is not set (needed for the real runtime fingerprint)"
   [[ -z "$(git status --porcelain -- .)" ]] || die "app/ has uncommitted changes: an OTA must match a commit"
   npx tsc --noEmit
   CI=1 npx expo lint
@@ -67,7 +65,6 @@ case "$cmd" in
     # Non-interactive eas-cli needs an explicit runtime, and runtimes are per-platform fingerprints:
     # run from the commit the live store builds were made from (compare with `eas build:list`).
     need_approval
-    [[ -n "${EAS_PROJECT_ID:-}" ]] || die "EAS_PROJECT_ID is not set (needed for the real runtime fingerprint)"
     for p in android ios; do
       rt="$(runtime_of "$p")"; [[ -n "$rt" ]] || die "could not resolve the $p runtime"
       "${EAS[@]}" update:roll-back-to-embedded --channel production --platform "$p" --runtime-version "$rt" \
