@@ -57,6 +57,46 @@ describe('apiFetch', () => {
     off();
   });
 
+  it.each([
+    ['network error', () => Promise.reject(new TypeError('Network request failed'))],
+    ['502 html', () => Promise.resolve({ status: 502, json: () => Promise.reject(new SyntaxError('html')) } as unknown as Response)],
+    ['429', () => json(429, { error: { code: 'RATE_LIMITED', message: 'slow', retryable: true }, serverNow: serverNowIso })],
+    ['401 without envelope (proxy)', () => Promise.resolve({ status: 401, json: () => Promise.reject(new SyntaxError('html')) } as unknown as Response)],
+  ])('keeps tokens when refresh fails with %s', async (_name, refreshRes) => {
+    const events: string[] = [];
+    const off = onApiEvent((e) => events.push(e));
+    fetchMock.mockImplementation((url: string) =>
+      url.endsWith('/auth/refresh') ? refreshRes() : json(401, { error: { code: 'TOKEN_EXPIRED', message: 'expired', retryable: true }, serverNow: serverNowIso }),
+    );
+    await expect(apiFetch('/me')).rejects.toBeInstanceOf(ApiRequestError);
+    expect(events).not.toContain('SESSION_EXPIRED');
+    expect((await loadTokens())?.refreshToken).toBe('r1');
+    off();
+  });
+
+  it('retries with the same refresh token after a lost refresh response (server grace window)', async () => {
+    const sent: string[] = [];
+    let refreshCalls = 0;
+    fetchMock.mockImplementation((url: string, init: RequestInit & { headers: Record<string, string> }) => {
+      if (url.endsWith('/auth/refresh')) {
+        sent.push(JSON.parse(String(init.body)).refreshToken);
+        return ++refreshCalls === 1 ? Promise.reject(new TypeError('Network request failed')) : json(200, { tokens: tokens('new', 'r3'), serverNow: serverNowIso });
+      }
+      if (init.headers.Authorization === 'Bearer new') return json(200, { ok: 1, serverNow: serverNowIso });
+      return json(401, { error: { code: 'TOKEN_EXPIRED', message: 'expired', retryable: true }, serverNow: serverNowIso });
+    });
+    await expect(apiFetch('/me')).rejects.toMatchObject({ code: 'NETWORK' });
+    await expect(apiFetch('/me')).resolves.toMatchObject({ ok: 1 });
+    expect(sent).toEqual(['r1', 'r1']);
+    expect((await loadTokens())?.refreshToken).toBe('r3');
+  });
+
+  it('does not clear tokens on an envelope-less 401 from a normal request', async () => {
+    fetchMock.mockReturnValueOnce(Promise.resolve({ status: 401, json: () => Promise.reject(new SyntaxError('html')) } as unknown as Response));
+    await expect(apiFetch('/me')).rejects.toMatchObject({ status: 401 });
+    expect((await loadTokens())?.refreshToken).toBe('r1');
+  });
+
   it('maps the error envelope', async () => {
     fetchMock.mockReturnValueOnce(json(403, { error: { code: 'PREMIUM_REQUIRED', message: 'Premium needed', retryable: false }, serverNow: serverNowIso }));
     const err = await apiFetch('/attempts', { method: 'POST', body: {} }).catch((e) => e);

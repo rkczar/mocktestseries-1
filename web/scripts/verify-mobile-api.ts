@@ -55,6 +55,7 @@ async function main() {
   const { revokeStudentDevice } = await import("@/lib/student-devices");
   const { setGoogleKeySetForTests } = await import("@/lib/mobile/google");
   const { mobileDeviceHash } = await import("@/lib/mobile/auth");
+  const { hashToken } = await import("@/lib/device-cookie");
   const R = {
     config: await import("@/app/api/mobile/v1/config/route"),
     otpVerify: await import("@/app/api/mobile/v1/auth/otp/verify/route"),
@@ -157,12 +158,34 @@ async function main() {
     check("refresh → new pair, rotated refresh token", r1.status === 200 && r1.body.tokens?.refreshToken && r1.body.tokens.refreshToken !== tokA.refreshToken, r1.body);
     const meAfter = await call(R.me.GET as Handler, "GET", "/me", { token: r1.body.tokens.accessToken, installId: insA });
     check("new access token works", meAfter.status === 200, meAfter.body);
-    const reuse = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: tokA.refreshToken, installId: insA } });
-    check("reusing the OLD refresh token → 401", reuse.status === 401 && reuse.body.error?.code === "UNAUTHENTICATED", reuse.body);
-    const afterReuse = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: r1.body.tokens.refreshToken, installId: insA } });
-    check("reuse revoked the whole session: newest refresh token also dead", afterReuse.status === 401, afterReuse.body);
-    const meDead = await call(R.me.GET as Handler, "GET", "/me", { token: r1.body.tokens.accessToken, installId: insA });
+    // QA P2 #5: a lost refresh response → the app retries with the just-retired token.
+    const liveSession = async (sid: string) => !!(await prisma.studentSession.findFirst({ where: { id: sid, revokedAt: null } }));
+    const sidA = (await prisma.mobileRetiredRefreshToken.findUniqueOrThrow({ where: { tokenHash: await hashToken(tokA.refreshToken) } })).sessionId;
+    const grace = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: tokA.refreshToken, installId: insA } });
+    check("grace: retired token replayed within 60 s, same install → 200 new pair", grace.status === 200 && !!grace.body.tokens?.refreshToken && grace.body.tokens.refreshToken !== r1.body.tokens.refreshToken, grace.body);
+    const meGrace = await call(R.me.GET as Handler, "GET", "/me", { token: grace.body.tokens?.accessToken, installId: insA });
+    check("grace: session still alive, new access token works", (await liveSession(sidA)) && meGrace.status === 200, meGrace.body);
+    const graceStored = await prisma.studentSession.findUniqueOrThrow({ where: { id: sidA }, select: { tokenHash: true } });
+    check("grace: only hashes stored (no plaintext token in session/retired rows)",
+      graceStored.tokenHash === (await hashToken(grace.body.tokens.refreshToken)) &&
+        (await prisma.mobileRetiredRefreshToken.count({ where: { tokenHash: { in: [tokA.refreshToken, r1.body.tokens.refreshToken, grace.body.tokens.refreshToken] } } })) === 0,
+      graceStored);
+    const reuse = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: tokA.refreshToken, installId: install() } });
+    check("reuse: retired token from ANOTHER install within window → 401", reuse.status === 401 && reuse.body.error?.code === "UNAUTHENTICATED", reuse.body);
+    const afterReuse = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: grace.body.tokens.refreshToken, installId: insA } });
+    check("reuse revoked the whole session: newest refresh token also dead", afterReuse.status === 401 && !(await liveSession(sidA)), afterReuse.body);
+    const meDead = await call(R.me.GET as Handler, "GET", "/me", { token: grace.body.tokens.accessToken, installId: insA });
     check("…and its access token is refused", meDead.status === 401, meDead.body);
+    {
+      const t0 = (await otpLogin(insA, a.digits)).body.tokens;
+      const t1 = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: t0.refreshToken, installId: insA } });
+      const h0 = await hashToken(t0.refreshToken);
+      const sid = (await prisma.mobileRetiredRefreshToken.update({ where: { tokenHash: h0 }, data: { retiredAt: new Date(Date.now() - 61_000) } })).sessionId;
+      const late = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: t0.refreshToken, installId: insA } });
+      check("reuse: same install but AFTER the 60 s window → 401", t1.status === 200 && late.status === 401, late.body);
+      const lateNewest = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: t1.body.tokens.refreshToken, installId: insA } });
+      check("…and the session is revoked (newest refresh dead)", lateNewest.status === 401 && !(await liveSession(sid)), lateNewest.body);
+    }
     tokA = (await otpLogin(insA, a.digits)).body.tokens;
     const lo = await call(R.logout.POST, "POST", "/auth/logout", { body: { refreshToken: tokA.refreshToken } });
     const meLo = await call(R.me.GET as Handler, "GET", "/me", { token: tokA.accessToken, installId: insA });

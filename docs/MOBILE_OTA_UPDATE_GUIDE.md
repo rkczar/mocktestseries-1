@@ -92,8 +92,9 @@ There is deliberately no command that publishes source straight to production.
 ```bash
 # Previous good update for everyone (the group must be the latest on production):
 CONFIRM_PRODUCTION=I_APPROVE scripts/ota-release.sh rollback <badGroupId>
-# Everyone back to the JS that shipped inside their store build:
-CONFIRM_PRODUCTION=I_APPROVE scripts/ota-release.sh rollback-embedded
+# Everyone back to the JS that shipped inside their store build (one rollback per platform;
+# run it from the commit the live store builds were made from, so the runtimes match):
+CONFIRM_PRODUCTION=I_APPROVE EAS_PROJECT_ID=<id> scripts/ota-release.sh rollback-embedded
 ```
 A rollback is itself an update: devices pick it up at their next safe-point check and apply it on the next
 cold launch (never mid-exam). expo-updates' own error recovery only covers a fatal crash during launch,

@@ -13,6 +13,7 @@ Backend for the Expo app. It runs inside the Next.js app and uses the same datab
 - Refresh token: 32 random bytes, stored only as a hash in `StudentSession.tokenHash` with `method = "MOBILE"`, valid 30 days.
   - It rotates on every refresh. The old hash goes to `MobileRetiredRefreshToken`.
   - Presenting a retired token, or losing a rotation race, revokes the whole session (`REFRESH_REUSE`). Clients must serialize refreshes.
+  - Exception (lost response): a token retired under 60 s ago (`REFRESH_REUSE_GRACE_MS`), from the same install, on a live session, rotates the session once more instead of revoking.
 - Device: `admitStudentSignIn` with the raw device id `mobile:<installId>`. Web device-limit rules apply (`DEVICE_LIMIT`), with one live session per device.
 - Every authed request re-checks:
   - the session exists, is not revoked and has not expired;

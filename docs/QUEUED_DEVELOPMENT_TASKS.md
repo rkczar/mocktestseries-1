@@ -36,4 +36,4 @@ submission, no exam-engine change during an active attempt. Apply compatible upd
 2. EAS account + `EXPO_TOKEN` (owner credential, still outstanding).
 3. Verify update security (code signing).
 4. Test a staging update, rollback, interrupted downloads, and active-CBT protection.
-5. Document the exact release commands in `docs/DEPLOYMENT_GUIDE.md`.
+5. Document the exact release commands in `docs/MOBILE_OTA_UPDATE_GUIDE.md`.

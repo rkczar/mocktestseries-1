@@ -39,7 +39,8 @@ import { installIdSchema } from "@/lib/mobile/schemas";
  * hashDeviceId("mobile:<X-Install-Id>"). The StudentSession row it creates is
  * re-labelled method "MOBILE" and its tokenHash holds the SHA-256 of the
  * opaque refresh token, rotated on every refresh; a replayed old refresh token
- * revokes the session. Every authenticated request re-reads session, device
+ * revokes the session (except a same-install replay within
+ * REFRESH_REUSE_GRACE_MS, see refreshTokens). Every authenticated request re-reads session, device
  * and student (authenticate below), so suspension, device revocation, "log out
  * all" and admin resets apply to the app on the very next request.
  */
@@ -218,60 +219,93 @@ export async function authenticate(request: Request, opts: { allowUnverified?: b
 
 // ─── Refresh / logout ───────────────────────────────────────────────────────
 
+/**
+ * A just-rotated refresh token presented again within this window, from the
+ * same install, while the session is still live, is treated as a lost
+ * response (flaky mobile network), not theft: the session's current token is
+ * rotated once more and the new pair returned. Outside the window, or from
+ * another install, a retired token still revokes the whole session.
+ */
+export const REFRESH_REUSE_GRACE_MS = 60_000;
+
 export async function refreshTokens(request: Request, refreshToken: string, installId: string): Promise<AuthTokens> {
   await assertMobileLimit("refresh_fail_install", installId);
   const presented = await hashToken(refreshToken);
+  const installHash = await mobileDeviceHash(installId);
   const fail = async (reason: string) => {
     await recordMobileEvent("refresh_fail_install", installId);
     console.warn(`[mobile-auth] ${JSON.stringify({ event: "refresh-rejected", reason })}`);
     return new MobileApiError("UNAUTHENTICATED", "You have been signed out. Please sign in again.", 401);
   };
-
-  const session = await prisma.studentSession.findUnique({
-    where: { tokenHash: presented },
-    include: { device: { select: { active: true, deviceHash: true } }, student: { select: { status: true, sessionsValidAfter: true } } },
-  });
-  if (!session) {
-    // An already-rotated token: someone holds a copy. End that whole session (both copies).
-    const retired = await prisma.mobileRetiredRefreshToken.findUnique({ where: { tokenHash: presented } });
-    if (retired) {
-      await revokeStudentSession(
-        (await prisma.studentSession.findUniqueOrThrow({ where: { id: retired.sessionId }, select: { studentId: true } })).studentId,
-        retired.sessionId,
-        { system: "MOBILE_REFRESH_REUSE" },
-        "REFRESH_REUSE"
-      ).catch(() => {});
-      throw await fail("REUSE");
+  const loadSession = (where: { tokenHash: string } | { id: string }) =>
+    prisma.studentSession.findUnique({
+      where,
+      include: { device: { select: { active: true, deviceHash: true } }, student: { select: { status: true, sessionsValidAfter: true } } },
+    });
+  type Loaded = NonNullable<Awaited<ReturnType<typeof loadSession>>>;
+  const deadReason = (s: Loaded, now: number): string | null => {
+    if (s.method !== MOBILE_SESSION_METHOD) return "NOT_MOBILE";
+    if (s.device.deviceHash !== installHash) return "INSTALL_MISMATCH";
+    if (s.revokedAt || s.expiresAt.getTime() < now || !s.device.active) return "DEAD";
+    if (s.student.sessionsValidAfter && s.createdAt < s.student.sessionsValidAfter) return "LOGGED_OUT_ALL";
+    return null;
+  };
+  const revokeForReuse = (studentId: string, sessionId: string) =>
+    revokeStudentSession(studentId, sessionId, { system: "MOBILE_REFRESH_REUSE" }, "REFRESH_REUSE").catch(() => {});
+  /** Swaps `current` for a fresh token (conditional: of two parallel rotations exactly one wins); only hashes are stored. */
+  const rotate = async (s: Loaded, current: string, now: number): Promise<AuthTokens | null> => {
+    const next = randomToken(32);
+    const nextHash = await hashToken(next);
+    const expiresAt = new Date(now + SESSION_TTL_MS);
+    const rotated = await prisma.$transaction(async (tx) => {
+      const r = await tx.studentSession.updateMany({
+        where: { id: s.id, tokenHash: current, revokedAt: null },
+        data: { tokenHash: nextHash, expiresAt, lastSeenAt: new Date(now) },
+      });
+      if (r.count !== 1) return false;
+      await tx.mobileRetiredRefreshToken.create({ data: { tokenHash: current, sessionId: s.id } });
+      return true;
+    });
+    return rotated ? mintTokens({ id: s.id, studentId: s.studentId, deviceId: s.deviceId, expiresAt }, next) : null;
+  };
+  /** A retired token: grace re-rotation (lost response) or reuse → revoke the whole session (both copies). */
+  const handleRetired = async (retired: { sessionId: string; retiredAt: Date }): Promise<AuthTokens> => {
+    const now = Date.now();
+    const s = await loadSession({ id: retired.sessionId });
+    if (!s) throw await fail("REUSE");
+    const inWindow = now - retired.retiredAt.getTime() <= REFRESH_REUSE_GRACE_MS;
+    if (inWindow && !deadReason(s, now) && isStudentAuthEligible(s.student.status)) {
+      const tokens = await rotate(s, s.tokenHash, now);
+      if (tokens) {
+        console.warn(`[mobile-auth] ${JSON.stringify({ event: "refresh-grace", student: s.studentId, session: s.id })}`);
+        return tokens;
+      }
     }
+    await revokeForReuse(s.studentId, s.id);
+    throw await fail(inWindow ? "REUSE_OTHER_INSTALL_OR_DEAD" : "REUSE");
+  };
+
+  const session = await loadSession({ tokenHash: presented });
+  if (!session) {
+    const retired = await prisma.mobileRetiredRefreshToken.findUnique({ where: { tokenHash: presented } });
+    if (retired) return handleRetired(retired);
     throw await fail("UNKNOWN");
   }
-  if (session.method !== MOBILE_SESSION_METHOD) throw await fail("NOT_MOBILE");
-  if (session.device.deviceHash !== (await mobileDeviceHash(installId))) throw await fail("INSTALL_MISMATCH");
+  const now = Date.now();
+  const dead = deadReason(session, now);
+  if (dead === "NOT_MOBILE" || dead === "INSTALL_MISMATCH") throw await fail(dead);
   if (!isStudentAuthEligible(session.student.status)) {
     throw new MobileApiError("ACCOUNT_BLOCKED", "This account is not active. Please contact support.", 403);
   }
-  const now = Date.now();
-  if (session.revokedAt || session.expiresAt.getTime() < now || !session.device.active) throw await fail("DEAD");
-  if (session.student.sessionsValidAfter && session.createdAt < session.student.sessionsValidAfter) throw await fail("LOGGED_OUT_ALL");
+  if (dead) throw await fail(dead);
 
-  const next = randomToken(32);
-  const nextHash = await hashToken(next);
-  const expiresAt = new Date(now + SESSION_TTL_MS);
-  // Conditional on the presented hash: of two parallel refreshes with one token, exactly one rotates.
-  const rotated = await prisma.$transaction(async (tx) => {
-    const r = await tx.studentSession.updateMany({
-      where: { id: session.id, tokenHash: presented, revokedAt: null },
-      data: { tokenHash: nextHash, expiresAt, lastSeenAt: new Date(now) },
-    });
-    if (r.count !== 1) return false;
-    await tx.mobileRetiredRefreshToken.create({ data: { tokenHash: presented, sessionId: session.id } });
-    return true;
-  });
-  if (!rotated) {
-    await revokeStudentSession(session.studentId, session.id, { system: "MOBILE_REFRESH_REUSE" }, "REFRESH_REUSE").catch(() => {});
-    throw await fail("RACE_REUSE");
-  }
-  return mintTokens({ id: session.id, studentId: session.studentId, deviceId: session.deviceId, expiresAt }, next);
+  const tokens = await rotate(session, presented, now);
+  if (tokens) return tokens;
+  // Lost the race: a parallel refresh just retired this token; same rules as any retired token.
+  const retired = await prisma.mobileRetiredRefreshToken.findUnique({ where: { tokenHash: presented } });
+  if (retired) return handleRetired(retired);
+  await revokeForReuse(session.studentId, session.id);
+  throw await fail("RACE_REUSE");
 }
 
 /** Ends the session the refresh token belongs to (idempotent; unknown tokens are a no-op). */

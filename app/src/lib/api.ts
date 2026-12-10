@@ -87,14 +87,23 @@ async function doRefresh(): Promise<string | null> {
     await saveTokens((json as RefreshResponse).tokens);
     return json.tokens.accessToken as string;
   }
-  const error = toError(status, json);
-  // Only a definitive auth rejection ends the session; network/5xx keep tokens for a later retry.
-  if (status === 401 || status === 403) {
+  // Only a definitive auth rejection ends the session; network errors, timeouts, 5xx, 429 and
+  // envelope-less 401/403 (proxy, captive portal) keep the tokens for a later retry.
+  const ended = definitiveAuthRejection(status, json);
+  if (ended) {
     await clearTokens();
-    emit('SESSION_EXPIRED');
+    emit(ended);
     return null;
   }
-  throw error;
+  throw toError(status, json);
+}
+
+/** The server's own envelope saying this session is over: 401 UNAUTHENTICATED (revoked/reused/expired) or 403 ACCOUNT_BLOCKED. */
+function definitiveAuthRejection(status: number, json: any): 'SESSION_EXPIRED' | 'ACCOUNT_BLOCKED' | null {
+  const code = json?.error?.code;
+  if (status === 401 && code === 'UNAUTHENTICATED') return 'SESSION_EXPIRED';
+  if (status === 403 && code === 'ACCOUNT_BLOCKED') return 'ACCOUNT_BLOCKED';
+  return null;
 }
 
 export function refreshAccessToken(): Promise<string | null> {
@@ -125,7 +134,7 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
   if (error.code === 'UPGRADE_REQUIRED') emit('UPGRADE_REQUIRED');
   else if (error.code === 'MAINTENANCE') emit('MAINTENANCE');
   else if (error.code === 'ACCOUNT_BLOCKED') emit('ACCOUNT_BLOCKED');
-  else if (auth && error.code === 'UNAUTHENTICATED') {
+  else if (auth && definitiveAuthRejection(status, json) === 'SESSION_EXPIRED') {
     await clearTokens();
     emit('SESSION_EXPIRED');
   }

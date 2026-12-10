@@ -23,9 +23,9 @@ export function TestCard({ test }: { test: TestCardT }) {
     : test.access === 'FREE' ? <Badge label="Free" tone="success" />
     : test.lastAttemptId ? <Badge label="Attempted" tone="primary" />
     : null;
-  // Every action opens the test details screen (same target as the card) — visual affordance only.
+  // Resume goes straight back into the running attempt; every other action opens the test details screen.
   const action =
-    state === 'IN_PROGRESS' ? <Button label="Resume" onPress={open} />
+    state === 'IN_PROGRESS' ? <Button label="Resume" onPress={() => router.push(`/attempt/${test.inProgressAttemptId}` as never)} />
     : state === 'LOCKED' ? <Button label="Unlock" variant="secondary" icon="lock-closed-outline" onPress={open} />
     : state === 'AVAILABLE' ? <Button label="Start" onPress={open} />
     : state === 'UPCOMING' ? (

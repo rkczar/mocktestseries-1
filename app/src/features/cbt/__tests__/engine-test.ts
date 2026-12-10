@@ -436,3 +436,43 @@ test('engine clock: midpoint sync, monotonic between syncs, fallback before firs
   clock.sync('garbage', 0);
   expect(clock.now()).toBe(5_005_100);
 });
+
+test('engine clock: catchUp adds sleep time mono missed; device clock changes alone never move it', () => {
+  let mono = 1000;
+  let wall = 1_000_000;
+  const clock = createEngineClock(() => mono, () => 42, () => wall);
+  clock.sync(new Date(5_000_000).toISOString(), 1000);
+  wall += 600_000; // 10 min asleep, mono frozen
+  expect(clock.now()).toBe(5_000_000); // no change until the app resumes
+  clock.catchUp();
+  expect(clock.now()).toBe(5_600_000);
+  clock.catchUp(); // idempotent
+  expect(clock.now()).toBe(5_600_000);
+  wall -= 3_600_000; // wound back an hour
+  mono += 2000;
+  clock.catchUp();
+  expect(clock.now()).toBe(5_602_000);
+  wall += 3_600_000; // restored: must not cut exam time
+  clock.catchUp();
+  expect(clock.now()).toBe(5_602_000);
+});
+
+test('reopen after submit elsewhere: unsent offline answers move to rejected (QA P2 #4)', async () => {
+  const server = new FakeServer();
+  const kv = makeKV();
+  const e1 = makeEngine(server, kv);
+  await e1.open();
+  server.offline = true;
+  e1.setAnswer('q1', { selected: 'A' });
+  await tick(500);
+  e1.dispose();
+  server.offline = false;
+  server.status = 'SUBMITTED';
+  const e2 = makeEngine(server, kv);
+  await e2.open();
+  const s = e2.getSnapshot();
+  expect(s.phase).toBe('SUBMITTED');
+  expect(s.pendingCount).toBe(0);
+  expect(s.rejected[0]).toMatchObject({ code: 'ALREADY_SUBMITTED', change: { questionId: 'q1', selected: 'A' } });
+  e2.dispose();
+});

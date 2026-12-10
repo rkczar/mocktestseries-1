@@ -22,11 +22,8 @@ die() { echo "ota-release: $*" >&2; exit 1; }
 need_approval() { [[ "${CONFIRM_PRODUCTION:-}" == "I_APPROVE" ]] || die "publishing needs CONFIRM_PRODUCTION=I_APPROVE (owner approval)"; }
 need_pct() { [[ "$1" =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 100 )) || die "percentage must be 1–100, got '$1'"; }
 
-runtime() {
-  for p in android ios; do
-    echo "$p runtime: $(npx expo-updates runtimeversion:resolve --platform "$p" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).runtimeVersion))')"
-  done
-}
+runtime_of() { npx expo-updates runtimeversion:resolve --platform "$1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).runtimeVersion))'; }
+runtime() { for p in android ios; do echo "$p runtime: $(runtime_of "$p")"; done; }
 
 check() {
   # The fingerprint includes updates.url/enabled: without the real project id it would not match the builds.
@@ -67,8 +64,15 @@ case "$cmd" in
     "${EAS[@]}" update:rollback "$group" -m "Rollback of $group" --force-end-active-rollout --non-interactive
     ;;
   rollback-embedded)
+    # Non-interactive eas-cli needs an explicit runtime, and runtimes are per-platform fingerprints:
+    # run from the commit the live store builds were made from (compare with `eas build:list`).
     need_approval
-    "${EAS[@]}" update:roll-back-to-embedded --channel production --message "Roll back to store build" --force-end-active-rollout --non-interactive
+    [[ -n "${EAS_PROJECT_ID:-}" ]] || die "EAS_PROJECT_ID is not set (needed for the real runtime fingerprint)"
+    for p in android ios; do
+      rt="$(runtime_of "$p")"; [[ -n "$rt" ]] || die "could not resolve the $p runtime"
+      "${EAS[@]}" update:roll-back-to-embedded --channel production --platform "$p" --runtime-version "$rt" \
+        --message "Roll back to store build" --force-end-active-rollout --non-interactive
+    done
     ;;
   list) "${EAS[@]}" update:list --branch "${1:-production}" --limit 10 --non-interactive ;;
   *) sed -n '2,16p' "$0"; exit 1 ;;

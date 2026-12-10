@@ -12,7 +12,8 @@
  *    keep an audit entry. REJECTED: kept in `rejected` and shown to the student.
  *  - seq = max(lastSeq + 1, serverNow) — server-corrected epoch ms, strictly increasing.
  *  - Timing: remaining = deadlineAt − engine clock (server-anchored, monotonic).
- *    The device wall clock is never read. Every response resyncs deadline + clock.
+ *    The wall clock is read only on return to foreground, to add sleep time (forward only).
+ *    Every response resyncs deadline + clock.
  *  - Submit: submissionId generated once and persisted; retries reuse it; auto-submit
  *    at 0 runs once. The server is authoritative (already submitted/expired → result).
  */
@@ -221,7 +222,7 @@ export class CbtEngine {
       }
     }
     if (!Object.keys(rec.visited).length && res.questions[0]) rec.visited[res.questions[0].questionId] = true;
-    if (res.status === 'SUBMITTED') this.markSubmitted(false);
+    if (res.status === 'SUBMITTED') this.markSubmitted(rec.phase === 'ACTIVE' && Object.keys(rec.outbox).length > 0); // closed elsewhere: surface unsent answers
     else if (res.status === 'EXPIRED' && rec.phase === 'ACTIVE') this.handleAttemptCode('EXPIRED');
   }
 
@@ -423,6 +424,7 @@ export class CbtEngine {
       this.stopTimers();
       return this.flushNow();
     }
+    this.clock.catchUp();
     this.start();
     await this.heartbeat();
     if (this.rec?.phase === 'ACTIVE') await this.flushNow();
