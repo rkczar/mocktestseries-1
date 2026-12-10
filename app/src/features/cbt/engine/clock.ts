@@ -11,10 +11,13 @@ export interface EngineClock {
   mono(): number;
   /** Call on return to foreground, before the re-sync. */
   catchUp(): void;
+  /** Time catchUp added since the last server sync (device-clock based, so not trusted for auto-submit). */
+  unverifiedMs(): number;
 }
 
 export function createEngineClock(mono: () => number, fallbackNow: () => number, wall: () => number = Date.now): EngineClock {
   let anchor: { server: number; mono: number; wall: number } | null = null;
+  let unverified = 0;
   return {
     mono,
     now: () => (anchor ? anchor.server + (mono() - anchor.mono) : fallbackNow()),
@@ -25,12 +28,15 @@ export function createEngineClock(mono: () => number, fallbackNow: () => number,
       const missed = wall() - anchor.wall - (mono() - anchor.mono);
       // Advance the wall reference only by what was added: a clock wound back (missed < 0) and later restored adds nothing.
       anchor = { ...anchor, server: anchor.server + Math.max(0, missed), wall: anchor.wall + Math.max(0, missed) };
+      unverified += Math.max(0, missed);
     },
+    unverifiedMs: () => unverified,
     sync(serverNowIso, sentMono) {
       const server = serverNowIso ? Date.parse(serverNowIso) : NaN;
       if (!Number.isFinite(server)) return;
       const received = mono();
       anchor = { server: server + (received - sentMono) / 2, mono: received, wall: wall() };
+      unverified = 0;
     },
   };
 }

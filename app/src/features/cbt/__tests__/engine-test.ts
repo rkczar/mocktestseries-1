@@ -476,3 +476,23 @@ test('reopen after submit elsewhere: unsent offline answers move to rejected (QA
   expect(s.rejected[0]).toMatchObject({ code: 'ALREADY_SUBMITTED', change: { questionId: 'q1', selected: 'A' } });
   e2.dispose();
 });
+
+test('device clock jumps forward in background: no early auto-submit until the server confirms (QA6-1)', async () => {
+  const server = new FakeServer();
+  server.deadlineAt = SERVER_BASE + 10 * MIN;
+  const e = makeEngine(server, makeKV());
+  await e.open();
+  e.start();
+  await e.setAppActive(false);
+  server.offline = true;
+  jest.setSystemTime(Date.now() + 30 * MIN); // device clock jumps; mono (real elapsed) does not
+  await e.setAppActive(true);
+  await tick(3000);
+  expect(e.getSnapshot().phase).toBe('ACTIVE');
+  server.offline = false;
+  await e.heartbeat(); // server time re-anchors: ~10 min really left
+  await tick(1000);
+  expect(e.getSnapshot().phase).toBe('ACTIVE');
+  expect(e.remainingMs()!).toBeGreaterThan(9 * MIN);
+  e.dispose();
+});

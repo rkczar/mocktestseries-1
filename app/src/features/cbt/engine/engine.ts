@@ -399,7 +399,8 @@ export class CbtEngine {
   checkDeadline(): boolean {
     const rec = this.rec;
     if (!rec || rec.deadlineAt == null || rec.phase !== 'ACTIVE') return false;
-    if (this.clock.now() < rec.deadlineAt) return false;
+    // Sleep time added from the device clock (catchUp) never triggers auto-submit; only server-synced time does.
+    if (this.clock.now() - this.clock.unverifiedMs() < rec.deadlineAt) return false;
     void this.submit();
     return true;
   }

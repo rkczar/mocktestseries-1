@@ -18,4 +18,10 @@ Reports: `/root/mts-evidence/mobile-dev/qa*/`. Status: OPEN, FIXED (awaiting ind
 | QA5-3 | P3 | No verify case: grace retry on revoked / logged-out-all session | OPEN |
 | QA5-4 | P3 | BLOCKED attempt then submitted elsewhere keeps unsent answers pending, not rejected | OPEN |
 | QA5-5 | P3 | rollback-embedded must run from the store-build commit; iOS failure leaves a partial rollback | OPEN (documented) |
+| QA6-1 | P2 | Device clock jumping forward in background could auto-submit early (catchUp time used for the deadline) | FIXED 2026-12-10 (auto-submit ignores `clock.unverifiedMs()` until a server sync + test); QA7 PASS |
+| QA6-2 | P3 | After such a jump, answers before the heartbeat get a seq ~30 min ahead (server overwrites/clamps; no loss) | OPEN |
+| QA6-3 | info | Sleep while the clock is wound back is not counted until the next sync | OPEN (accepted) |
+| QA7-1 | P3 | Timer shows 00:00 while sleep time is unconfirmed, yet offline answering continues (late edits rejected, score safe) | OPEN — show "Time may be up — confirming with server" |
+| QA7-2 | P3 | Repo test missing for held-heartbeat and sleep-past-deadline cases (probes in qa7/probe/engine.probe7.ts) | OPEN |
+| DEV-1 | — | Real-device sleep/resume timer test (Android + iOS, screen off 10+ min, online and offline) | WAITING for devices |
 | QA3-8/9/10 | P3 | Accepted in QA3 | OPEN (accepted) |
