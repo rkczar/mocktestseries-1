@@ -90,8 +90,8 @@ async function main() {
   const install = () => `verify_${RUN}_${randomBytes(8).toString("hex")}`;
   const device = (installId: string) => ({ installId, platform: "android", model: "Verify Phone", osVersion: "14", appVersion: "1.0.0" });
 
-  async function call(h: Handler, method: string, path: string, opts: { token?: string; installId?: string; body?: unknown; params?: Json } = {}) {
-    const headers: Record<string, string> = { "content-type": "application/json", "x-app-version": "1.0.0", "x-forwarded-for": ipFor() };
+  async function call(h: Handler, method: string, path: string, opts: { token?: string; installId?: string; body?: unknown; params?: Json; version?: string } = {}) {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-app-version": opts.version ?? "1.0.0", "x-forwarded-for": ipFor() };
     if (opts.token) headers.authorization = `Bearer ${opts.token}`;
     if (opts.installId) headers["x-install-id"] = opts.installId;
     const req = new Request(`http://localhost/api/mobile/v1${path}`, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
@@ -185,6 +185,62 @@ async function main() {
       check("reuse: same install but AFTER the 60 s window → 401", t1.status === 200 && late.status === 401, late.body);
       const lateNewest = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: t1.body.tokens.refreshToken, installId: insA } });
       check("…and the session is revoked (newest refresh dead)", lateNewest.status === 401 && !(await liveSession(sid)), lateNewest.body);
+    }
+    // QA5-2/3: grace is single-use, latest-only, refuses dead sessions, keeps 403 for blocked, survives parallel retries.
+    {
+      const refresh = (refreshToken: string) => call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken, installId: insA } });
+      /** Retired rows of a fresh session (t0 retired by one refresh), plus a helper that ages them on the DB clock. */
+      const fresh = async () => {
+        const t0 = (await otpLogin(insA, a.digits)).body.tokens;
+        const t1 = await refresh(t0.refreshToken);
+        const sid = (await prisma.mobileRetiredRefreshToken.findUniqueOrThrow({ where: { tokenHash: await hashToken(t0.refreshToken) } })).sessionId;
+        const age = (s: number) => prisma.$executeRaw`UPDATE "MobileRetiredRefreshToken" SET "retiredAt" = "retiredAt" - make_interval(secs => ${s}) WHERE "sessionId" = ${sid}`;
+        return { t0, t1, sid, age };
+      };
+      {
+        const { t0, sid, age } = await fresh();
+        const g1 = await refresh(t0.refreshToken);
+        await age(15); // past REFRESH_IN_FLIGHT_MS, still inside the 60 s grace window
+        const g2 = await refresh(t0.refreshToken);
+        check("grace single-use: second replay of the same retired token → 401 + session revoked", g1.status === 200 && g2.status === 401 && !(await liveSession(sid)), { g1: g1.status, g2: g2.body });
+      }
+      {
+        const { t0, t1, sid, age } = await fresh();
+        const t2 = await refresh(t1.body.tokens.refreshToken);
+        await age(15);
+        const old = await refresh(t0.refreshToken);
+        check("grace latest-only: older retired token inside 60 s → 401 + session revoked", t2.status === 200 && old.status === 401 && !(await liveSession(sid)), old.body);
+      }
+      {
+        const { t0, t1 } = await fresh();
+        await call(R.logout.POST, "POST", "/auth/logout", { body: { refreshToken: t1.body.tokens.refreshToken } });
+        const g = await refresh(t0.refreshToken);
+        check("grace on a logged-out (revoked) session → 401", g.status === 401 && g.body.error?.code === "UNAUTHENTICATED", g.body);
+      }
+      {
+        const { t0, sid } = await fresh();
+        await prisma.student.update({ where: { id: studentA }, data: { sessionsValidAfter: new Date(Date.now() + 1000) } });
+        const g = await refresh(t0.refreshToken);
+        await prisma.student.update({ where: { id: studentA }, data: { sessionsValidAfter: null } });
+        check("grace on a logged-out-all session → 401 + revoked", g.status === 401 && g.body.error?.code === "UNAUTHENTICATED" && !(await liveSession(sid)), g.body);
+      }
+      {
+        const { t0, sid } = await fresh();
+        await prisma.student.update({ where: { id: studentA }, data: { status: "SUSPENDED" } });
+        const g = await refresh(t0.refreshToken);
+        await prisma.student.update({ where: { id: studentA }, data: { status: "ACTIVE" } });
+        check("grace on a blocked student → 403 ACCOUNT_BLOCKED (same as normal path)", g.status === 403 && g.body.error?.code === "ACCOUNT_BLOCKED" && (await liveSession(sid)), g.body);
+      }
+      {
+        const { t0, sid } = await fresh();
+        const both = await Promise.all([refresh(t0.refreshToken), refresh(t0.refreshToken)]);
+        const won = both.find((r) => r.status === 200);
+        const lost = both.find((r) => r.status !== 200);
+        const next = won ? await refresh(won.body.tokens.refreshToken) : null;
+        check("concurrent grace retries: one 200, other 409 retryable, session alive",
+          !!won && lost?.status === 409 && lost.body.error?.retryable === true && next?.status === 200 && (await liveSession(sid)),
+          both.map((r) => [r.status, r.body.error]));
+      }
     }
     tokA = (await otpLogin(insA, a.digits)).body.tokens;
     const lo = await call(R.logout.POST, "POST", "/auth/logout", { body: { refreshToken: tokA.refreshToken } });
@@ -485,6 +541,27 @@ async function main() {
     const webAttempt = await startMockTestAttempt(f.body.student.id, FREE_MOCK);
     const mob = await call(R.attempts.POST as Handler, "POST", "/attempts", { token: f.body.tokens.accessToken, installId: insF, body: { kind: "MOCK", testId: FREE_MOCK } });
     check("web-started attempt resumed by mobile start", mob.body.attemptId === webAttempt.id && mob.body.resumed === true, mob.body);
+    // QA4-3: an old app version (below minSupportedVersion 1.0.0) can finish an existing attempt, not start one.
+    {
+      const old = { token: f.body.tokens.accessToken, installId: insF, version: "0.0.1", params: { id: webAttempt.id } };
+      const p = `/attempts/${webAttempt.id}`;
+      const og = await call(R.attempt.GET as Handler, "GET", p, old);
+      check("old app: GET existing attempt → 200 (no 426)", og.status === 200, og.body);
+      const exempt = await Promise.all([
+        call(R.heartbeat.POST as Handler, "POST", `${p}/heartbeat`, old),
+        call(R.answers.POST as Handler, "POST", `${p}/answers`, { ...old, body: {} }),
+        call(R.submit.POST as Handler, "POST", `${p}/submit`, { ...old, body: {} }),
+        call(R.result.GET as Handler, "GET", `${p}/result`, old),
+        call(R.review.GET as Handler, "GET", `${p}/review`, old),
+      ]);
+      check("old app: heartbeat/answers/submit/result/review are not 426", exempt.every((r) => r.status !== 426), exempt.map((r) => r.status));
+      const oldStart = await call(R.attempts.POST as Handler, "POST", "/attempts", { ...old, params: {}, body: { kind: "MOCK", testId: FREE_MOCK } });
+      check("old app: starting an attempt → 426 UPGRADE_REQUIRED", oldStart.status === 426 && oldStart.body.error?.code === "UPGRADE_REQUIRED", oldStart.body);
+      const oldTests = await call(R.tests.GET as Handler, "GET", "/tests", { ...old, params: {} });
+      check("old app: other endpoints (/tests) still 426", oldTests.status === 426, oldTests.status);
+      const oldRefresh = await call(R.refresh.POST, "POST", "/auth/refresh", { version: "0.0.1", body: { refreshToken: f.body.tokens.refreshToken, installId: insF } });
+      check("old app: refresh not 426 (keeps an in-progress exam signed in)", oldRefresh.status === 200, oldRefresh.body);
+    }
     await submitAttempt(webAttempt.id, f.body.student.id);
     const mobGet = await call(R.attempt.GET as Handler, "GET", `/attempts/${webAttempt.id}`, { token: f.body.tokens.accessToken, installId: insF, params: { id: webAttempt.id } });
     check("web submit visible to mobile (SUBMITTED, no questions)", mobGet.body.status === "SUBMITTED" && mobGet.body.questions?.length === 0, mobGet.body);

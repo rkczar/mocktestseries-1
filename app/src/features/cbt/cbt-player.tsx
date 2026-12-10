@@ -27,7 +27,7 @@ export function CbtPlayer({ attemptId }: { attemptId: string }) {
   const theme = useTheme();
   const { colors, spacing, radius, typography, layout } = theme;
   const { engine, snapshot: s } = useCbtEngine(attemptId);
-  const { remaining, level } = useRemaining(engine, s.loadStatus === 'READY');
+  const { remaining, level, unconfirmed } = useRemaining(engine, s.loadStatus === 'READY');
   const { width } = useWindowDimensions();
   const tablet = width >= layout.tabletBreakpoint;
   const [lang, setLang] = useState<Lang>('en');
@@ -156,7 +156,7 @@ export function CbtPlayer({ attemptId }: { attemptId: string }) {
         total={questions.length}
         onSubmit={() => setSubmitOpen(true)}
       />
-      <SyncBanner s={s} />
+      <SyncBanner s={s} timeUnconfirmed={unconfirmed} />
       <SectionTabs sections={sections} active={q.section} onSelect={go} />
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.lg, maxWidth: layout.maxContentWidth, width: '100%', alignSelf: 'center' }}>

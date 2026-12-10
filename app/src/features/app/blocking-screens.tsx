@@ -37,13 +37,19 @@ function Blocking({ icon, title, message, action, secondary }: { icon: IconName;
   );
 }
 
-export function ForceUpdateScreen() {
+export function ForceUpdateScreen({ onResumeTest }: { onResumeTest?: () => void }) {
+  const update = { label: 'Update now', onPress: () => Linking.openURL(STORE_URL!) };
   return (
     <Blocking
       icon="arrow-up-circle-outline"
       title="Update required"
-      message="This version of MockTestSeries is no longer supported. Please update to keep practising with the latest tests."
-      action={{ label: 'Update now', onPress: () => Linking.openURL(STORE_URL!) }}
+      message={
+        onResumeTest
+          ? 'This version of MockTestSeries is no longer supported. Finish your running test first, then update.'
+          : 'This version of MockTestSeries is no longer supported. Please update to keep practising with the latest tests.'
+      }
+      action={onResumeTest ? { label: 'Resume your test', onPress: onResumeTest } : update}
+      secondary={onResumeTest ? update : undefined}
     />
   );
 }

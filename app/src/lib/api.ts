@@ -95,6 +95,8 @@ async function doRefresh(): Promise<string | null> {
     emit(ended);
     return null;
   }
+  // 409 = another refresh for this session is in flight on the server: transient, never an exam block.
+  if (status === 409) throw new ApiRequestError(409, 'NETWORK', 'Reconnecting. Please try again.', true);
   throw toError(status, json);
 }
 

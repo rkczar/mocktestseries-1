@@ -61,6 +61,7 @@ describe('apiFetch', () => {
     ['network error', () => Promise.reject(new TypeError('Network request failed'))],
     ['502 html', () => Promise.resolve({ status: 502, json: () => Promise.reject(new SyntaxError('html')) } as unknown as Response)],
     ['429', () => json(429, { error: { code: 'RATE_LIMITED', message: 'slow', retryable: true }, serverNow: serverNowIso })],
+    ['409 refresh in flight', () => json(409, { error: { code: 'NOT_AVAILABLE', message: 'busy', retryable: true }, serverNow: serverNowIso })],
     ['401 without envelope (proxy)', () => Promise.resolve({ status: 401, json: () => Promise.reject(new SyntaxError('html')) } as unknown as Response)],
   ])('keeps tokens when refresh fails with %s', async (_name, refreshRes) => {
     const events: string[] = [];
@@ -68,7 +69,9 @@ describe('apiFetch', () => {
     fetchMock.mockImplementation((url: string) =>
       url.endsWith('/auth/refresh') ? refreshRes() : json(401, { error: { code: 'TOKEN_EXPIRED', message: 'expired', retryable: true }, serverNow: serverNowIso }),
     );
-    await expect(apiFetch('/me')).rejects.toBeInstanceOf(ApiRequestError);
+    const err = (await apiFetch('/me').catch((e: unknown) => e)) as ApiRequestError;
+    expect(err).toBeInstanceOf(ApiRequestError);
+    expect(err.code).not.toBe('NOT_AVAILABLE'); // would block a running exam
     expect(events).not.toContain('SESSION_EXPIRED');
     expect((await loadTokens())?.refreshToken).toBe('r1');
     off();

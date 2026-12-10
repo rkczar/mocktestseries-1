@@ -9,19 +9,27 @@ Reports: `/root/mts-evidence/mobile-dev/qa*/`. Status: OPEN, FIXED (awaiting ind
 | QA1-6 | P2 | Timer shows extra time after the phone sleeps offline | FIXED 2026-12-10 (`clock.catchUp` on foreground + test); confirm on real Android |
 | QA4-1 | P2 | `ota-release.sh rollback-embedded` fails (no runtime) | FIXED 2026-12-10 (per-platform `--runtime-version`) |
 | QA4-2 | P3 | Test card "Resume" opened test details | FIXED 2026-12-10 (opens `/attempt/:id`) |
-| QA4-3 | P3 | Force-update screen also covers a running exam (server 426s attempt calls too) | OPEN — policy: only raise `minSupportedVersion` outside exam windows |
+| QA4-3 | P3 | Force-update screen also covers a running exam (server 426s attempt calls too) | FIXED 2026-12-10 (gate lifted in /attempt/*, "Resume your test" on the update screen; server exempts existing-attempt endpoints) — QA8 PASS |
 | QA4-4 | P3 | Design doc says ghost buttons keep an outline; exam bar's don't | OPEN |
 | QA4-5 | P3 | QUEUED tasks pointed to the wrong guide | FIXED 2026-12-10 |
 | QA4-6 | P3 | 2 `no-explicit-any` lint errors in `verify-mobile-api.ts:48-49` (pre-existing) | OPEN |
 | QA5-1 | P2 | `catchUp` rebased wall on a wound-back clock; restoring it cut exam time | FIXED 2026-12-10 (QA5's fix + test) |
 | QA5-2 | P3 | Grace window not single-use; 2 simultaneous grace retries revoke; DB vs app clock; blocked → 401 not 403 | OPEN |
 | QA5-3 | P3 | No verify case: grace retry on revoked / logged-out-all session | OPEN |
-| QA5-4 | P3 | BLOCKED attempt then submitted elsewhere keeps unsent answers pending, not rejected | OPEN |
+| QA5-4 | P3 | BLOCKED attempt then submitted elsewhere keeps unsent answers pending, not rejected | FIXED 2026-12-10 (+ test) — QA8 PASS |
 | QA5-5 | P3 | rollback-embedded must run from the store-build commit; iOS failure leaves a partial rollback | OPEN (documented) |
 | QA6-1 | P2 | Device clock jumping forward in background could auto-submit early (catchUp time used for the deadline) | FIXED 2026-12-10 (auto-submit ignores `clock.unverifiedMs()` until a server sync + test); QA7 PASS |
 | QA6-2 | P3 | After such a jump, answers before the heartbeat get a seq ~30 min ahead (server overwrites/clamps; no loss) | OPEN |
 | QA6-3 | info | Sleep while the clock is wound back is not counted until the next sync | OPEN (accepted) |
-| QA7-1 | P3 | Timer shows 00:00 while sleep time is unconfirmed, yet offline answering continues (late edits rejected, score safe) | OPEN — show "Time may be up — confirming with server" |
-| QA7-2 | P3 | Repo test missing for held-heartbeat and sleep-past-deadline cases (probes in qa7/probe/engine.probe7.ts) | OPEN |
+| QA7-1 | P3 | Timer shows 00:00 while sleep time is unconfirmed, yet offline answering continues (late edits rejected, score safe) | FIXED 2026-12-10 (`engine.timeUnconfirmed()` + sync banner) — QA8 PASS |
+| QA7-2 | P3 | Repo test missing for held-heartbeat and sleep-past-deadline cases (probes in qa7/probe/engine.probe7.ts) | FIXED 2026-12-10 (`__tests__/sleep-deadline-test.ts`, 9 tests) — QA8 PASS |
+| QA8-1 | P2 | Refresh 409 (in flight) became NOT_AVAILABLE → exam BLOCKED with no action | FIXED 2026-12-10 (`api.ts`: 409 → transient NETWORK, tokens kept + test) — QA9 PASS |
+| QA8-1b | P3 | Two refresh responses lost in a row still end in sign-out after ~10 s (single-use grace by design) | OPEN (accepted trade-off vs QA5-2) |
+| QA8-2 | P3 | Stolen refresh token + install id can alternate with the real user inside 60 s windows (pre-existing) | OPEN |
+| QA8-3 | P3 | Blocked account: any retired token gets 403 without reuse revocation | OPEN |
+| QA8-4 | P3 | "Time may be up" banner hid offline status and unsaved count | FIXED 2026-12-10 — QA9 PASS |
+| QA8-5 | P3 | Misplaced doc comment in engine.ts | FIXED 2026-12-10 |
+| QA9-1 | P3 | MOBILE_API.md said the client keeps "the winner's" pair | FIXED 2026-12-10 (docs) |
+| QA9-2 | P3 | A refresh 409 shows as "offline" in the exam banner / error screen though the server answered | OPEN (cosmetic) |
 | DEV-1 | — | Real-device sleep/resume timer test (Android + iOS, screen off 10+ min, online and offline) | WAITING for devices |
 | QA3-8/9/10 | P3 | Accepted in QA3 | OPEN (accepted) |

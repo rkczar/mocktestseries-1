@@ -39,8 +39,8 @@ import { installIdSchema } from "@/lib/mobile/schemas";
  * hashDeviceId("mobile:<X-Install-Id>"). The StudentSession row it creates is
  * re-labelled method "MOBILE" and its tokenHash holds the SHA-256 of the
  * opaque refresh token, rotated on every refresh; a replayed old refresh token
- * revokes the session (except a same-install replay within
- * REFRESH_REUSE_GRACE_MS, see refreshTokens). Every authenticated request re-reads session, device
+ * revokes the session (except a single-use, latest-only same-install replay
+ * within REFRESH_REUSE_GRACE_MS, see refreshTokens). Every authenticated request re-reads session, device
  * and student (authenticate below), so suspension, device revocation, "log out
  * all" and admin resets apply to the app on the very next request.
  */
@@ -220,13 +220,20 @@ export async function authenticate(request: Request, opts: { allowUnverified?: b
 // ─── Refresh / logout ───────────────────────────────────────────────────────
 
 /**
- * A just-rotated refresh token presented again within this window, from the
- * same install, while the session is still live, is treated as a lost
- * response (flaky mobile network), not theft: the session's current token is
- * rotated once more and the new pair returned. Outside the window, or from
- * another install, a retired token still revokes the whole session.
+ * Lost-response grace: the most recently retired refresh token of a session,
+ * retired under this long ago (DB clock), presented from the same install
+ * while the session is live, rotates the session once more instead of
+ * revoking it. That rotation retires the current token, so the presented one
+ * is no longer the latest: grace is single-use and latest-only. Anything else
+ * (older token, second use, other install, dead session) revokes the session.
  */
 export const REFRESH_REUSE_GRACE_MS = 60_000;
+/**
+ * A duplicate retry still in flight: the token was just consumed by a grace
+ * (or normal) rotation that retired its successor under this long ago. It gets
+ * a retryable 409 (no tokens, no revocation); the client re-reads its stored pair.
+ */
+export const REFRESH_IN_FLIGHT_MS = 10_000;
 
 export async function refreshTokens(request: Request, refreshToken: string, installId: string): Promise<AuthTokens> {
   await assertMobileLimit("refresh_fail_install", installId);
@@ -236,6 +243,12 @@ export async function refreshTokens(request: Request, refreshToken: string, inst
     await recordMobileEvent("refresh_fail_install", installId);
     console.warn(`[mobile-auth] ${JSON.stringify({ event: "refresh-rejected", reason })}`);
     return new MobileApiError("UNAUTHENTICATED", "You have been signed out. Please sign in again.", 401);
+  };
+  const blocked = () => new MobileApiError("ACCOUNT_BLOCKED", "This account is not active. Please contact support.", 403);
+  const inFlight = (reason: string) => {
+    console.warn(`[mobile-auth] ${JSON.stringify({ event: "refresh-in-flight", reason })}`);
+    // shortcut: reuses the contract's NOT_AVAILABLE code (409, retryable) instead of adding a new ApiErrorCode.
+    return new MobileApiError("NOT_AVAILABLE", "Your sign-in was just refreshed. Please try again.", 409, true);
   };
   const loadSession = (where: { tokenHash: string } | { id: string }) =>
     prisma.studentSession.findUnique({
@@ -263,49 +276,57 @@ export async function refreshTokens(request: Request, refreshToken: string, inst
         data: { tokenHash: nextHash, expiresAt, lastSeenAt: new Date(now) },
       });
       if (r.count !== 1) return false;
-      await tx.mobileRetiredRefreshToken.create({ data: { tokenHash: current, sessionId: s.id } });
+      // retiredAt on the DB clock (UTC, like every Prisma DateTime): the grace window is measured there too.
+      await tx.$executeRaw`INSERT INTO "MobileRetiredRefreshToken" ("tokenHash", "sessionId", "retiredAt") VALUES (${current}, ${s.id}, now() AT TIME ZONE 'UTC')`;
       return true;
     });
     return rotated ? mintTokens({ id: s.id, studentId: s.studentId, deviceId: s.deviceId, expiresAt }, next) : null;
   };
-  /** A retired token: grace re-rotation (lost response) or reuse → revoke the whole session (both copies). */
-  const handleRetired = async (retired: { sessionId: string; retiredAt: Date }): Promise<AuthTokens> => {
-    const now = Date.now();
-    const s = await loadSession({ id: retired.sessionId });
+  /** One DB snapshot: the two most recently retired tokens of the presented token's session, aged on the DB clock. */
+  const latestRetired = () => prisma.$queryRaw<{ tokenHash: string; sessionId: string; ageMs: number }[]>`
+    SELECT t."tokenHash", t."sessionId", (EXTRACT(EPOCH FROM ((now() AT TIME ZONE 'UTC') - t."retiredAt")) * 1000)::float8 AS "ageMs"
+    FROM "MobileRetiredRefreshToken" t
+    WHERE t."sessionId" = (SELECT r."sessionId" FROM "MobileRetiredRefreshToken" r WHERE r."tokenHash" = ${presented})
+    ORDER BY t."retiredAt" DESC, t."tokenHash" DESC
+    LIMIT 2`;
+  /** A retired token: single-use latest-only grace (lost response), duplicate in flight (409), or reuse → revoke the session. */
+  const handleRetired = async (): Promise<AuthTokens> => {
+    const [latest, previous] = await latestRetired();
+    if (!latest) throw await fail("UNKNOWN");
+    const s = await loadSession({ id: latest.sessionId });
     if (!s) throw await fail("REUSE");
-    const inWindow = now - retired.retiredAt.getTime() <= REFRESH_REUSE_GRACE_MS;
-    if (inWindow && !deadReason(s, now) && isStudentAuthEligible(s.student.status)) {
-      const tokens = await rotate(s, s.tokenHash, now);
-      if (tokens) {
-        console.warn(`[mobile-auth] ${JSON.stringify({ event: "refresh-grace", student: s.studentId, session: s.id })}`);
-        return tokens;
+    const dead = deadReason(s, Date.now());
+    if (dead !== "NOT_MOBILE" && dead !== "INSTALL_MISMATCH" && !isStudentAuthEligible(s.student.status)) throw blocked();
+    if (!dead) {
+      if (latest.tokenHash === presented && latest.ageMs <= REFRESH_REUSE_GRACE_MS) {
+        const tokens = await rotate(s, s.tokenHash, Date.now());
+        if (tokens) {
+          console.warn(`[mobile-auth] ${JSON.stringify({ event: "refresh-grace", student: s.studentId, session: s.id })}`);
+          return tokens;
+        }
+        throw inFlight("GRACE_RACE"); // a parallel retry with the same token won the rotation
+      }
+      if (previous?.tokenHash === presented && previous.ageMs <= REFRESH_REUSE_GRACE_MS && latest.ageMs <= REFRESH_IN_FLIGHT_MS) {
+        throw inFlight("GRACE_DUPLICATE");
       }
     }
     await revokeForReuse(s.studentId, s.id);
-    throw await fail(inWindow ? "REUSE_OTHER_INSTALL_OR_DEAD" : "REUSE");
+    throw await fail(dead ? `REUSE_${dead}` : latest.tokenHash === presented ? "REUSE_LATE" : "REUSE");
   };
 
   const session = await loadSession({ tokenHash: presented });
-  if (!session) {
-    const retired = await prisma.mobileRetiredRefreshToken.findUnique({ where: { tokenHash: presented } });
-    if (retired) return handleRetired(retired);
-    throw await fail("UNKNOWN");
-  }
+  if (!session) return handleRetired();
   const now = Date.now();
   const dead = deadReason(session, now);
   if (dead === "NOT_MOBILE" || dead === "INSTALL_MISMATCH") throw await fail(dead);
-  if (!isStudentAuthEligible(session.student.status)) {
-    throw new MobileApiError("ACCOUNT_BLOCKED", "This account is not active. Please contact support.", 403);
-  }
+  if (!isStudentAuthEligible(session.student.status)) throw blocked();
   if (dead) throw await fail(dead);
 
   const tokens = await rotate(session, presented, now);
   if (tokens) return tokens;
-  // Lost the race: a parallel refresh just retired this token; same rules as any retired token.
-  const retired = await prisma.mobileRetiredRefreshToken.findUnique({ where: { tokenHash: presented } });
-  if (retired) return handleRetired(retired);
-  await revokeForReuse(session.studentId, session.id);
-  throw await fail("RACE_REUSE");
+  // Lost the race to a parallel refresh with the same token: it now holds the new pair.
+  if (await prisma.mobileRetiredRefreshToken.findUnique({ where: { tokenHash: presented } })) throw inFlight("ROTATE_RACE");
+  throw await fail("RACE_UNKNOWN");
 }
 
 /** Ends the session the refresh token belongs to (idempotent; unknown tokens are a no-op). */

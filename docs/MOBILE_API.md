@@ -4,7 +4,7 @@ Backend for the Expo app. It runs inside the Next.js app and uses the same datab
 
 ## Envelope and errors
 - Success: `{ ...payload, serverNow }`. Failure: `{ error: { code, message, retryable }, serverNow }` (`ApiErrorCode`). Responses never contain stack traces. Unknown errors are logged by class name only.
-- Headers: `Authorization: Bearer <access>`, `X-Install-Id` (required on authed calls, bound to the device) and `X-App-Version`. An app version below `minSupportedVersion` gets `426 UPGRADE_REQUIRED`.
+- Headers: `Authorization: Bearer <access>`, `X-Install-Id` (required on authed calls, bound to the device) and `X-App-Version`. An app version below `minSupportedVersion` gets `426 UPGRADE_REQUIRED`. Exempt (so a student mid-exam on an old version can finish): `/auth/refresh`, `GET /attempts/:id`, `/attempts/:id/answers`, `/heartbeat`, `/submit`, `/result`, `/review` (plus `/config`, `/auth/logout`, `/webhooks/*`). Starting an attempt (`POST /attempts`) and every other endpoint still get 426.
 - Maintenance (proxy.ts) returns a JSON `503 MAINTENANCE`. These stay open: `/config`, `/auth/refresh`, `/attempts/:id` with `/answers`, `/heartbeat` and `/submit` (as on the web player), and `/webhooks/*`.
 - Emergency Lockdown and single paused controls (Admin → Platform Controls) are **not** maintenance: `/config` keeps `maintenance.active=false` and turns the paused parts off in `features` (`googleLogin`, `otpLogin`, `liveCbt`, `storePurchases`, `askAi`). A paused action (login, registration, starting a test, store purchase) returns `503 NOT_AVAILABLE` with a student-safe message; running attempts keep saving, heartbeating and submitting.
 
@@ -12,8 +12,10 @@ Backend for the Expo app. It runs inside the Next.js app and uses the same datab
 - Access token: HS256 JWT valid for 15 minutes. The key is derived with HKDF from `AUTH_SECRET`, using info `mts-mobile-access-token-v1`. Audience is `mts-mobile-v1`; claims are `sub`, `sid` and `did`.
 - Refresh token: 32 random bytes, stored only as a hash in `StudentSession.tokenHash` with `method = "MOBILE"`, valid 30 days.
   - It rotates on every refresh. The old hash goes to `MobileRetiredRefreshToken`.
-  - Presenting a retired token, or losing a rotation race, revokes the whole session (`REFRESH_REUSE`). Clients must serialize refreshes.
-  - Exception (lost response): a token retired under 60 s ago (`REFRESH_REUSE_GRACE_MS`), from the same install, on a live session, rotates the session once more instead of revoking.
+  - Presenting a retired token revokes the whole session (`REFRESH_REUSE`). Clients must serialize refreshes.
+  - Exception (lost response): the session's **most recently** retired token, retired under 60 s ago on the DB clock (`REFRESH_REUSE_GRACE_MS`), from the same install, on a live session, rotates the session once more instead of revoking. That rotation retires the current token, so grace is single-use: a second replay, or any older retired token, revokes.
+  - Parallel duplicates: losing a rotation race, or replaying the token a rotation consumed under 10 s ago (`REFRESH_IN_FLIGHT_MS`), gets `409 NOT_AVAILABLE` (`retryable: true`), no tokens and no revocation. The app treats it as a transient network error: it keeps its stored pair and retries later, never blocking a running exam. If that stored pair was already rotated away (two lost responses in a row), the later retry is revoked (QA8-1b, accepted).
+  - Dead session (revoked, logged out, logged-out-all, expired) → `401 UNAUTHENTICATED`; blocked student → `403 ACCOUNT_BLOCKED`, on the grace path too.
 - Device: `admitStudentSignIn` with the raw device id `mobile:<installId>`. Web device-limit rules apply (`DEVICE_LIMIT`), with one live session per device.
 - Every authed request re-checks:
   - the session exists, is not revoked and has not expired;

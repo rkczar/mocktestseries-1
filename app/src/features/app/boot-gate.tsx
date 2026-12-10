@@ -36,9 +36,13 @@ export function BootGate({ children }: { children: ReactNode }) {
   );
 
   const cfg = config.data;
-  if (forced === 'UPGRADE_REQUIRED' || (cfg && compareVersions(APP_VERSION, cfg.minSupportedVersion) < 0)) return <ForceUpdateScreen />;
+  // A running exam is never covered: the server keeps attempt endpoints open for old versions and maintenance.
+  const running = !inExam && !resumeId ? getPendingAttempts().find((a) => a.phase === 'ACTIVE' || a.phase === 'SUBMITTING') : undefined;
+  const resume = running ? () => setResumeId(running.attemptId) : undefined;
+  if (!inExam && !resumeId && (forced === 'UPGRADE_REQUIRED' || (cfg && compareVersions(APP_VERSION, cfg.minSupportedVersion) < 0))) {
+    return <ForceUpdateScreen onResumeTest={resume} />;
+  }
   if (!inExam && !resumeId && (forced === 'MAINTENANCE' || cfg?.maintenance.active)) {
-    const running = getPendingAttempts().find((a) => a.phase === 'ACTIVE' || a.phase === 'SUBMITTING');
     return (
       <MaintenanceScreen
         message={cfg?.maintenance.message ?? null}
@@ -46,7 +50,7 @@ export function BootGate({ children }: { children: ReactNode }) {
           setForced(null);
           void config.refetch();
         }}
-        onResumeTest={running ? () => setResumeId(running.attemptId) : undefined}
+        onResumeTest={resume}
       />
     );
   }

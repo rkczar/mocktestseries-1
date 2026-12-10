@@ -39,6 +39,7 @@ const DANGER_MS = 60_000;
 /** Remaining ms (null = untimed), refreshed every second, with screen-reader announcements at 5 min and 1 min. */
 export function useRemaining(engine: CbtEngine, enabled: boolean) {
   const [remaining, setRemaining] = useState<number | null>(() => engine.remainingMs());
+  const [unconfirmed, setUnconfirmed] = useState(() => engine.timeUnconfirmed());
   useEffect(() => {
     if (!enabled) return;
     let announced5 = (engine.remainingMs() ?? Infinity) <= WARN_MS;
@@ -46,6 +47,7 @@ export function useRemaining(engine: CbtEngine, enabled: boolean) {
     const update = () => {
       const r = engine.remainingMs();
       setRemaining(r);
+      setUnconfirmed(engine.timeUnconfirmed());
       if (r == null) return;
       if (!announced5 && r <= WARN_MS) {
         announced5 = true;
@@ -62,7 +64,7 @@ export function useRemaining(engine: CbtEngine, enabled: boolean) {
   }, [engine, enabled]);
   const level: 'normal' | 'warning' | 'danger' =
     remaining == null || remaining > WARN_MS ? 'normal' : remaining > DANGER_MS ? 'warning' : 'danger';
-  return { remaining, level };
+  return { remaining, level, unconfirmed };
 }
 
 export function formatRemaining(ms: number): string {

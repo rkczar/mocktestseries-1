@@ -73,11 +73,15 @@ export function ExamHeader({ title, remaining, level, bilingual, lang, onLang, o
 }
 
 /** Save status + offline / maintenance / rejected notices. Never hides that answers are unsaved. */
-export function SyncBanner({ s }: { s: EngineSnapshot }) {
+export function SyncBanner({ s, timeUnconfirmed = false }: { s: EngineSnapshot; timeUnconfirmed?: boolean }) {
   const { colors, spacing, typography } = useTheme();
   let text: string;
   let tone: 'ok' | 'warn' | 'bad';
-  if (s.maintenance) {
+  if (timeUnconfirmed) {
+    const status = !s.online ? ` You are offline; ${s.pendingCount} answer(s) not yet saved.` : s.pendingCount ? ` ${s.pendingCount} answer(s) not yet saved.` : '';
+    text = `Time may be up. Confirming with the server; answers count only if time was left.${status}`;
+    tone = 'warn';
+  } else if (s.maintenance) {
     text = `Server maintenance. Keep answering; ${s.pendingCount} answer(s) will be saved when it is back.`;
     tone = 'warn';
   } else if (!s.online) {

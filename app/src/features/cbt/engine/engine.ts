@@ -139,6 +139,13 @@ export class CbtEngine {
     return this.clock.now();
   }
 
+  /** Timer reached 0 only through unconfirmed sleep time: the server must confirm before auto-submit. */
+  timeUnconfirmed(): boolean {
+    const deadline = this.rec?.deadlineAt ?? null;
+    if (deadline == null || this.rec?.phase !== 'ACTIVE') return false;
+    return this.clock.now() >= deadline && this.clock.now() - this.clock.unverifiedMs() < deadline;
+  }
+
   /** null = untimed. */
   remainingMs(): number | null {
     const deadline = this.rec?.deadlineAt ?? null;
@@ -222,7 +229,7 @@ export class CbtEngine {
       }
     }
     if (!Object.keys(rec.visited).length && res.questions[0]) rec.visited[res.questions[0].questionId] = true;
-    if (res.status === 'SUBMITTED') this.markSubmitted(rec.phase === 'ACTIVE' && Object.keys(rec.outbox).length > 0); // closed elsewhere: surface unsent answers
+    if (res.status === 'SUBMITTED') this.markSubmitted((rec.phase === 'ACTIVE' || rec.phase === 'BLOCKED') && Object.keys(rec.outbox).length > 0); // closed elsewhere: surface unsent answers
     else if (res.status === 'EXPIRED' && rec.phase === 'ACTIVE') this.handleAttemptCode('EXPIRED');
   }
 

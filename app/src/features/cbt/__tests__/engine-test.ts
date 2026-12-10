@@ -496,3 +496,24 @@ test('device clock jumps forward in background: no early auto-submit until the s
   expect(e.remainingMs()!).toBeGreaterThan(9 * MIN);
   e.dispose();
 });
+
+test('taken over (BLOCKED) then submitted elsewhere: unsent answers move to rejected on reopen (QA5-4)', async () => {
+  const server = new FakeServer();
+  const kv = makeKV();
+  const e1 = makeEngine(server, kv);
+  await e1.open();
+  server.errorCode = 'OTHER_DEVICE';
+  e1.setAnswer('q1', { selected: 'A' });
+  await tick(500);
+  expect(e1.getSnapshot().phase).toBe('BLOCKED');
+  e1.dispose();
+  server.errorCode = null;
+  server.status = 'SUBMITTED';
+  const e2 = makeEngine(server, kv);
+  await e2.open();
+  const s = e2.getSnapshot();
+  expect(s.phase).toBe('SUBMITTED');
+  expect(s.pendingCount).toBe(0);
+  expect(s.rejected[0]).toMatchObject({ code: 'ALREADY_SUBMITTED', change: { questionId: 'q1', selected: 'A' } });
+  e2.dispose();
+});
