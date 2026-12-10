@@ -1,5 +1,6 @@
 import type { AuthResponse, OtpSendResponse } from '@mts/api-contracts';
 import { router } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, View } from 'react-native';
 
@@ -62,10 +63,10 @@ export default function Login() {
           <View style={{ width: 56, height: 56, borderRadius: t.radius.lg, backgroundColor: t.colors.primary, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="medical" size={30} color="onPrimary" />
           </View>
-          <AppText variant="display" accessibilityRole="header">
+          <AppText variant="title1" accessibilityRole="header">
             Welcome, Doctor
           </AppText>
-          <AppText variant="body" color="textMuted">
+          <AppText variant="subhead" color="textMuted">
             Sign in to continue your RUHS MO and UPSC CMS preparation.
           </AppText>
         </View>
@@ -113,7 +114,15 @@ export default function Login() {
         ) : null}
 
         <AppText variant="footnote" color="textMuted" align="center" style={{ marginTop: t.spacing.lg }}>
-          By continuing you agree to our Terms and Privacy Policy.
+          By continuing you agree to our{' '}
+          <AppText variant="footnote" color="primary" weight="600" accessibilityRole="link" onPress={() => void WebBrowser.openBrowserAsync(config.data?.termsUrl ?? 'https://mocktestseries.in/terms')}>
+            Terms
+          </AppText>{' '}
+          and{' '}
+          <AppText variant="footnote" color="primary" weight="600" accessibilityRole="link" onPress={() => void WebBrowser.openBrowserAsync(config.data?.privacyUrl ?? 'https://mocktestseries.in/privacy')}>
+            Privacy Policy
+          </AppText>
+          .
         </AppText>
       </Screen>
     </KeyboardAvoidingView>

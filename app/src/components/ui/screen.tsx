@@ -16,10 +16,11 @@ export function Screen({ children, onRefresh, refreshing = false, edges = [], sc
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const tablet = useIsTablet();
   const pad = {
     paddingTop: (edges.includes('top') ? insets.top : 0) + t.spacing.lg,
     paddingBottom: (edges.includes('bottom') ? insets.bottom : 0) + t.spacing.xxl,
-    paddingHorizontal: t.spacing.lg,
+    paddingHorizontal: tablet ? t.spacing.xl : t.spacing.lg, // Stitch: 16 phone / 24 tablet gutter
   };
   const inner = <View style={{ width: '100%', maxWidth: t.layout.maxContentWidth, alignSelf: 'center', gap: t.spacing.lg }}>{children}</View>;
   if (!scroll) return <View style={[{ flex: 1, backgroundColor: t.colors.background }, pad]}>{inner}</View>;

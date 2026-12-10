@@ -62,7 +62,7 @@ export default function TestDetail() {
           <View style={{ flexDirection: 'row', gap: t.spacing.sm }}>
             <Badge label={KIND_LABEL[test.kind].toUpperCase()} tone="primary" />
             {test.access === 'FREE' && <Badge label="FREE" tone="success" />}
-            {test.access === 'LOCKED' && <Badge label="PREMIUM" tone="premium" />}
+            {test.access === 'LOCKED' && <Badge label="Premium" tone="premium" />}
           </View>
           <AppText variant="title1" accessibilityRole="header">
             {test.title}

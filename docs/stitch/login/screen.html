@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Sign in — MockTestSeries</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-bright": "#f4fbf5",
+            "primary-container": "#008209",
+            "on-primary-fixed": "#002201",
+            "primary": "#006605",
+            "background": "#f4fbf5",
+            "on-tertiary-fixed": "#271900",
+            "primary-fixed-dim": "#71de61",
+            "surface-variant": "#dde4df",
+            "on-secondary": "#ffffff",
+            "on-background": "#161d1a",
+            "on-surface": "#161d1a",
+            "on-tertiary-fixed-variant": "#5f4100",
+            "on-tertiary": "#ffffff",
+            "tertiary-container": "#92680a",
+            "surface-dim": "#d5dcd6",
+            "inverse-on-surface": "#ecf2ed",
+            "on-primary-container": "#d8ffca",
+            "tertiary-fixed": "#ffdea9",
+            "inverse-surface": "#2b322e",
+            "on-secondary-container": "#5b685d",
+            "on-surface-variant": "#3f4a3a",
+            "secondary": "#556158",
+            "surface-container-low": "#eef5f0",
+            "secondary-container": "#d8e6d9",
+            "inverse-primary": "#71de61",
+            "surface": "#f4fbf5",
+            "on-tertiary-container": "#fff2e4",
+            "on-secondary-fixed-variant": "#3d4a40",
+            "on-error": "#ffffff",
+            "primary-fixed": "#8cfb7a",
+            "outline-variant": "#becab6",
+            "surface-container-highest": "#dde4df",
+            "surface-tint": "#006e06",
+            "on-secondary-fixed": "#121e16",
+            "tertiary": "#745100",
+            "secondary-fixed": "#d8e6d9",
+            "surface-container-high": "#e3eae4",
+            "tertiary-fixed-dim": "#f3be5e",
+            "outline": "#6f7a69",
+            "surface-container-lowest": "#ffffff",
+            "on-error-container": "#93000a",
+            "surface-container": "#e9f0ea",
+            "on-primary-fixed-variant": "#005303",
+            "error-container": "#ffdad6",
+            "secondary-fixed-dim": "#bccabe",
+            "on-primary": "#ffffff",
+            "error": "#ba1a1a"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-sm": "0.5rem",
+            "margin": "1rem",
+            "space-xl": "2rem",
+            "space-xs": "0.25rem",
+            "space-md": "1rem",
+            "gutter": "1rem",
+            "space-lg": "1.5rem"
+          },
+          "fontFamily": {
+            "body-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "title-md": ["Inter"],
+            "body-md": ["Inter"],
+            "headline-lg": ["Inter"],
+            "label-md": ["Inter"],
+            "label-lg": ["Inter"],
+            "headline-sm": ["Inter"],
+            "headline-md": ["Inter"],
+            "label-sm": ["Inter"]
+          },
+          "fontSize": {
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "headline-sm": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .card-shadow {
+      box-shadow: 0 2px 8px rgba(16, 20, 18, 0.04), 0 1px 2px rgba(16, 20, 18, 0.03);
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-surface min-h-screen">
+<main class="w-full max-w-[390px] mx-auto px-4 py-8 flex flex-col gap-5">
+<!-- 1. Top Brand Header -->
+<header class="flex items-center gap-3 pt-1">
+<div class="w-11 h-11 rounded-xl bg-primary-container flex items-center justify-center shrink-0 shadow-sm">
+<span aria-hidden="true" class="material-symbols-outlined text-on-primary text-[24px]">add</span>
+</div>
+<span class="font-headline-sm text-headline-sm text-on-surface tracking-tight">MockTestSeries</span>
+</header>
+<!-- 2. Title -->
+<section class="flex flex-col gap-1">
+<h1 class="font-headline-md text-headline-md text-on-surface">
+        Sign in to continue your preparation
+      </h1>
+<p class="font-body-md text-body-md text-secondary">
+        RUHS Medical Officer &amp; UPSC CMS
+      </p>
+</section>
+<!-- 3. Primary Login Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 card-shadow flex flex-col gap-4">
+<div class="flex flex-col gap-1.5">
+<label class="font-label-md text-label-md text-on-surface-variant" for="mobile-number">
+          Mobile number
+        </label>
+<div class="flex items-center h-12 rounded-xl border border-outline-variant bg-surface-container-lowest focus-within:border-primary-container focus-within:ring-1 focus-within:ring-primary-container transition-colors overflow-hidden">
+<span class="pl-3.5 pr-2.5 font-body-lg text-body-lg text-on-surface font-medium border-r border-outline-variant/60 select-none">
+            +91
+          </span>
+<input class="w-full h-full px-3 bg-transparent border-0 focus:ring-0 font-body-lg text-body-lg text-on-surface placeholder:text-outline/70 tabular-nums" id="mobile-number" inputmode="numeric" maxlength="10" placeholder="98765 43210" type="tel"/>
+</div>
+</div>
+<button class="w-full h-12 rounded-xl bg-primary-container text-on-primary font-label-lg text-label-lg flex items-center justify-center active:scale-[0.99] transition-transform" type="button">
+        Send OTP
+      </button>
+<div class="relative flex items-center py-0.5">
+<div class="flex-grow border-t border-outline-variant/60"></div>
+<span class="px-3 font-body-sm text-body-sm text-secondary">or</span>
+<div class="flex-grow border-t border-outline-variant/60"></div>
+</div>
+<button class="w-full h-12 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface font-label-lg text-label-lg flex items-center justify-center gap-2.5 hover:bg-surface-container-low active:scale-[0.99] transition-all" type="button">
+<svg aria-hidden="true" class="w-5 h-5 shrink-0" viewbox="0 0 24 24">
+<path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"></path>
+<path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"></path>
+<path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"></path>
+<path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"></path>
+</svg>
+<span>Continue with Google</span>
+</button>
+<p class="font-body-sm text-body-sm text-secondary text-center pt-1">
+        By continuing, you agree to our
+        <a class="text-primary font-medium underline underline-offset-2" href="#">Terms</a>
+        and
+        <a class="text-primary font-medium underline underline-offset-2" href="#">Privacy Policy</a>.
+      </p>
+</section>
+<!-- 4. Second State Card (OTP Verification) -->
+<section class="bg-surface-container-lowest rounded-xl p-4 card-shadow flex flex-col gap-4">
+<div class="flex flex-col gap-1">
+<h2 class="font-title-md text-title-md text-on-surface">
+          Enter verification code
+        </h2>
+<p class="font-body-md text-body-md text-secondary">
+          Enter the 6-digit code sent to <span class="text-on-surface font-medium tabular-nums">+91 98765 43210</span>
+</p>
+</div>
+<div aria-label="6-digit OTP" class="grid grid-cols-6 gap-2" role="group">
+<input aria-label="Digit 1" class="otp-input h-12 w-full rounded-xl border border-primary-container bg-surface-container-lowest text-center font-headline-sm text-headline-sm text-on-surface tabular-nums focus:border-primary-container focus:ring-1 focus:ring-primary-container" inputmode="numeric" maxlength="1" type="text" value="4"/>
+<input aria-label="Digit 2" class="otp-input h-12 w-full rounded-xl border border-primary-container bg-surface-container-lowest text-center font-headline-sm text-headline-sm text-on-surface tabular-nums focus:border-primary-container focus:ring-1 focus:ring-primary-container" inputmode="numeric" maxlength="1" type="text" value="8"/>
+<input aria-label="Digit 3" class="otp-input h-12 w-full rounded-xl border-2 border-primary-container bg-surface-container-lowest text-center font-headline-sm text-headline-sm text-on-surface tabular-nums focus:border-primary-container focus:ring-1 focus:ring-primary-container" inputmode="numeric" maxlength="1" type="text"/>
+<input aria-label="Digit 4" class="otp-input h-12 w-full rounded-xl border border-outline-variant bg-surface-container-lowest text-center font-headline-sm text-headline-sm text-on-surface tabular-nums focus:border-primary-container focus:ring-1 focus:ring-primary-container" inputmode="numeric" maxlength="1" type="text"/>
+<input aria-label="Digit 5" class="otp-input h-12 w-full rounded-xl border border-outline-variant bg-surface-container-lowest text-center font-headline-sm text-headline-sm text-on-surface tabular-nums focus:border-primary-container focus:ring-1 focus:ring-primary-container" inputmode="numeric" maxlength="1" type="text"/>
+<input aria-label="Digit 6" class="otp-input h-12 w-full rounded-xl border border-outline-variant bg-surface-container-lowest text-center font-headline-sm text-headline-sm text-on-surface tabular-nums focus:border-primary-container focus:ring-1 focus:ring-primary-container" inputmode="numeric" maxlength="1" type="text"/>
+</div>
+<div class="flex items-center justify-between">
+<span class="font-body-sm text-body-sm text-secondary tabular-nums" id="resend-timer">
+          Resend in 0:28
+        </span>
+</div>
+<button class="w-full h-12 rounded-xl bg-primary-container text-on-primary font-label-lg text-label-lg flex items-center justify-center active:scale-[0.99] transition-transform" type="button">
+        Verify &amp; continue
+      </button>
+</section>
+</main>
+<script>
+    const otpInputs = document.querySelectorAll('.otp-input');
+    otpInputs.forEach((input, index) => {
+      input.addEventListener('input', (e) => {
+        const val = e.target.value.replace(/\D/g, '');
+        e.target.value = val;
+        if (val && index < otpInputs.length - 1) {
+          otpInputs[index + 1].focus();
+        }
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Backspace' && !e.target.value && index > 0) {
+          otpInputs[index - 1].focus();
+        }
+      });
+    });
+
+    let seconds = 28;
+    const timerEl = document.getElementById('resend-timer');
+    const interval = setInterval(() => {
+      seconds--;
+      if (seconds <= 0) {
+        clearInterval(interval);
+        timerEl.textContent = 'Resend OTP';
+        timerEl.classList.remove('text-secondary');
+        timerEl.classList.add('text-primary', 'font-medium', 'cursor-pointer');
+      } else {
+        const secStr = seconds < 10 ? `0${seconds}` : `${seconds}`;
+        timerEl.textContent = `Resend in 0:${secStr}`;
+      }
+    }, 1000);
+  </script>
+</body></html>

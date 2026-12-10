@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>Full Mock 14 — MockTestSeries</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "inverse-on-surface": "#ecf2ed",
+            "on-tertiary-fixed": "#271900",
+            "on-surface-variant": "#3f4a3a",
+            "secondary-container": "#d8e6d9",
+            "secondary": "#556158",
+            "surface-container": "#e9f0ea",
+            "surface-container-high": "#e3eae4",
+            "on-tertiary-container": "#fff2e4",
+            "on-primary-container": "#d8ffca",
+            "tertiary-fixed-dim": "#f3be5e",
+            "primary-container": "#008209",
+            "on-secondary-fixed": "#121e16",
+            "inverse-surface": "#2b322e",
+            "surface": "#f4fbf5",
+            "tertiary": "#745100",
+            "error-container": "#ffdad6",
+            "on-error": "#ffffff",
+            "on-secondary": "#ffffff",
+            "outline-variant": "#becab6",
+            "on-error-container": "#93000a",
+            "surface-container-low": "#eef5f0",
+            "tertiary-fixed": "#ffdea9",
+            "surface-variant": "#dde4df",
+            "primary": "#006605",
+            "on-surface": "#161d1a",
+            "on-secondary-fixed-variant": "#3d4a40",
+            "surface-dim": "#d5dcd6",
+            "on-background": "#161d1a",
+            "on-tertiary": "#ffffff",
+            "background": "#f4fbf5",
+            "on-primary-fixed": "#002201",
+            "tertiary-container": "#92680a",
+            "inverse-primary": "#71de61",
+            "outline": "#6f7a69",
+            "on-primary": "#ffffff",
+            "surface-bright": "#f4fbf5",
+            "on-tertiary-fixed-variant": "#5f4100",
+            "primary-fixed": "#8cfb7a",
+            "secondary-fixed-dim": "#bccabe",
+            "surface-container-highest": "#dde4df",
+            "error": "#ba1a1a",
+            "surface-container-lowest": "#ffffff",
+            "primary-fixed-dim": "#71de61",
+            "on-secondary-container": "#5b685d",
+            "surface-tint": "#006e06",
+            "secondary-fixed": "#d8e6d9",
+            "on-primary-fixed-variant": "#005303"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "gutter": "1rem",
+            "space-lg": "1.5rem",
+            "space-xs": "0.25rem",
+            "margin": "1rem",
+            "space-xl": "2rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "body-md": ["Inter"],
+            "title-md": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-md": ["Inter"],
+            "body-sm": ["Inter"],
+            "headline-lg": ["Inter"],
+            "label-sm": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-lg": ["Inter"],
+            "label-md": ["Inter"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-sm": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+      user-select: none;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    body {
+      -webkit-tap-highlight-color: transparent;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased min-h-screen flex flex-col">
+<!-- Top Exam Bar -->
+<header class="sticky top-0 z-40 bg-surface-container-lowest shadow-sm w-full">
+<div class="max-w-3xl mx-auto px-gutter h-14 flex items-center justify-between gap-2">
+<!-- Left: Test Title -->
+<div class="flex items-center min-w-0">
+<h1 class="font-headline-sm text-headline-sm font-bold tracking-tight text-on-surface truncate">
+          Full Mock 14
+        </h1>
+</div>
+<!-- Center/Right: Timer, Palette, Submit -->
+<div class="flex items-center gap-2 shrink-0">
+<!-- Server Timer Pill -->
+<div aria-label="Remaining time" class="flex items-center gap-1 bg-surface-container-low px-2.5 py-1.5 rounded-full min-h-[36px]">
+<span class="material-symbols-outlined text-on-surface-variant text-base" data-icon="schedule">schedule</span>
+<span class="font-label-md text-label-md font-semibold text-on-surface tabular-nums" id="exam-timer">01:42:18</span>
+</div>
+<!-- Palette Button -->
+<button aria-label="Open question palette" class="flex items-center gap-1 bg-surface-container-low hover:bg-surface-container px-2.5 py-1.5 rounded-full min-h-[44px] transition-transform active:scale-95" id="palette-toggle-btn" type="button">
+<span class="material-symbols-outlined text-on-surface-variant text-base" data-icon="apps">apps</span>
+<span class="font-label-md text-label-md font-semibold text-on-surface tabular-nums">62/150</span>
+</button>
+<!-- Submit Button -->
+<button class="bg-secondary-container hover:bg-surface-container-high text-primary font-label-md text-label-md font-semibold px-3 py-1.5 rounded-xl min-h-[44px] transition-transform active:scale-95" type="button">
+          Submit
+        </button>
+</div>
+</div>
+</header>
+<!-- Main Exam Content -->
+<main class="flex-1 w-full max-w-3xl mx-auto px-gutter pt-4 pb-28 flex flex-col gap-4">
+<!-- Question Header -->
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-2">
+<span class="font-title-md text-title-md text-on-surface tabular-nums">Q 63 of 150</span>
+<span class="bg-secondary-container text-primary font-label-md text-label-md px-2.5 py-1 rounded-full">Medicine</span>
+</div>
+<div class="flex items-center gap-2">
+<!-- Language Toggle Pill -->
+<button class="bg-surface-container-lowest border border-outline-variant/40 text-on-surface-variant font-label-md text-label-md px-3 py-1.5 rounded-full min-h-[44px] flex items-center justify-center transition-transform active:scale-95" id="lang-toggle" type="button">
+          EN / HI
+        </button>
+<!-- Mark for Review Flag Button -->
+<button aria-label="Mark for review" aria-pressed="false" class="bg-surface-container-lowest border border-outline-variant/40 text-on-surface-variant hover:bg-surface-container-low rounded-full w-11 h-11 flex items-center justify-center transition-all active:scale-95" id="flag-btn" type="button">
+<span class="material-symbols-outlined text-xl" data-icon="flag" id="flag-icon">flag</span>
+</button>
+</div>
+</div>
+<!-- Clinical Question Card -->
+<section class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<p class="font-body-lg text-body-lg text-on-surface leading-relaxed" id="question-text">
+        A 58-year-old male with chronic kidney disease presents with palpitations and peaked T waves on ECG. Serum potassium is 6.8 mEq/L. What is the immediate first-line intervention to stabilize the myocardium?
+      </p>
+</section>
+<!-- Answer Options -->
+<section aria-label="Answer options" class="flex flex-col gap-3" role="radiogroup">
+<!-- Option A -->
+<button class="option-card w-full text-left bg-surface-container-lowest border border-outline-variant/40 rounded-xl p-space-md min-h-[56px] flex items-center gap-3.5 transition-all active:scale-[0.99]" data-option="A" type="button">
+<span class="option-badge shrink-0 w-8 h-8 rounded-full bg-surface-container-low text-on-surface-variant font-label-lg text-label-lg flex items-center justify-center">
+          A
+        </span>
+<span class="font-body-md text-body-md text-on-surface flex-1">
+          Intravenous regular insulin with 50% dextrose
+        </span>
+</button>
+<!-- Option B (Selected by default) -->
+<button aria-checked="true" class="option-card w-full text-left bg-secondary-container/70 border-2 border-primary-container rounded-xl p-space-md min-h-[56px] flex items-center gap-3.5 transition-all active:scale-[0.99]" data-option="B" type="button">
+<span class="option-badge shrink-0 w-8 h-8 rounded-full bg-primary-container text-on-primary font-label-lg text-label-lg flex items-center justify-center">
+          B
+        </span>
+<span class="font-body-md text-body-md text-on-surface font-medium flex-1">
+          Intravenous calcium gluconate 10% over 2–3 minutes
+        </span>
+</button>
+<!-- Option C -->
+<button class="option-card w-full text-left bg-surface-container-lowest border border-outline-variant/40 rounded-xl p-space-md min-h-[56px] flex items-center gap-3.5 transition-all active:scale-[0.99]" data-option="C" type="button">
+<span class="option-badge shrink-0 w-8 h-8 rounded-full bg-surface-container-low text-on-surface-variant font-label-lg text-label-lg flex items-center justify-center">
+          C
+        </span>
+<span class="font-body-md text-body-md text-on-surface flex-1">
+          Nebulized salbutamol 10 mg
+        </span>
+</button>
+<!-- Option D -->
+<button class="option-card w-full text-left bg-surface-container-lowest border border-outline-variant/40 rounded-xl p-space-md min-h-[56px] flex items-center gap-3.5 transition-all active:scale-[0.99]" data-option="D" type="button">
+<span class="option-badge shrink-0 w-8 h-8 rounded-full bg-surface-container-low text-on-surface-variant font-label-lg text-label-lg flex items-center justify-center">
+          D
+        </span>
+<span class="font-body-md text-body-md text-on-surface flex-1">
+          Oral sodium polystyrene sulfonate
+        </span>
+</button>
+</section>
+<!-- Subtle Save Status Indicator -->
+<div class="flex items-center gap-1.5 px-1 text-primary font-label-sm text-label-sm" id="save-status">
+<span class="material-symbols-outlined text-sm" data-icon="check_circle">check_circle</span>
+<span>Saved</span>
+</div>
+</main>
+<!-- Fixed Bottom Action Bar (NO tab bar) -->
+<footer class="fixed bottom-0 left-0 right-0 z-40 bg-surface-container-lowest shadow-md">
+<div class="max-w-3xl mx-auto px-gutter py-2.5 flex items-center justify-between gap-2">
+<button class="flex-1 min-h-[44px] px-2 py-2 rounded-xl text-on-surface-variant hover:bg-surface-container-low font-label-md text-label-md font-semibold transition-transform active:scale-95" type="button">
+        Previous
+      </button>
+<button class="flex-1 min-h-[44px] px-2 py-2 rounded-xl text-on-surface-variant hover:bg-surface-container-low font-label-md text-label-md font-semibold transition-transform active:scale-95" id="clear-btn" type="button">
+        Clear response
+      </button>
+<button class="flex-1 min-h-[44px] px-2 py-2 rounded-xl bg-secondary-container text-primary hover:bg-surface-container-high font-label-md text-label-md font-semibold transition-transform active:scale-95" type="button">
+        Mark &amp; Next
+      </button>
+<button class="flex-[1.2] min-h-[44px] px-3 py-2 rounded-xl bg-primary-container text-on-primary font-label-lg text-label-lg shadow-sm transition-transform active:scale-95" type="button">
+        Save &amp; Next
+      </button>
+</div>
+</footer>
+<!-- Question Palette Bottom Sheet (Hidden by default) -->
+<div class="fixed inset-0 z-50 hidden" id="palette-modal">
+<div class="absolute inset-0 bg-on-surface/40" id="palette-backdrop"></div>
+<div class="absolute bottom-0 left-0 right-0 bg-surface-container-lowest rounded-t-xl p-space-md max-h-[663px] flex flex-col gap-4 shadow-lg max-w-3xl mx-auto">
+<div class="flex items-center justify-between">
+<div>
+<h2 class="font-title-md text-title-md text-on-surface">Question Palette</h2>
+<p class="font-label-sm text-label-sm text-on-surface-variant">Medicine • 62 of 150 Answered</p>
+</div>
+<button class="w-11 h-11 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low" id="palette-close-btn" type="button">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+</button>
+</div>
+<div class="flex items-center gap-4 text-label-sm font-label-sm text-on-surface-variant">
+<span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-primary-container inline-block"></span> Answered</span>
+<span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-tertiary-container inline-block"></span> Marked</span>
+<span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-surface-container-high inline-block"></span> Unvisited</span>
+</div>
+<div class="grid grid-cols-6 gap-2 overflow-y-auto pb-4" id="palette-grid"></div>
+</div>
+</div>
+<script>
+    (function () {
+      const optionCards = document.querySelectorAll('.option-card');
+      const saveStatus = document.getElementById('save-status');
+      const clearBtn = document.getElementById('clear-btn');
+      const flagBtn = document.getElementById('flag-btn');
+      const flagIcon = document.getElementById('flag-icon');
+      const paletteToggleBtn = document.getElementById('palette-toggle-btn');
+      const paletteModal = document.getElementById('palette-modal');
+      const paletteBackdrop = document.getElementById('palette-backdrop');
+      const paletteCloseBtn = document.getElementById('palette-close-btn');
+      const paletteGrid = document.getElementById('palette-grid');
+
+      function selectOption(selectedCard) {
+        optionCards.forEach(card => {
+          const badge = card.querySelector('.option-badge');
+          card.classList.remove('bg-secondary-container/70', 'border-2', 'border-primary-container');
+          card.classList.add('bg-surface-container-lowest', 'border', 'border-outline-variant/40');
+          card.setAttribute('aria-checked', 'false');
+          badge.classList.remove('bg-primary-container', 'text-on-primary');
+          badge.classList.add('bg-surface-container-low', 'text-on-surface-variant');
+        });
+
+        if (selectedCard) {
+          const badge = selectedCard.querySelector('.option-badge');
+          selectedCard.classList.remove('bg-surface-container-lowest', 'border', 'border-outline-variant/40');
+          selectedCard.classList.add('bg-secondary-container/70', 'border-2', 'border-primary-container');
+          selectedCard.setAttribute('aria-checked', 'true');
+          badge.classList.remove('bg-surface-container-low', 'text-on-surface-variant');
+          badge.classList.add('bg-primary-container', 'text-on-primary');
+          saveStatus.classList.remove('opacity-0');
+        } else {
+          saveStatus.classList.add('opacity-0');
+        }
+      }
+
+      optionCards.forEach(card => {
+        card.addEventListener('click', () => selectOption(card));
+      });
+
+      clearBtn.addEventListener('click', () => selectOption(null));
+
+      let isFlagged = false;
+      flagBtn.addEventListener('click', () => {
+        isFlagged = !isFlagged;
+        flagBtn.setAttribute('aria-pressed', String(isFlagged));
+        if (isFlagged) {
+          flagBtn.classList.remove('text-on-surface-variant', 'border-outline-variant/40');
+          flagBtn.classList.add('text-tertiary', 'bg-tertiary-fixed/40', 'border-tertiary-container');
+          flagIcon.style.fontVariationSettings = "'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24";
+        } else {
+          flagBtn.classList.add('text-on-surface-variant', 'border-outline-variant/40');
+          flagBtn.classList.remove('text-tertiary', 'bg-tertiary-fixed/40', 'border-tertiary-container');
+          flagIcon.style.fontVariationSettings = "'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24";
+        }
+      });
+
+      // Populate sample palette
+      for (let i = 1; i <= 30; i++) {
+        const num = i + 45;
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.textContent = num;
+        pill.className = 'min-h-[44px] rounded-xl font-label-md text-label-md tabular-nums flex items-center justify-center';
+        if (num === 63) {
+          pill.classList.add('bg-primary-container', 'text-on-primary', 'ring-2', 'ring-primary');
+        } else if (num < 63) {
+          pill.classList.add('bg-secondary-container', 'text-primary');
+        } else if (num === 65 || num === 68) {
+          pill.classList.add('bg-tertiary-fixed', 'text-on-tertiary-fixed');
+        } else {
+          pill.classList.add('bg-surface-container-low', 'text-on-surface-variant');
+        }
+        paletteGrid.appendChild(pill);
+      }
+
+      function togglePalette(show) {
+        paletteModal.classList.toggle('hidden', !show);
+      }
+
+      paletteToggleBtn.addEventListener('click', () => togglePalette(true));
+      paletteBackdrop.addEventListener('click', () => togglePalette(false));
+      paletteCloseBtn.addEventListener('click', () => togglePalette(false));
+    })();
+  </script>
+</body></html>

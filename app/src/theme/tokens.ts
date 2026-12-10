@@ -165,8 +165,9 @@ export const radius = { sm: 8, md: 12, lg: 16, xl: 24, pill: 999 } as const;
 /** System font (SF Pro / Roboto) so Dynamic Type and Android font scale work natively. */
 export const typography = {
   display: { fontSize: 32, lineHeight: 38, fontWeight: '700' as const, letterSpacing: -0.5 },
-  title1: { fontSize: 24, lineHeight: 30, fontWeight: '700' as const, letterSpacing: -0.3 },
-  title2: { fontSize: 20, lineHeight: 26, fontWeight: '600' as const, letterSpacing: -0.2 },
+  // title1/title2 = Stitch headline-lg / headline-md (docs/stitch/DESIGN.md).
+  title1: { fontSize: 28, lineHeight: 36, fontWeight: '700' as const, letterSpacing: -0.5 },
+  title2: { fontSize: 22, lineHeight: 28, fontWeight: '600' as const, letterSpacing: -0.2 },
   headline: { fontSize: 17, lineHeight: 22, fontWeight: '600' as const },
   body: { fontSize: 16, lineHeight: 24, fontWeight: '400' as const },
   question: { fontSize: 16, lineHeight: 26, fontWeight: '400' as const },
@@ -178,13 +179,17 @@ export const typography = {
 };
 export type TypographyVariant = keyof typeof typography;
 
-/** Elevation: soft shadow on light themes, hairline border on dark (shadows vanish on black). */
+/**
+ * Elevation (Stitch): level 1 = cards, level 2 = sticky exam bar / floating controls.
+ * Light themes: soft two-layer ambient shadow; dark themes: none (shadows vanish on black — use borders).
+ */
 export function elevation(level: 0 | 1 | 2, dark: boolean) {
-  if (level === 0) return {};
-  if (dark) return {};
+  if (level === 0 || dark) return {};
+  // boxShadow renders on iOS + Android (New Architecture); no Android `elevation` so the shadow is not doubled.
   return level === 1
-    ? { shadowColor: '#0B1F10', shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 1 }
-    : { shadowColor: '#0B1F10', shadowOpacity: 0.12, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }, elevation: 4 };
+    ? { boxShadow: '0 2px 8px rgba(16, 20, 18, 0.04), 0 1px 2px rgba(16, 20, 18, 0.03)' }
+    : { boxShadow: '0 4px 16px rgba(16, 20, 18, 0.08)' };
 }
 
-export const layout = { maxContentWidth: 720, tabletBreakpoint: 768, minTouch: 44 } as const;
+/** Stitch: 16 gutter on phones, 24 on tablets; buttons/inputs 48, option rows 52, chips 36 visual inside a 44 hit area. */
+export const layout = { maxContentWidth: 720, tabletBreakpoint: 768, minTouch: 44, controlHeight: 48, optionMinHeight: 52, chipHeight: 36 } as const;

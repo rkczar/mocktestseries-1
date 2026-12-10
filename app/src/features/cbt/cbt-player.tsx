@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Button } from '@/components/ui';
 import { useTheme } from '@/theme';
 
 import { ExamHeader, SectionTabs, SyncBanner } from './components/exam-chrome';
@@ -151,6 +152,8 @@ export function CbtPlayer({ attemptId }: { attemptId: string }) {
         lang={lang}
         onLang={setLang}
         onPalette={tablet ? undefined : () => setPaletteOpen(true)}
+        answered={counts.answered + counts['answered-marked']}
+        total={questions.length}
         onSubmit={() => setSubmitOpen(true)}
       />
       <SyncBanner s={s} />
@@ -161,6 +164,8 @@ export function CbtPlayer({ attemptId }: { attemptId: string }) {
             key={q.questionId}
             question={q}
             number={index + 1}
+            total={questions.length}
+            saved={s.pendingCount === 0}
             answer={answer}
             lang={lang}
             practice={practice}
@@ -173,15 +178,22 @@ export function CbtPlayer({ attemptId }: { attemptId: string }) {
         </ScrollView>
         {tablet ? <View style={{ width: 320, borderLeftWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>{palette}</View> : null}
       </View>
-      <View style={[styles.bottom, { borderColor: colors.border, backgroundColor: colors.surface, padding: spacing.sm, gap: spacing.sm }]}>
-        <BarButton label="Previous" onPress={() => go(index - 1)} disabled={index === 0} />
+      <View
+        style={[
+          styles.bottom,
+          // Stitch sticky-bar shadow on light themes; dark themes keep the hairline (elevation() is empty there).
+          { borderTopWidth: theme.mode === 'dark' ? StyleSheet.hairlineWidth : 0, borderColor: colors.border, backgroundColor: colors.surface, padding: spacing.sm, gap: spacing.sm },
+          theme.elevation(2),
+        ]}>
+        <BarButton label="Previous" variant="ghost" onPress={() => go(index - 1)} disabled={index === 0} />
+        {!practice ? <BarButton label="Clear" variant="ghost" onPress={() => engine.clearResponse(q.questionId)} disabled={!!q.withdrawn || locked} /> : null}
         <BarButton
           label={answer?.marked ? 'Unmark' : 'Mark for review'}
+          variant="secondary"
           onPress={() => engine.toggleMark(q.questionId)}
           disabled={!!q.withdrawn}
         />
-        {!practice ? <BarButton label="Clear" onPress={() => engine.clearResponse(q.questionId)} disabled={!!q.withdrawn || locked} /> : null}
-        <BarButton label={index === questions.length - 1 ? 'Submit' : 'Next'} primary onPress={() => (index === questions.length - 1 ? setSubmitOpen(true) : go(index + 1))} />
+        <BarButton label={index === questions.length - 1 ? 'Submit' : 'Next'} variant="primary" onPress={() => (index === questions.length - 1 ? setSubmitOpen(true) : go(index + 1))} />
       </View>
 
       <Modal visible={paletteOpen} animationType="slide" onRequestClose={() => setPaletteOpen(false)} presentationStyle="pageSheet">
@@ -194,7 +206,23 @@ export function CbtPlayer({ attemptId }: { attemptId: string }) {
               <Text style={[typography.headline, { color: colors.primary }]}>Close</Text>
             </Pressable>
           </View>
-          {palette}
+          <View style={{ flex: 1 }}>{palette}</View>
+          <View style={{ padding: spacing.lg, gap: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>
+            {s.pendingCount > 0 ? (
+              <Text style={[typography.footnote, { color: colors.warning, textAlign: 'center' }]} accessibilityLiveRegion="polite">
+                {s.pendingCount} answer(s) syncing
+              </Text>
+            ) : null}
+            <Button
+              label="Submit test"
+              size="lg"
+              fullWidth
+              onPress={() => {
+                setPaletteOpen(false);
+                setSubmitOpen(true);
+              }}
+            />
+          </View>
         </SafeAreaView>
       </Modal>
 
@@ -213,8 +241,10 @@ export function CbtPlayer({ attemptId }: { attemptId: string }) {
   );
 }
 
-function BarButton({ label, onPress, disabled, primary }: { label: string; onPress: () => void; disabled?: boolean; primary?: boolean }) {
+function BarButton({ label, onPress, disabled, variant }: { label: string; onPress: () => void; disabled?: boolean; variant: 'ghost' | 'secondary' | 'primary' }) {
   const { colors, radius, typography } = useTheme();
+  const bg = { ghost: 'transparent', secondary: colors.primarySoft, primary: colors.primary }[variant];
+  const fg = { ghost: colors.text, secondary: colors.onPrimarySoft, primary: colors.onPrimary }[variant];
   return (
     <Pressable
       accessibilityRole="button"
@@ -225,12 +255,11 @@ function BarButton({ label, onPress, disabled, primary }: { label: string; onPre
         styles.barBtn,
         {
           borderRadius: radius.md,
-          borderColor: primary ? colors.primary : colors.border,
-          backgroundColor: primary ? colors.primary : pressed ? colors.elevated : colors.card,
-          opacity: disabled ? 0.45 : 1,
+          backgroundColor: pressed && variant === 'ghost' ? colors.elevated : bg,
+          opacity: disabled ? 0.45 : pressed ? 0.85 : 1,
         },
       ]}>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={[typography.callout, { color: primary ? colors.onPrimary : colors.text }]}>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[typography.callout, { color: fg, fontWeight: variant === 'ghost' ? '500' : '600' }]}>
         {label}
       </Text>
     </Pressable>
@@ -239,7 +268,7 @@ function BarButton({ label, onPress, disabled, primary }: { label: string; onPre
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  bottom: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
-  barBtn: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, paddingHorizontal: 6 },
+  bottom: { flexDirection: 'row' },
+  barBtn: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   sheetHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
 });

@@ -18,11 +18,13 @@ export function PremiumCard({ premium }: { premium: EntitlementSummary }) {
   return (
     <Card onPress={() => router.push('/premium')} accessibilityLabel={`${title}. ${body}`} accessibilityHint="Opens premium plans" style={{ backgroundColor: premium.hasFullAccess ? t.colors.card : t.colors.premiumSoft, borderColor: premium.hasFullAccess ? t.colors.border : t.colors.premium }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md }}>
-        <Icon name={premium.hasFullAccess ? 'shield-checkmark' : 'diamond-outline'} size={28} color="premium" />
+        <View style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors[premium.hasFullAccess ? 'premiumSoft' : 'card'] }}>
+          <Icon name={premium.hasFullAccess ? 'shield-checkmark' : 'diamond-outline'} size={24} color="premium" />
+        </View>
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: 'row', gap: t.spacing.sm, alignItems: 'center' }}>
             <AppText variant="headline">{title}</AppText>
-            {active?.source === 'TRIAL' && <Badge label="TRIAL" tone="premium" />}
+            {active?.source === 'TRIAL' ? <Badge label="Trial" tone="premium" /> : premium.hasFullAccess ? <Badge label="Premium" tone="premium" /> : null}
           </View>
           <AppText variant="footnote" color="textMuted">
             {body}

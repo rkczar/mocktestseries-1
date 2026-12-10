@@ -47,53 +47,66 @@ export default function Result() {
         {r.title}
       </AppText>
 
-      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.xl }}>
-        <ProgressRing percent={pct} size={120} stroke={12} label={`Score ${fmtScore(r.score, r.maxScore)}`}>
-          <AppText variant="title1" maxFontSizeMultiplier={1.2}>
-            {r.score ?? '—'}
-          </AppText>
-          <AppText variant="caption" color="textMuted">
-            of {r.maxScore ?? '—'}
-          </AppText>
-        </ProgressRing>
-        <View style={{ flex: 1, gap: t.spacing.sm }}>
-          {r.rank ? (
-            <View accessible accessibilityLabel={`Rank ${r.rank.rank} of ${r.rank.total}, ${Math.round(r.rank.percentile)} percentile`}>
-              <AppText variant="caption" color="textMuted">
-                ALL-INDIA RANK
-              </AppText>
-              <AppText variant="title1" color="primary">
-                #{r.rank.rank}
-                <AppText variant="subhead" color="textMuted">
-                  {' '}
-                  / {r.rank.total}
-                </AppText>
-              </AppText>
+      <Card style={{ gap: t.spacing.lg }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.xl }}>
+          <ProgressRing percent={pct} size={120} stroke={12} label={`Score ${fmtScore(r.score, r.maxScore)}`}>
+            <AppText variant="title1" maxFontSizeMultiplier={1.2} style={{ fontVariant: ['tabular-nums'] }}>
+              {r.score ?? '—'}
+            </AppText>
+            <AppText variant="caption" color="textMuted" style={{ fontVariant: ['tabular-nums'] }}>
+              of {r.maxScore ?? '—'}
+            </AppText>
+          </ProgressRing>
+          <View style={{ flex: 1, gap: t.spacing.xs }}>
+            <AppText variant="headline">{fmtPercent(r.accuracyPercent)} accuracy</AppText>
+            <AppText variant="subhead" color="textMuted" style={{ fontVariant: ['tabular-nums'] }}>
+              Time taken: {fmtDuration(r.timeTakenSeconds)}
+            </AppText>
+            {r.rank ? null : (
               <AppText variant="footnote" color="textMuted">
-                {Math.round(r.rank.percentile)} percentile
+                Rank appears once enough students attempt this test.
+              </AppText>
+            )}
+          </View>
+        </View>
+        {r.rank ? (
+          <View
+            accessible
+            accessibilityLabel={`All-India rank ${r.rank.rank} of ${r.rank.total}, ${Math.round(r.rank.percentile)} percentile`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md, padding: t.spacing.md, borderRadius: t.radius.md, backgroundColor: t.colors.primarySoft }}>
+            <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.card }}>
+              <Icon name="trophy-outline" size={20} color="primary" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="caption" color="onPrimarySoft">
+                All-India rank
+              </AppText>
+              <AppText variant="headline" color="onPrimarySoft" style={{ fontVariant: ['tabular-nums'] }}>
+                #{r.rank.rank} / {r.rank.total} · {Math.round(r.rank.percentile)} percentile
               </AppText>
             </View>
-          ) : (
-            <AppText variant="footnote" color="textMuted">
-              Rank appears once enough students attempt this test.
-            </AppText>
-          )}
-          <AppText variant="footnote" color="textMuted">
-            Time taken: {fmtDuration(r.timeTakenSeconds)}
-          </AppText>
-        </View>
+          </View>
+        ) : null}
       </Card>
 
-      <View style={{ flexDirection: 'row', gap: t.spacing.md }}>
-        <StatTile icon="checkmark-circle-outline" tone="success" label="Correct" value={String(r.correct ?? '—')} />
-        <StatTile icon="close-circle-outline" tone="danger" label="Incorrect" value={String(r.incorrect ?? '—')} />
-        <StatTile icon="remove-circle-outline" tone="textMuted" label="Skipped" value={String(r.unattempted ?? '—')} />
-        <StatTile icon="locate-outline" tone="info" label="Accuracy" value={fmtPercent(r.accuracyPercent)} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.md }}>
+        {(
+          [
+            ['checkmark-circle-outline', 'success', 'Correct', String(r.correct ?? '—'), 'success'],
+            ['close-circle-outline', 'danger', 'Incorrect', String(r.incorrect ?? '—'), 'danger'],
+            ['remove-circle-outline', 'textMuted', 'Skipped', String(r.unattempted ?? '—'), 'text'],
+            ['locate-outline', 'info', 'Accuracy', fmtPercent(r.accuracyPercent), 'text'],
+          ] as const
+        ).map(([icon, tone, label, value, valueColor]) => (
+          <View key={label} style={{ flexBasis: '45%', flexGrow: 1, flexDirection: 'row' }}>
+            <StatTile icon={icon} tone={tone} label={label} value={value} valueColor={valueColor} />
+          </View>
+        ))}
       </View>
 
-      <View style={{ flexDirection: 'row', gap: t.spacing.md }}>
-        <Button label="Review answers" icon="reader-outline" style={{ flex: 1 }} onPress={() => router.push(`/results/${attemptId}/review`)} />
-        {testKind && testId ? <Button label="Leaderboard" icon="trophy-outline" variant="secondary" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/leaderboard', params: { testKind, testId } })} /> : null}
+      <View style={{ gap: t.spacing.sm }}>
+        <Button label="Review answers" size="lg" fullWidth icon="document-text-outline" onPress={() => router.push(`/results/${attemptId}/review`)} />
+        {testKind && testId ? <Button label="Leaderboard" icon="trophy-outline" variant="secondary" fullWidth onPress={() => router.push({ pathname: '/leaderboard', params: { testKind, testId } })} /> : null}
       </View>
 
       {r.subjects.length > 0 && (
@@ -106,11 +119,11 @@ export default function Result() {
                   <AppText variant="subhead" weight="600" style={{ flex: 1 }} numberOfLines={1}>
                     {s.name}
                   </AppText>
-                  <AppText variant="subhead" color="textMuted">
-                    {fmtPercent(s.accuracyPercent)}
+                  <AppText variant="subhead" color="textMuted" style={{ fontVariant: ['tabular-nums'] }}>
+                    {s.correct} / {s.correct + s.incorrect + s.unattempted} · {fmtPercent(s.accuracyPercent)}
                   </AppText>
                 </View>
-                <ProgressBar percent={s.accuracyPercent ?? 0} color={(s.accuracyPercent ?? 0) >= 70 ? 'success' : (s.accuracyPercent ?? 0) >= 40 ? 'warning' : 'danger'} label={`${s.name} accuracy ${fmtPercent(s.accuracyPercent)}`} />
+                <ProgressBar percent={s.accuracyPercent ?? 0} color={(s.accuracyPercent ?? 0) >= 60 ? 'primary' : 'warning'} label={`${s.name} accuracy ${fmtPercent(s.accuracyPercent)}`} />
                 <AppText variant="caption" color="textMuted">
                   {s.correct} correct · {s.incorrect} wrong · {s.unattempted} skipped
                 </AppText>

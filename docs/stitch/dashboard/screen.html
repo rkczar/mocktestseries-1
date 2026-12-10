@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>MockTestSeries — Student Home Dashboard</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-primary-fixed": "#002201",
+            "on-tertiary-container": "#fff2e4",
+            "on-surface": "#161d1a",
+            "on-tertiary-fixed-variant": "#5f4100",
+            "outline": "#6f7a69",
+            "surface-container-high": "#e3eae4",
+            "on-background": "#161d1a",
+            "on-error-container": "#93000a",
+            "on-error": "#ffffff",
+            "on-secondary-fixed-variant": "#3d4a40",
+            "error-container": "#ffdad6",
+            "on-secondary": "#ffffff",
+            "on-secondary-fixed": "#121e16",
+            "surface-container-highest": "#dde4df",
+            "on-secondary-container": "#5b685d",
+            "inverse-on-surface": "#ecf2ed",
+            "surface-dim": "#d5dcd6",
+            "surface-container-low": "#eef5f0",
+            "background": "#f4fbf5",
+            "secondary": "#556158",
+            "surface-variant": "#dde4df",
+            "surface": "#f4fbf5",
+            "primary": "#006605",
+            "primary-fixed": "#8cfb7a",
+            "tertiary-fixed": "#ffdea9",
+            "surface-container-lowest": "#ffffff",
+            "surface-bright": "#f4fbf5",
+            "secondary-fixed-dim": "#bccabe",
+            "secondary-container": "#d8e6d9",
+            "on-tertiary-fixed": "#271900",
+            "on-primary-container": "#d8ffca",
+            "tertiary-fixed-dim": "#f3be5e",
+            "tertiary": "#745100",
+            "on-primary": "#ffffff",
+            "surface-container": "#e9f0ea",
+            "error": "#ba1a1a",
+            "on-tertiary": "#ffffff",
+            "inverse-surface": "#2b322e",
+            "inverse-primary": "#71de61",
+            "secondary-fixed": "#d8e6d9",
+            "on-surface-variant": "#3f4a3a",
+            "tertiary-container": "#92680a",
+            "on-primary-fixed-variant": "#005303",
+            "primary-fixed-dim": "#71de61",
+            "outline-variant": "#becab6",
+            "surface-tint": "#006e06",
+            "primary-container": "#008209"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "space-md": "1rem",
+            "margin": "1rem",
+            "gutter": "1rem",
+            "space-lg": "1.5rem",
+            "space-xl": "2rem"
+          },
+          "fontFamily": {
+            "body-md": ["Inter"],
+            "label-md": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-md": ["Inter"],
+            "body-sm": ["Inter"],
+            "label-sm": ["Inter"],
+            "headline-lg": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-lg": ["Inter"],
+            "title-md": ["Inter"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-sm": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Roboto', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+    .card-shadow {
+      box-shadow: 0 2px 8px rgba(16, 20, 18, 0.04), 0 1px 2px rgba(16, 20, 18, 0.03);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-background min-h-screen pb-24">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 flex justify-between items-center w-full px-4 h-14 bg-surface-container-lowest shadow-sm">
+<div class="flex items-center gap-2.5">
+<button aria-label="MockTestSeries" class="flex items-center justify-center w-11 h-11 rounded-xl text-primary hover:bg-surface-container transition-all duration-200 active:scale-95" type="button">
+<span class="material-symbols-outlined text-primary">medical_services</span>
+</button>
+<span class="text-headline-sm font-headline-sm font-bold tracking-tight text-on-surface">MockTestSeries</span>
+</div>
+<button aria-label="Notifications" class="relative flex items-center justify-center w-11 h-11 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all duration-200 active:scale-95" type="button">
+<span class="material-symbols-outlined">notifications</span>
+<span class="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-primary-container"></span>
+</button>
+</header>
+<!-- Main Content Container -->
+<main class="max-w-md mx-auto px-4 pt-4 space-y-4">
+<!-- Welcome Header -->
+<section class="flex items-center justify-between py-1">
+<div>
+<p class="text-body-md font-body-md text-on-surface-variant">Welcome, Doctor</p>
+<h1 class="text-headline-md font-headline-md text-on-surface mt-0.5">Dr. Ananya</h1>
+</div>
+<div class="w-12 h-12 rounded-full overflow-hidden bg-surface-container-high ring-2 ring-surface-container-lowest card-shadow shrink-0">
+<img alt="Dr. Ananya" class="w-full h-full object-cover" data-alt="A calm, trustworthy studio portrait of a young South Asian female medical doctor wearing a crisp white clinical coat with a stethoscope around her neck, soft natural daylight, clean light neutral background, minimal modern healthcare aesthetic with subtle cool gray and clinical green tones." src="https://lh3.googleusercontent.com/aida-public/AB6AXuD7VoJQb7NToLvPW6IHSqDsFRDQLaAq7uvnfT-dMGCq8VTHyQmZufQWJW66Z11IVhNj8IEME0KT-LgONFIVbs-cXSkg1ba5lkzoioqMtty6pQSyIH8b0skcxQjNx1pqK0yLVWa7Qy8lxDWbF5hJS4HPahs6SzRU4-NvLp1iciCtOuM4tIdKGXyS4o7eociGJwfQFbDGt1MfC4999dLTZ2lczCzPwOOo2vO8XtBMZ4BcNdavuuIH3cAHOxxg3dUKwg"/>
+</div>
+</section>
+<!-- Horizontal Exam Selector Chips -->
+<section aria-label="Exam selector" class="flex items-center gap-2.5 overflow-x-auto pb-1">
+<button class="exam-chip min-h-[44px] px-4 py-2 rounded-full bg-secondary-container text-primary border border-primary-container text-label-lg font-label-lg flex items-center gap-2 transition-all duration-200 active:scale-95 shrink-0" id="chip-ruhs" onclick="selectExam('ruhs')" type="button">
+<span class="w-2 h-2 rounded-full bg-primary-container"></span>
+        RUHS MO
+      </button>
+<button class="exam-chip min-h-[44px] px-4 py-2 rounded-full bg-surface-container-lowest text-on-surface-variant border border-outline-variant text-label-lg font-label-lg flex items-center gap-2 hover:bg-surface-container transition-all duration-200 active:scale-95 shrink-0" id="chip-upsc" onclick="selectExam('upsc')" type="button">
+        UPSC CMS
+      </button>
+</section>
+<!-- Exam Countdown Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 card-shadow flex items-center justify-between">
+<div class="space-y-1 pr-3">
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-secondary-container text-primary text-label-sm font-label-sm">
+          Target Exam
+        </span>
+<h2 class="text-title-md font-title-md text-on-surface tabular-nums pt-1" id="countdown-title">
+          124 days to RUHS MO 2027
+        </h2>
+<p class="text-body-sm font-body-sm text-on-surface-variant" id="countdown-subtitle">
+          Stay consistent with daily clinical mocks
+        </p>
+</div>
+<div class="relative w-16 h-16 shrink-0 flex items-center justify-center">
+<svg aria-hidden="true" class="w-16 h-16 -rotate-90" viewbox="0 0 64 64">
+<circle class="text-surface-container-high" cx="32" cy="32" fill="none" r="26" stroke="currentColor" stroke-width="5"></circle>
+<circle class="text-primary-container" cx="32" cy="32" fill="none" r="26" stroke="currentColor" stroke-dasharray="163.36" stroke-dashoffset="49" stroke-linecap="round" stroke-width="5"></circle>
+</svg>
+<span class="absolute text-label-md font-label-md text-on-surface tabular-nums">70%</span>
+</div>
+</section>
+<!-- Row of Three Stat Tiles -->
+<section aria-label="Performance summary" class="grid grid-cols-3 gap-3">
+<div class="bg-surface-container-lowest rounded-xl p-3.5 card-shadow flex flex-col justify-between">
+<div class="flex items-center justify-between text-on-surface-variant mb-2">
+<span class="text-label-sm font-label-sm">Study streak</span>
+<span class="material-symbols-outlined text-primary text-[18px]">local_fire_department</span>
+</div>
+<p class="text-headline-sm font-headline-sm text-on-surface tabular-nums">12 days</p>
+</div>
+<div class="bg-surface-container-lowest rounded-xl p-3.5 card-shadow flex flex-col justify-between">
+<div class="flex items-center justify-between text-on-surface-variant mb-2">
+<span class="text-label-sm font-label-sm">Tests done</span>
+<span class="material-symbols-outlined text-primary text-[18px]">task_alt</span>
+</div>
+<p class="text-headline-sm font-headline-sm text-on-surface tabular-nums">38</p>
+</div>
+<div class="bg-surface-container-lowest rounded-xl p-3.5 card-shadow flex flex-col justify-between">
+<div class="flex items-center justify-between text-on-surface-variant mb-2">
+<span class="text-label-sm font-label-sm">Accuracy</span>
+<span class="material-symbols-outlined text-primary text-[18px]">target</span>
+</div>
+<p class="text-headline-sm font-headline-sm text-on-surface tabular-nums">71%</p>
+</div>
+</section>
+<!-- Continue In-Progress Mock Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 card-shadow space-y-3">
+<div class="flex items-start justify-between gap-3">
+<div>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-tertiary-fixed text-tertiary text-label-sm font-label-sm">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>
+            In Progress
+          </span>
+<h2 class="text-title-md font-title-md text-on-surface mt-2">Full Mock 14</h2>
+<p class="text-body-md font-body-md text-on-surface-variant tabular-nums">62/150 answered</p>
+</div>
+<button class="min-h-[44px] px-5 rounded-xl bg-primary-container text-on-primary text-label-lg font-label-lg hover:bg-primary transition-all duration-200 active:scale-95 shrink-0" type="button">
+          Resume
+        </button>
+</div>
+<div class="space-y-1.5">
+<div class="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+<div class="h-full rounded-full bg-tertiary" style="width: 41.3%;"></div>
+</div>
+<div class="flex justify-between text-label-sm font-label-sm text-on-surface-variant tabular-nums">
+<span>41% completed</span>
+<span>1h 12m remaining</span>
+</div>
+</div>
+</section>
+<!-- My Test Series List -->
+<section class="space-y-2.5">
+<div class="flex items-center justify-between px-0.5">
+<h2 class="text-title-md font-title-md text-on-surface">My Test Series</h2>
+<button class="text-label-md font-label-md text-primary min-h-[44px] px-2 flex items-center" type="button">
+          View all
+        </button>
+</div>
+<div class="bg-surface-container-lowest rounded-xl card-shadow divide-y divide-surface-container-high overflow-hidden">
+<button class="w-full min-h-[56px] px-4 py-3 flex items-center justify-between hover:bg-surface-container-low transition-colors text-left" type="button">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-xl bg-secondary-container text-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined">assignment</span>
+</div>
+<div>
+<p class="text-body-lg font-body-lg font-medium text-on-surface">Full Mocks</p>
+<p class="text-body-sm font-body-sm text-on-surface-variant tabular-nums">14/30 completed</p>
+</div>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant">chevron_right</span>
+</button>
+<button class="w-full min-h-[56px] px-4 py-3 flex items-center justify-between hover:bg-surface-container-low transition-colors text-left" type="button">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-xl bg-secondary-container text-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined">biotech</span>
+</div>
+<div>
+<p class="text-body-lg font-body-lg font-medium text-on-surface">Subject Tests</p>
+<p class="text-body-sm font-body-sm text-on-surface-variant">19 clinical subjects</p>
+</div>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant">chevron_right</span>
+</button>
+<button class="w-full min-h-[56px] px-4 py-3 flex items-center justify-between hover:bg-surface-container-low transition-colors text-left" type="button">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-xl bg-secondary-container text-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined">history_edu</span>
+</div>
+<div>
+<p class="text-body-lg font-body-lg font-medium text-on-surface">Previous Year Papers</p>
+<p class="text-body-sm font-body-sm text-on-surface-variant">2018 – 2024 solved</p>
+</div>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant">chevron_right</span>
+</button>
+</div>
+</section>
+<!-- Recent Activity List -->
+<section class="space-y-2.5">
+<div class="flex items-center justify-between px-0.5">
+<h2 class="text-title-md font-title-md text-on-surface">Recent Activity</h2>
+</div>
+<div class="bg-surface-container-lowest rounded-xl card-shadow divide-y divide-surface-container-high overflow-hidden">
+<div class="px-4 py-3.5 flex items-center justify-between min-h-[56px]">
+<div>
+<p class="text-body-md font-body-md font-medium text-on-surface">Surgery Subject Test 4</p>
+<p class="text-body-sm font-body-sm text-on-surface-variant">Completed yesterday</p>
+</div>
+<span class="px-2.5 py-1 rounded-full bg-secondary-container text-primary text-label-lg font-label-lg tabular-nums">
+            82%
+          </span>
+</div>
+<div class="px-4 py-3.5 flex items-center justify-between min-h-[56px]">
+<div>
+<p class="text-body-md font-body-md font-medium text-on-surface">Full Mock 13</p>
+<p class="text-body-sm font-body-sm text-on-surface-variant">Completed 3 days ago</p>
+</div>
+<span class="px-2.5 py-1 rounded-full bg-surface-container text-on-surface text-label-lg font-label-lg tabular-nums">
+            68%
+          </span>
+</div>
+<div class="px-4 py-3.5 flex items-center justify-between min-h-[56px]">
+<div>
+<p class="text-body-md font-body-md font-medium text-on-surface">Medicine PYQ 2024</p>
+<p class="text-body-sm font-body-sm text-on-surface-variant">Completed 5 days ago</p>
+</div>
+<span class="px-2.5 py-1 rounded-full bg-surface-container text-on-surface text-label-lg font-label-lg tabular-nums">
+            74%
+          </span>
+</div>
+</div>
+</section>
+<!-- Premium Status Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 card-shadow flex items-center justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-xl bg-tertiary-fixed text-tertiary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined">workspace_premium</span>
+</div>
+<div>
+<p class="text-label-lg font-label-lg text-on-surface">Premium active till 18 Jul 2027</p>
+<p class="text-body-sm font-body-sm text-on-surface-variant">Full access to RUHS MO &amp; UPSC CMS</p>
+</div>
+</div>
+<span class="px-2.5 py-1 rounded-full bg-tertiary-fixed text-tertiary text-label-sm font-label-sm shrink-0">
+        PRO
+      </span>
+</section>
+</main>
+<!-- Persistent BottomNavBar -->
+<nav aria-label="Primary navigation" class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 py-2 bg-surface-container-lowest shadow-md">
+<a class="flex flex-col items-center justify-center bg-secondary-container text-primary rounded-xl px-3 py-1.5 min-h-[44px] min-w-[44px] transition-all duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined">home</span>
+<span class="text-label-sm font-label-sm mt-0.5">Home</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant px-3 py-1.5 min-h-[44px] min-w-[44px] rounded-xl hover:bg-surface-container hover:text-on-surface transition-all duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined">assignment</span>
+<span class="text-label-sm font-label-sm mt-0.5">Tests</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant px-3 py-1.5 min-h-[44px] min-w-[44px] rounded-xl hover:bg-surface-container hover:text-on-surface transition-all duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined">analytics</span>
+<span class="text-label-sm font-label-sm mt-0.5">Results</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant px-3 py-1.5 min-h-[44px] min-w-[44px] rounded-xl hover:bg-surface-container hover:text-on-surface transition-all duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined">notifications</span>
+<span class="text-label-sm font-label-sm mt-0.5">Alerts</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant px-3 py-1.5 min-h-[44px] min-w-[44px] rounded-xl hover:bg-surface-container hover:text-on-surface transition-all duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined">person</span>
+<span class="text-label-sm font-label-sm mt-0.5">Profile</span>
+</a>
+</nav>
+<script>
+    function selectExam(exam) {
+      const ruhsChip = document.getElementById('chip-ruhs');
+      const upscChip = document.getElementById('chip-upsc');
+      const title = document.getElementById('countdown-title');
+      const subtitle = document.getElementById('countdown-subtitle');
+
+      const activeClasses = ['bg-secondary-container', 'text-primary', 'border-primary-container'];
+      const inactiveClasses = ['bg-surface-container-lowest', 'text-on-surface-variant', 'border-outline-variant', 'hover:bg-surface-container'];
+
+      if (exam === 'ruhs') {
+        ruhsChip.classList.remove(...inactiveClasses);
+        ruhsChip.classList.add(...activeClasses);
+        upscChip.classList.remove(...activeClasses);
+        upscChip.classList.add(...inactiveClasses);
+        title.textContent = '124 days to RUHS MO 2027';
+        subtitle.textContent = 'Stay consistent with daily clinical mocks';
+      } else {
+        upscChip.classList.remove(...inactiveClasses);
+        upscChip.classList.add(...activeClasses);
+        ruhsChip.classList.remove(...activeClasses);
+        ruhsChip.classList.add(...inactiveClasses);
+        title.textContent = '168 days to UPSC CMS 2027';
+        subtitle.textContent = 'Focus on Paper I & II clinical vignettes';
+      }
+    }
+  </script>
+</body></html>

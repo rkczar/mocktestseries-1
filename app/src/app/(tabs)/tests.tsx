@@ -1,9 +1,11 @@
 import type { TestKind } from '@mts/api-contracts';
 import { router, useLocalSearchParams } from 'expo-router';
+import { View } from 'react-native';
 
-import { AppText, EmptyState, ErrorState, Grid, Screen, Segmented, SkeletonList } from '@/components/ui';
+import { AppText, Button, Card, EmptyState, ErrorState, Grid, Screen, Segmented, SkeletonList } from '@/components/ui';
 import { useActiveExamId, useConfig, useExams, useTests } from '@/features/data/hooks';
 import { TestCard } from '@/features/tests/test-card';
+import { useTheme } from '@/theme';
 
 const KINDS: { value: TestKind; label: string }[] = [
   { value: 'MOCK', label: 'Full Mocks' },
@@ -13,6 +15,7 @@ const KINDS: { value: TestKind; label: string }[] = [
 ];
 
 export default function Tests() {
+  const t = useTheme();
   const params = useLocalSearchParams<{ kind?: TestKind }>();
   // Selected kind lives in the route params so Home's "My Test Series" links can preselect it.
   const kind: TestKind = params.kind ?? 'MOCK';
@@ -27,8 +30,21 @@ export default function Tests() {
   return (
     <Screen edges={['top']} onRefresh={() => tests.refetch()} refreshing={tests.isRefetching}>
       <AppText variant="title1" accessibilityRole="header">
-        {exam?.shortName || exam?.name || 'Tests'}
+        Tests
       </AppText>
+      {exam ? (
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <AppText variant="caption" color="textMuted">
+              Active exam track
+            </AppText>
+            <AppText variant="headline" numberOfLines={2}>
+              {exam.name}
+            </AppText>
+          </View>
+          <Button label="Switch" variant="ghost" onPress={() => router.push('/exams')} accessibilityHint="Switch or add an exam" />
+        </Card>
+      ) : null}
       <Segmented value={kind} options={KINDS.filter((k) => liveEnabled || k.value !== 'LIVE')} onChange={setKind} />
       {!examId && !exams.isPending ? (
         <EmptyState icon="school-outline" title="Choose your exam" message="Pick the exam you're preparing for to see its test series." actionLabel="Choose exam" onAction={() => router.push('/exams')} />

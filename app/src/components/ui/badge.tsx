@@ -23,7 +23,7 @@ export function Badge({ label, tone = 'neutral' }: { label: string; tone?: Tone 
   const t = useTheme();
   const [bg, fg] = toneColors(tone);
   return (
-    <View style={{ backgroundColor: t.colors[bg], borderRadius: t.radius.sm, paddingHorizontal: 8, paddingVertical: 3, alignSelf: 'flex-start' }}>
+    <View style={{ backgroundColor: t.colors[bg], borderRadius: t.radius.pill, paddingHorizontal: t.spacing.md, paddingVertical: t.spacing.xs, alignSelf: 'flex-start' }}>
       <AppText variant="caption" color={fg} weight="600">
         {label}
       </AppText>

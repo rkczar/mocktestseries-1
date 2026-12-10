@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>MockTestSeries - Question Palette</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container-highest": "#dde4df",
+            "surface-container-low": "#eef5f0",
+            "outline-variant": "#becab6",
+            "on-primary": "#ffffff",
+            "inverse-surface": "#2b322e",
+            "on-primary-fixed-variant": "#005303",
+            "surface-dim": "#d5dcd6",
+            "on-primary-fixed": "#002201",
+            "primary": "#006605",
+            "on-tertiary-fixed-variant": "#5f4100",
+            "primary-container": "#008209",
+            "on-error-container": "#93000a",
+            "on-secondary-container": "#5b685d",
+            "primary-fixed-dim": "#71de61",
+            "secondary": "#556158",
+            "primary-fixed": "#8cfb7a",
+            "surface-bright": "#f4fbf5",
+            "tertiary-container": "#92680a",
+            "on-tertiary": "#ffffff",
+            "on-secondary": "#ffffff",
+            "surface-tint": "#006e06",
+            "on-secondary-fixed": "#121e16",
+            "secondary-fixed": "#d8e6d9",
+            "surface-container": "#e9f0ea",
+            "tertiary-fixed": "#ffdea9",
+            "on-tertiary-fixed": "#271900",
+            "surface-variant": "#dde4df",
+            "on-tertiary-container": "#fff2e4",
+            "surface-container-high": "#e3eae4",
+            "inverse-on-surface": "#ecf2ed",
+            "outline": "#6f7a69",
+            "error": "#ba1a1a",
+            "tertiary-fixed-dim": "#f3be5e",
+            "inverse-primary": "#71de61",
+            "error-container": "#ffdad6",
+            "background": "#f4fbf5",
+            "on-background": "#161d1a",
+            "on-primary-container": "#d8ffca",
+            "tertiary": "#745100",
+            "on-secondary-fixed-variant": "#3d4a40",
+            "secondary-container": "#d8e6d9",
+            "surface": "#f4fbf5",
+            "secondary-fixed-dim": "#bccabe",
+            "surface-container-lowest": "#ffffff",
+            "on-surface": "#161d1a",
+            "on-surface-variant": "#3f4a3a",
+            "on-error": "#ffffff"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "gutter": "1rem",
+            "space-md": "1rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2rem",
+            "space-sm": "0.5rem",
+            "margin": "1rem",
+            "space-lg": "1.5rem"
+          },
+          "fontFamily": {
+            "body-sm": ["Inter"],
+            "headline-lg": ["Inter"],
+            "title-md": ["Inter"],
+            "label-lg": ["Inter"],
+            "body-lg": ["Inter"],
+            "body-md": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "headline-md": ["Inter"]
+          },
+          "fontSize": {
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "title-md": ["16px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-sm": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Roboto', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface flex justify-center min-h-screen">
+<!-- Mobile Portrait 390x844 Viewport Container -->
+<div class="relative w-full max-w-[390px] h-[844px] bg-surface overflow-hidden shadow-2xl flex flex-col">
+<!-- Background: Dimmed Full Mock 14 CBT Exam Screen -->
+<div aria-hidden="true" class="flex flex-col h-full w-full select-none pointer-events-none">
+<!-- Exam Top Bar -->
+<header class="bg-surface-container-lowest px-4 h-14 flex items-center justify-between shadow-sm">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]">arrow_back</span>
+<div>
+<p class="font-label-lg text-label-lg text-on-surface leading-tight">Full Mock 14</p>
+<p class="font-label-sm text-label-sm text-on-surface-variant">RUHS Medical Officer</p>
+</div>
+</div>
+<div class="flex items-center gap-2 bg-surface-container px-3 py-1.5 rounded-full">
+<span class="material-symbols-outlined text-primary text-[16px]">timer</span>
+<span class="font-label-lg text-label-lg text-on-surface tabular-nums">01:42:18</span>
+</div>
+</header>
+<!-- Exam Question Subheader -->
+<div class="px-4 py-3 flex items-center justify-between bg-surface-container-low">
+<span class="font-label-md text-label-md text-on-surface-variant tabular-nums">Question 63 of 150</span>
+<span class="font-label-md text-label-md text-primary bg-secondary-container px-2.5 py-0.5 rounded-full">Medicine</span>
+</div>
+<!-- Exam Content -->
+<main class="flex-1 p-4 space-y-4 overflow-hidden">
+<div class="bg-surface-container-lowest rounded-2xl p-4 shadow-sm space-y-3">
+<p class="font-body-lg text-body-lg text-on-surface">
+            A 54-year-old male presents to the emergency department with sudden-onset severe retrosternal chest pain radiating to the left arm, diaphoresis, and nausea for 45 minutes. ECG shows ST-segment elevation in leads V1–V4. Which of the following is the most appropriate immediate management?
+          </p>
+</div>
+<div class="space-y-3">
+<div class="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant/50 flex items-center gap-3">
+<span class="w-7 h-7 rounded-full bg-surface-container flex items-center justify-center font-label-md text-label-md text-on-surface-variant">A</span>
+<span class="font-body-md text-body-md text-on-surface">Immediate thrombolysis with streptokinase</span>
+</div>
+<div class="bg-secondary-container/60 rounded-xl p-4 border border-primary flex items-center gap-3">
+<span class="w-7 h-7 rounded-full bg-primary-container flex items-center justify-center font-label-md text-label-md text-on-primary">B</span>
+<span class="font-body-md text-body-md text-on-surface font-medium">Primary percutaneous coronary intervention (PCI)</span>
+</div>
+<div class="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant/50 flex items-center gap-3">
+<span class="w-7 h-7 rounded-full bg-surface-container flex items-center justify-center font-label-md text-label-md text-on-surface-variant">C</span>
+<span class="font-body-md text-body-md text-on-surface">Oral atenolol and observation</span>
+</div>
+</div>
+</main>
+</div>
+<!-- Dark Translucent Backdrop -->
+<div class="absolute inset-0 bg-on-surface/55 backdrop-blur-[1.5px] z-10"></div>
+<!-- Bottom Sheet: Question Palette -->
+<section aria-labelledby="palette-title" aria-modal="true" class="absolute bottom-0 left-0 right-0 z-20 bg-surface-container-lowest rounded-t-[24px] shadow-2xl flex flex-col max-h-[82%]" role="dialog">
+<!-- Drag Handle -->
+<div class="w-full flex justify-center pt-2.5 pb-1 shrink-0">
+<div class="w-10 h-1 rounded-full bg-outline-variant/60"></div>
+</div>
+<!-- Sheet Header -->
+<div class="px-4 py-2 flex items-center justify-between shrink-0">
+<h2 class="font-headline-sm text-headline-sm text-on-surface" id="palette-title">Question Palette</h2>
+<button aria-label="Close question palette" class="w-11 h-11 -mr-2 flex items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[22px]">close</span>
+</button>
+</div>
+<!-- Compact Legend Chips with Counts -->
+<div class="px-4 pb-3 pt-1 flex flex-wrap gap-2 shrink-0">
+<!-- Answered 62 -->
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary-container text-primary">
+<span class="w-2 h-2 rounded-full bg-primary-container"></span>
+<span class="font-label-md text-label-md tabular-nums">Answered 62</span>
+</div>
+<!-- Not answered 18 -->
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-lowest border border-error text-error">
+<span class="font-label-md text-label-md tabular-nums">Not answered 18</span>
+</div>
+<!-- Marked 9 -->
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed">
+<span class="font-label-md text-label-md tabular-nums">Marked 9</span>
+</div>
+<!-- Answered & marked 4 -->
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed">
+<span class="w-2 h-2 rounded-full bg-primary-container"></span>
+<span class="font-label-md text-label-md tabular-nums">Answered &amp; marked 4</span>
+</div>
+<!-- Not visited 57 -->
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant">
+<span class="font-label-md text-label-md tabular-nums">Not visited 57</span>
+</div>
+</div>
+<!-- Subtle Divider -->
+<div class="h-px bg-outline-variant/30 mx-4 shrink-0"></div>
+<!-- Scrollable Grid of Numbered Circles (1 to 66 visible out of 150) -->
+<div class="flex-1 overflow-y-auto px-4 py-4 no-scrollbar">
+<div class="grid grid-cols-6 gap-2.5 justify-items-center" id="question-grid">
+<!-- Populated by inline script for clean, exact state distribution -->
+</div>
+</div>
+<!-- Fixed Footer -->
+<div class="px-4 pt-3 pb-5 bg-surface-container-lowest border-t border-outline-variant/30 shrink-0 space-y-2.5">
+<div class="flex items-center justify-center gap-1.5 text-on-surface-variant">
+<span class="material-symbols-outlined text-[15px] text-primary">sync</span>
+<span class="font-label-sm text-label-sm">2 answers syncing</span>
+</div>
+<button class="w-full h-12 rounded-xl bg-primary-container text-on-primary font-label-lg text-label-lg flex items-center justify-center shadow-sm hover:bg-primary active:scale-[0.99] transition-all duration-150" type="button">
+          Submit test
+        </button>
+</div>
+</section>
+</div>
+<script>
+    (function () {
+      const grid = document.getElementById('question-grid');
+      // States: 'answered', 'not-answered', 'marked', 'answered-marked', 'not-visited'
+      const stateMap = {
+        3: 'not-answered', 7: 'marked', 11: 'not-answered', 14: 'answered-marked',
+        18: 'marked', 22: 'not-answered', 25: 'not-answered', 29: 'marked',
+        33: 'answered-marked', 36: 'not-answered', 40: 'marked', 44: 'not-answered',
+        48: 'answered-marked', 51: 'not-answered', 53: 'marked', 56: 'not-visited',
+        58: 'not-visited', 59: 'not-visited', 60: 'not-visited',
+        61: 'not-visited', 62: 'not-visited', 63: 'not-answered',
+        64: 'not-visited', 65: 'not-visited', 66: 'not-visited'
+      };
+
+      const currentQuestion = 63;
+
+      for (let i = 1; i <= 66; i++) {
+        const state = stateMap[i] || 'answered';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('aria-label', `Question ${i}`);
+
+        let classes = 'relative w-11 h-11 rounded-full flex items-center justify-center font-label-lg text-label-lg tabular-nums transition-transform active:scale-95 ';
+
+        if (state === 'answered') {
+          classes += 'bg-primary-container text-on-primary';
+        } else if (state === 'not-answered') {
+          classes += 'bg-surface-container-lowest border-[1.5px] border-error text-error';
+        } else if (state === 'marked') {
+          classes += 'bg-tertiary-fixed text-on-tertiary-fixed';
+        } else if (state === 'answered-marked') {
+          classes += 'bg-tertiary-fixed text-on-tertiary-fixed';
+        } else {
+          classes += 'bg-surface-container text-on-surface-variant';
+        }
+
+        if (i === currentQuestion) {
+          classes += ' ring-2 ring-primary ring-offset-2 ring-offset-surface-container-lowest font-bold';
+        }
+
+        btn.className = classes;
+        btn.textContent = i;
+
+        if (state === 'answered-marked') {
+          const dot = document.createElement('span');
+          dot.className = 'absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-primary-container ring-2 ring-surface-container-lowest';
+          btn.appendChild(dot);
+        }
+
+        grid.appendChild(btn);
+      }
+    })();
+  </script>
+</body></html>

@@ -17,17 +17,16 @@ export function paletteColors(theme: Theme, status: PaletteStatus) {
   const c = theme.colors;
   switch (status) {
     case 'answered':
-      return { bg: c.success, fg: c.onPrimary, border: c.success };
-    case 'answered-marked':
-      return { bg: c.info, fg: c.onPrimary, border: c.info };
+      return { bg: c.primary, fg: c.onPrimary, border: c.primary };
+    case 'answered-marked': // amber pill + green dot (rendered by the cell/legend)
     case 'marked':
-      return { bg: c.warningSoft, fg: c.warning, border: c.warning };
+      return { bg: c.warningSoft, fg: c.warning, border: c.warningSoft };
     case 'not-answered':
-      return { bg: c.dangerSoft, fg: c.danger, border: c.danger };
+      return { bg: c.card, fg: c.danger, border: c.danger };
     case 'withdrawn':
       return { bg: c.surface, fg: c.textMuted, border: c.borderStrong };
     default:
-      return { bg: c.card, fg: c.textMuted, border: c.border };
+      return { bg: c.elevated, fg: c.textMuted, border: c.elevated };
   }
 }
 
@@ -51,15 +50,19 @@ export function Palette({ questions, answers, visited, currentIndex, onSelect }:
           .map((s) => {
             const col = paletteColors(theme, s);
             return (
-              <View key={s} style={styles.legendItem} testID={`legend-${s}`}>
-                <View style={[styles.swatch, { backgroundColor: col.bg, borderColor: col.border, borderRadius: theme.radius.sm }]} />
-                <Text style={[theme.typography.footnote, { color: theme.colors.text }]}>
-                  {PALETTE_LABELS[s]} ({counts[s]})
+              <View
+                key={s}
+                testID={`legend-${s}`}
+                style={[styles.legendItem, { backgroundColor: col.bg, borderColor: col.border, borderRadius: theme.radius.pill, borderStyle: s === 'withdrawn' ? 'dashed' : 'solid' }]}>
+                <Text style={[theme.typography.footnote, { color: col.fg, fontWeight: '600' }]}>
+                  {PALETTE_LABELS[s]} <Text style={{ fontVariant: ['tabular-nums'] }}>{counts[s]}</Text>
                 </Text>
+                {s === 'answered-marked' ? <MarkDot /> : null}
               </View>
             );
           })}
       </View>
+      <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border }} />
       <View style={styles.grid}>
         {questions.map((q, i) => {
           const status = paletteStatus(q, answers[q.questionId], !!visited[q.questionId]);
@@ -77,15 +80,19 @@ export function Palette({ questions, answers, visited, currentIndex, onSelect }:
                 styles.cell,
                 {
                   backgroundColor: col.bg,
-                  borderColor: current ? theme.colors.primary : col.border,
-                  borderWidth: current ? 3 : 1,
-                  borderRadius: theme.radius.sm,
+                  borderColor: col.border,
+                  borderWidth: 1,
+                  // Current = text-colour ring OUTSIDE the cell, on the sheet background (text/background and
+                  // text/card are contrast-tested in every theme); a ring on the filled pill vanished (QA3 P2-1).
+                  ...(current ? { outlineColor: theme.colors.text, outlineWidth: 2, outlineOffset: 1, outlineStyle: 'solid' as const } : {}),
+                  borderRadius: theme.radius.pill,
                   borderStyle: status === 'withdrawn' ? 'dashed' : 'solid',
                 },
               ]}>
-              <Text style={[theme.typography.callout, { color: col.fg, textDecorationLine: status === 'withdrawn' ? 'line-through' : 'none' }]}>
+              <Text style={[theme.typography.callout, { color: col.fg, fontVariant: ['tabular-nums'], textDecorationLine: status === 'withdrawn' ? 'line-through' : 'none' }]}>
                 {i + 1}
               </Text>
+              {status === 'answered-marked' ? <MarkDot /> : null}
             </Pressable>
           );
         })}
@@ -94,10 +101,16 @@ export function Palette({ questions, answers, visited, currentIndex, onSelect }:
   );
 }
 
+/** "Answered & marked" marker: small primary dot on the pill's top-right edge. */
+function MarkDot() {
+  const { colors } = useTheme();
+  return <View style={[styles.dot, { backgroundColor: colors.primary, borderColor: colors.card }]} />;
+}
+
 const styles = StyleSheet.create({
-  legend: { gap: 8 },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  swatch: { width: 18, height: 18, borderWidth: 1 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  legendItem: { minHeight: 32, paddingHorizontal: 12, borderWidth: 1, justifyContent: 'center' },
+  dot: { position: 'absolute', top: -2, right: -2, width: 10, height: 10, borderRadius: 5, borderWidth: 2 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   cell: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
 });

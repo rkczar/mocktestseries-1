@@ -12,8 +12,9 @@ export function Chip({ label, selected, onPress }: { label: string; selected?: b
       accessibilityRole="button"
       accessibilityState={{ selected: !!selected }}
       accessibilityLabel={label}
+      hitSlop={(t.layout.minTouch - t.layout.chipHeight) / 2}
       style={({ pressed }) => ({
-        minHeight: 44,
+        minHeight: t.layout.chipHeight, // Stitch: 36 visual, hitSlop keeps the 44pt target
         justifyContent: 'center',
         paddingHorizontal: t.spacing.lg,
         borderRadius: t.radius.pill,

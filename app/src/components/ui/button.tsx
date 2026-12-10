@@ -42,7 +42,7 @@ export function Button({ label, onPress, variant = 'primary', size = 'md', icon,
         {
           backgroundColor: bg,
           borderRadius: t.radius.md,
-          minHeight: size === 'lg' ? 52 : 44,
+          minHeight: size === 'lg' ? 52 : t.layout.controlHeight,
           paddingHorizontal: size === 'lg' ? t.spacing.xl : t.spacing.lg,
           opacity: inactive ? 0.5 : pressed ? 0.85 : 1,
           transform: [{ scale: pressed && !inactive ? 0.98 : 1 }],

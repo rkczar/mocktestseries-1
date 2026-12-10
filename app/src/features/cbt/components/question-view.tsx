@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Badge, Button, Icon } from '@/components/ui';
 import { useTheme } from '@/theme';
 
-import type { AnswerValue, CbtQuestion, Reveal } from '../engine';
+import { isAnswered, type AnswerValue, type CbtQuestion, type Reveal } from '../engine';
 import { ZoomableImage } from './zoomable-image';
 
 export type Lang = 'en' | 'hi';
@@ -11,6 +12,9 @@ export type Lang = 'en' | 'hi';
 interface Props {
   question: CbtQuestion;
   number: number;
+  total: number;
+  /** The engine reports no unsent answers (all answers on this phone reached the server). */
+  saved: boolean;
   answer: AnswerValue | undefined;
   lang: Lang;
   practice: boolean;
@@ -22,9 +26,9 @@ interface Props {
   onToggleLabel: (labels: string[]) => void;
 }
 
-export function QuestionView({ question, number, answer, lang, practice, committed, reveal, disabled, onSelect, onToggleLabel }: Props) {
+export function QuestionView({ question, number, total, saved, answer, lang, practice, committed, reveal, disabled, onSelect, onToggleLabel }: Props) {
   const theme = useTheme();
-  const { colors, spacing, radius, typography } = theme;
+  const { colors, spacing, radius, typography, layout } = theme;
   const multi = question.questionType === 'MULTIPLE_CORRECT';
   const hi = lang === 'hi' ? question.hi : undefined;
   const withdrawn = question.withdrawn === true;
@@ -45,13 +49,17 @@ export function QuestionView({ question, number, answer, lang, practice, committ
   return (
     <View style={{ gap: spacing.md }}>
       <View style={styles.row}>
-        <Text style={[typography.headline, { color: colors.text }]} accessibilityRole="header">
-          Question {number}
+        <Text
+          style={[typography.headline, { color: colors.text, fontVariant: ['tabular-nums'] }]}
+          accessibilityRole="header"
+          accessibilityLabel={`Question ${number} of ${total}`}>
+          Q {number} of {total}
         </Text>
-        <Text style={[typography.caption, { color: colors.textMuted }]}>
-          {multi ? 'One or more correct' : question.questionType === 'MATCH_THE_FOLLOWING' ? 'Match the following' : 'Single correct'}
-        </Text>
+        {question.section ? <Badge tone="primary" label={question.section} /> : null}
       </View>
+      <Text style={[typography.caption, { color: colors.textMuted }]}>
+        {multi ? 'One or more correct' : question.questionType === 'MATCH_THE_FOLLOWING' ? 'Match the following' : 'Single correct'}
+      </Text>
 
       {withdrawn ? (
         <View style={[styles.note, { backgroundColor: colors.warningSoft, borderColor: colors.warning, borderRadius: radius.md }]} accessibilityRole="alert">
@@ -61,10 +69,12 @@ export function QuestionView({ question, number, answer, lang, practice, committ
         </View>
       ) : null}
 
-      <Text style={[typography.question, { color: colors.text }]} selectable={false}>
-        {hi?.text || question.text}
-      </Text>
-      {question.imageUrl ? <ZoomableImage uri={question.imageUrl} label={`Figure for question ${number}`} /> : null}
+      <View style={[{ backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }, theme.elevation(1)]}>
+        <Text style={[typography.question, { color: colors.text }]} selectable={false}>
+          {hi?.text || question.text}
+        </Text>
+        {question.imageUrl ? <ZoomableImage uri={question.imageUrl} label={`Figure for question ${number}`} /> : null}
+      </View>
 
       <View style={{ gap: spacing.sm }} accessibilityRole={multi ? undefined : 'radiogroup'}>
         {question.options.map((opt) => {
@@ -73,6 +83,7 @@ export function QuestionView({ question, number, answer, lang, practice, committ
           const wrongPick = reveal ? selected && !isCorrect : false;
           const border = isCorrect ? colors.success : wrongPick ? colors.danger : selected ? colors.primary : colors.border;
           const bg = isCorrect ? colors.successSoft : wrongPick ? colors.dangerSoft : selected ? colors.primarySoft : colors.card;
+          const bw = selected || isCorrect || wrongPick ? 2 : 1;
           return (
             <Pressable
               key={opt.label}
@@ -84,18 +95,27 @@ export function QuestionView({ question, number, answer, lang, practice, committ
               accessibilityLabel={`Option ${opt.label}: ${hi?.options[opt.label] || opt.text}${isCorrect ? ', correct answer' : ''}`}
               style={({ pressed }) => [
                 styles.option,
-                { borderColor: border, backgroundColor: pressed && !locked ? colors.elevated : bg, borderRadius: radius.md, padding: spacing.md, minHeight: 56 },
+                {
+                  borderColor: border,
+                  borderWidth: bw,
+                  backgroundColor: pressed && !locked ? colors.elevated : bg,
+                  borderRadius: radius.md,
+                  minHeight: layout.optionMinHeight,
+                  // Subtract the extra border so text does not shift when a row becomes selected.
+                  paddingHorizontal: spacing.lg - (bw - 1),
+                  paddingVertical: spacing.md - (bw - 1),
+                },
               ]}>
               <View
                 style={[
                   styles.bullet,
-                  { borderColor: selected ? colors.primary : colors.borderStrong, backgroundColor: selected ? colors.primary : 'transparent', borderRadius: multi ? 6 : 999 },
+                  { backgroundColor: selected ? colors.primary : colors.elevated, borderRadius: multi ? radius.sm : radius.pill },
                 ]}>
-                <Text style={[typography.callout, { color: selected ? colors.onPrimary : colors.text }]}>{opt.label}</Text>
+                <Text style={[typography.callout, { color: selected ? colors.onPrimary : colors.textMuted }]}>{opt.label}</Text>
               </View>
               <View style={{ flex: 1, gap: spacing.sm }}>
                 {(hi?.options[opt.label] || opt.text) ? (
-                  <Text style={[typography.body, { color: colors.text }]}>{hi?.options[opt.label] || opt.text}</Text>
+                  <Text style={[typography.question, { color: colors.text }]}>{hi?.options[opt.label] || opt.text}</Text>
                 ) : null}
                 {opt.imageUrl ? <ZoomableImage uri={opt.imageUrl} label={`Figure for option ${opt.label}`} /> : null}
               </View>
@@ -105,13 +125,14 @@ export function QuestionView({ question, number, answer, lang, practice, committ
       </View>
 
       {practice && multi && !committed && !withdrawn ? (
-        <Pressable
-          accessibilityRole="button"
-          disabled={draft.length === 0 || disabled}
-          onPress={() => onToggleLabel(draft)}
-          style={[styles.check, { backgroundColor: draft.length ? colors.primary : colors.elevated, borderRadius: radius.md }]}>
-          <Text style={[typography.headline, { color: draft.length ? colors.onPrimary : colors.textMuted }]}>Check answer</Text>
-        </Pressable>
+        <Button label="Check answer" size="lg" fullWidth disabled={draft.length === 0 || disabled} onPress={() => onToggleLabel(draft)} />
+      ) : null}
+
+      {saved && !practice && !withdrawn && isAnswered(answer) ? (
+        <View style={styles.saved} testID="answer-saved">
+          <Icon name="checkmark-circle-outline" size={16} color="success" />
+          <Text style={[typography.footnote, { color: colors.success }]}>Saved</Text>
+        </View>
       ) : null}
 
       {practice && committed && !reveal ? (
@@ -147,7 +168,7 @@ function RevealBlock({ reveal, answer, multi }: { reveal: Reveal; answer: Answer
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   note: { borderWidth: 1, padding: 12 },
-  option: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, borderWidth: 1.5 },
-  bullet: { width: 32, height: 32, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  check: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  bullet: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  saved: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 });

@@ -82,8 +82,8 @@ export default function Verify() {
               return (
                 <View
                   key={i}
-                  style={{ flex: 1, maxWidth: 56, height: 60, borderRadius: t.radius.md, borderWidth: active ? 2 : 1, borderColor: error ? t.colors.danger : active ? t.colors.primary : t.colors.borderStrong, backgroundColor: t.colors.card, alignItems: 'center', justifyContent: 'center' }}>
-                  <AppText variant="title1" style={{ fontVariant: ['tabular-nums'] }}>
+                  style={{ flex: 1, maxWidth: 48, height: 48, borderRadius: t.radius.md, borderWidth: active ? 2 : 1, borderColor: error ? t.colors.danger : active ? t.colors.primary : t.colors.borderStrong, backgroundColor: t.colors.card, alignItems: 'center', justifyContent: 'center' }}>
+                  <AppText variant="title2" style={{ fontVariant: ['tabular-nums'] }}>
                     {code[i] ?? ''}
                   </AppText>
                 </View>
@@ -113,8 +113,8 @@ export default function Verify() {
         <Button label="Verify" size="lg" fullWidth loading={busy} onPress={() => verify()} testID="verify-otp" />
         <View style={{ alignItems: 'center' }}>
           {wait > 0 ? (
-            <AppText variant="subhead" color="textMuted" accessibilityLiveRegion="polite">
-              Resend code in {wait}s
+            <AppText variant="subhead" color="textMuted" accessibilityLiveRegion="polite" style={{ fontVariant: ['tabular-nums'] }}>
+              Resend in {Math.floor(wait / 60)}:{String(wait % 60).padStart(2, '0')}
             </AppText>
           ) : (
             <Button label="Resend code" variant="ghost" onPress={resend} style={{ borderWidth: 0 }} />

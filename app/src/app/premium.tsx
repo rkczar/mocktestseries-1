@@ -3,6 +3,7 @@ import { Alert, Platform, View } from 'react-native';
 import { AppText, Badge, Button, Card, EmptyState, ErrorState, Icon, ListGroup, ListItem, Screen, SectionHeader, SkeletonList } from '@/components/ui';
 import { useConfig, useEntitlements, usePlans } from '@/features/data/hooks';
 import { fmtDate } from '@/lib/format';
+import { serverNow } from '@/lib/server-clock';
 import { useTheme } from '@/theme';
 
 const SOURCE: Record<string, string> = { WEB: 'Website', APPLE: 'App Store', GOOGLE: 'Google Play', TRIAL: 'Free trial', ADMIN: 'Granted' };
@@ -39,17 +40,25 @@ export default function Premium() {
       ) : ent.isError ? (
         <ErrorState error={ent.error} onRetry={() => ent.refetch()} />
       ) : (
-        <Card style={{ gap: t.spacing.sm, backgroundColor: ent.data.hasFullAccess ? t.colors.primarySoft : t.colors.premiumSoft, borderColor: ent.data.hasFullAccess ? t.colors.primary : t.colors.premium }}>
+        <Card style={{ gap: t.spacing.sm, backgroundColor: ent.data.hasFullAccess ? t.colors.card : t.colors.premiumSoft, borderColor: ent.data.hasFullAccess ? t.colors.border : t.colors.premium }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md }}>
-            <Icon name={ent.data.hasFullAccess ? 'shield-checkmark' : 'diamond-outline'} size={32} color={ent.data.hasFullAccess ? 'primary' : 'premium'} />
+            <View style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: ent.data.hasFullAccess ? t.colors.premiumSoft : t.colors.card }}>
+              <Icon name={ent.data.hasFullAccess ? 'shield-checkmark' : 'diamond-outline'} size={26} color="premium" />
+            </View>
             <View style={{ flex: 1 }}>
+              {ent.data.hasFullAccess ? (
+                <AppText variant="caption" color="textMuted">
+                  Active membership
+                </AppText>
+              ) : null}
               <AppText variant="title2">{ent.data.hasFullAccess ? 'Premium is active' : 'You are on the free plan'}</AppText>
               <AppText variant="footnote" color="textMuted">
                 {ent.data.hasFullAccess ? 'All full mocks, PYQs, analysis and ranks are unlocked.' : 'Free tests are open. Premium unlocks every paper and full analysis.'}
               </AppText>
             </View>
+            {ent.data.hasFullAccess ? <Badge label="Active" tone="success" /> : null}
           </View>
-          {!ent.data.hasFullAccess && ent.data.trialEligible && <Badge label="FREE TRIAL AVAILABLE" tone="premium" />}
+          {!ent.data.hasFullAccess && ent.data.trialEligible && <Badge label="Free trial available" tone="premium" />}
         </Card>
       )}
 
@@ -77,7 +86,13 @@ export default function Premium() {
       {ent.data && ent.data.plans.length > 0 && (
         <ListGroup title="Your purchases">
           {ent.data.plans.map((p) => (
-            <ListItem key={`${p.productId}-${p.source}`} icon="receipt-outline" title={p.name} subtitle={`${SOURCE[p.source] ?? p.source} · ${p.validUntil ? `valid till ${fmtDate(p.validUntil)}` : 'no expiry'}`} />
+            <ListItem
+              key={`${p.productId}-${p.source}`}
+              icon="receipt-outline"
+              title={p.name}
+              subtitle={`${SOURCE[p.source] ?? p.source} · ${p.validUntil ? `valid till ${fmtDate(p.validUntil)}` : 'no expiry'}`}
+              right={!p.validUntil || Date.parse(p.validUntil) > serverNow() ? <Badge label="Active" tone="success" /> : <Badge label="Expired" />}
+            />
           ))}
         </ListGroup>
       )}

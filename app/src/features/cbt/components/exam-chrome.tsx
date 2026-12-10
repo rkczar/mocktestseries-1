@@ -1,5 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { Icon } from '@/components/ui';
 import { useTheme } from '@/theme';
 
 import type { EngineSnapshot } from '../engine';
@@ -14,13 +15,18 @@ interface HeaderProps {
   lang: Lang;
   onLang: (l: Lang) => void;
   onPalette?: () => void;
+  /** Answered (incl. answered & marked) / total, shown on the palette opener. */
+  answered: number;
+  total: number;
   onSubmit: () => void;
 }
 
-export function ExamHeader({ title, remaining, level, bilingual, lang, onLang, onPalette, onSubmit }: HeaderProps) {
+export function ExamHeader({ title, remaining, level, bilingual, lang, onLang, onPalette, answered, total, onSubmit }: HeaderProps) {
   const { colors, spacing, radius, typography } = useTheme();
   const timerBg = level === 'danger' ? colors.danger : level === 'warning' ? colors.warningSoft : colors.elevated;
-  const timerFg = level === 'danger' ? colors.onPrimary : level === 'warning' ? colors.warning : colors.text;
+  const timerFgKey = level === 'danger' ? 'onPrimary' : level === 'warning' ? 'warning' : 'text';
+  const timerFg = colors[timerFgKey];
+  const pill = [styles.chip, { borderRadius: radius.pill, paddingHorizontal: spacing.md }];
   return (
     <View style={[styles.header, { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderColor: colors.border, backgroundColor: colors.surface }]}>
       <Text numberOfLines={1} style={[typography.callout, { color: colors.text, flex: 1 }]}>
@@ -31,7 +37,8 @@ export function ExamHeader({ title, remaining, level, bilingual, lang, onLang, o
           accessible
           accessibilityRole="timer"
           accessibilityLabel={`Time remaining ${formatRemaining(remaining)}`}
-          style={{ backgroundColor: timerBg, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs }}>
+          style={[pill, styles.inline, { backgroundColor: timerBg, borderColor: timerBg }]}>
+          <Icon name="time-outline" size={16} color={timerFgKey} />
           <Text testID="cbt-timer" style={[typography.mono, { color: timerFg }]}>
             {formatRemaining(remaining)}
           </Text>
@@ -42,17 +49,24 @@ export function ExamHeader({ title, remaining, level, bilingual, lang, onLang, o
           accessibilityRole="button"
           accessibilityLabel={lang === 'en' ? 'Switch to Hindi' : 'Switch to English'}
           onPress={() => onLang(lang === 'en' ? 'hi' : 'en')}
-          style={[styles.chip, { borderColor: colors.border, borderRadius: radius.sm }]}>
+          style={[pill, { borderColor: colors.borderStrong }]}>
           <Text style={[typography.callout, { color: colors.text }]}>{lang === 'en' ? 'EN' : 'हिं'}</Text>
         </Pressable>
       ) : null}
       {onPalette ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Open question palette" onPress={onPalette} style={[styles.chip, { borderColor: colors.border, borderRadius: radius.sm }]}>
-          <Text style={[typography.callout, { color: colors.text }]}>Questions</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Open question palette, ${answered} of ${total} answered`}
+          onPress={onPalette}
+          style={[pill, styles.inline, { borderColor: colors.borderStrong }]}>
+          <Icon name="grid-outline" size={16} color="text" />
+          <Text style={[typography.callout, { color: colors.text, fontVariant: ['tabular-nums'] }]}>
+            {answered}/{total}
+          </Text>
         </Pressable>
       ) : null}
-      <Pressable accessibilityRole="button" onPress={onSubmit} style={[styles.chip, { backgroundColor: colors.primary, borderColor: colors.primary, borderRadius: radius.sm }]}>
-        <Text style={[typography.callout, { color: colors.onPrimary }]}>Submit</Text>
+      <Pressable accessibilityRole="button" onPress={onSubmit} style={[pill, { backgroundColor: colors.primarySoft, borderColor: colors.primarySoft }]}>
+        <Text style={[typography.callout, { color: colors.onPrimarySoft, fontWeight: '600' }]}>Submit</Text>
       </Pressable>
     </View>
   );
@@ -118,5 +132,6 @@ export function SectionTabs({ sections, active, onSelect }: { sections: { name: 
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  chip: { minHeight: 44, paddingHorizontal: 10, justifyContent: 'center', borderWidth: 1 },
+  chip: { minHeight: 44, justifyContent: 'center', borderWidth: 1 },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 });
