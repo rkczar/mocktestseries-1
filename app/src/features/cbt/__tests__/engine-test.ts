@@ -207,6 +207,33 @@ test('STALE: the server already has a newer edit → accept server state and kee
   e.dispose();
 });
 
+test('a poisoned future lastSeq from the server (fast web clock) is capped, not adopted', async () => {
+  const server = new FakeServer();
+  server.saved.set('q1', { questionId: 'q1', selected: 'D', marked: false, seq: serverTime() + 30 * MIN, clientTs: '' });
+  const e = makeEngine(server, makeKV());
+  await e.open();
+  e.setAnswer('q2', { selected: 'A' });
+  await tick(500);
+  await tick(0);
+  const sent = server.saveCalls.flat().find((c) => c.questionId === 'q2');
+  expect(sent).toBeDefined();
+  expect(sent!.seq).toBeLessThanOrEqual(serverTime() + 2 * MIN);
+  e.dispose();
+});
+
+test('a web save from a clock 90 s fast is outranked by the next app edit of the same question', async () => {
+  const server = new FakeServer();
+  server.saved.set('q1', { questionId: 'q1', selected: 'A', marked: false, seq: serverTime() + 90_000, clientTs: '' });
+  const e = makeEngine(server, makeKV());
+  await e.open();
+  e.setAnswer('q1', { selected: 'D' });
+  await tick(500);
+  await tick(0);
+  expect(e.getSnapshot().staleCount).toBe(0);
+  expect(server.saved.get('q1')?.selected).toBe('D');
+  e.dispose();
+});
+
 test('network failures back off exponentially and never drop the answer', async () => {
   const server = new FakeServer();
   const e = makeEngine(server, makeKV());

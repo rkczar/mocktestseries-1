@@ -13,7 +13,9 @@ const STORE_URL = Platform.select({
   default: 'market://details?id=in.mocktestseries.app',
 });
 
-function Blocking({ icon, title, message, action }: { icon: IconName; title: string; message: string; action?: { label: string; onPress: () => void } }) {
+type Action = { label: string; onPress: () => void };
+
+function Blocking({ icon, title, message, action, secondary }: { icon: IconName; title: string; message: string; action?: Action; secondary?: Action }) {
   const t = useTheme();
   useEffect(() => {
     void SplashScreen.hideAsync();
@@ -30,6 +32,7 @@ function Blocking({ icon, title, message, action }: { icon: IconName; title: str
         {message}
       </AppText>
       {action && <Button label={action.label} onPress={action.onPress} size="lg" />}
+      {secondary && <Button label={secondary.label} onPress={secondary.onPress} size="lg" variant="secondary" />}
     </View>
   );
 }
@@ -45,13 +48,14 @@ export function ForceUpdateScreen() {
   );
 }
 
-export function MaintenanceScreen({ message, onRetry }: { message: string | null; onRetry: () => void }) {
+export function MaintenanceScreen({ message, onRetry, onResumeTest }: { message: string | null; onRetry: () => void; onResumeTest?: () => void }) {
   return (
     <Blocking
       icon="construct-outline"
       title="Back shortly"
       message={message || "We're doing scheduled maintenance. Your progress is safe. Please try again in a few minutes."}
-      action={{ label: 'Try again', onPress: onRetry }}
+      action={onResumeTest ? { label: 'Resume your test', onPress: onResumeTest } : { label: 'Try again', onPress: onRetry }}
+      secondary={onResumeTest ? { label: 'Try again', onPress: onRetry } : undefined}
     />
   );
 }

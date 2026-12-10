@@ -197,7 +197,9 @@ export class CbtEngine {
     rec.title = res.title;
     rec.answerMode = res.answerMode;
     rec.deadlineAt = parseDeadline(res.deadlineAt);
-    rec.lastSeq = Math.max(rec.lastSeq, res.lastSeq ?? 0);
+    // Never adopt a seq far past server time (the server would refuse every later save as STALE_SEQ).
+    // 120 s = the server's FUTURE_SEQ_TOLERANCE_MS: anything it still treats as current we must outrank.
+    rec.lastSeq = Math.max(rec.lastSeq, Math.min(res.lastSeq ?? 0, Math.floor(this.clock.now()) + 120_000));
     if (res.status === 'IN_PROGRESS' && rec.phase === 'BLOCKED') {
       // Student reopened it here and the server accepted this device again.
       rec.phase = 'ACTIVE';
