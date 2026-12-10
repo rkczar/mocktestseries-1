@@ -455,6 +455,12 @@ export async function googleLogin(request: Request, idToken: string, device: Dev
     throw new MobileApiError("UNAUTHENTICATED", "Google sign-in could not be verified. Please try again.", 401);
   }
   const email = claims.email?.toLowerCase();
+  // Mobile-only: an unverified Google email never signs in or creates an account (the website path is unchanged).
+  if (claims.email_verified !== true) {
+    await recordMobileEvent("google_fail_install", device.installId);
+    await prisma.studentLoginAttempt.create({ data: { identifier: email ?? "unknown", ipAddress: ip, success: false, method: "GOOGLE" } });
+    throw new MobileApiError("GOOGLE_LINK_UNVERIFIED", "Your Google email address is not verified. Verify it with Google or sign in with your mobile number.", 409);
+  }
   let resolved: Awaited<ReturnType<typeof resolveGoogleStudent>>;
   try {
     resolved = await resolveGoogleStudent({

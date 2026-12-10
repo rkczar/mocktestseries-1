@@ -71,5 +71,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   experiments: { typedRoutes: true, reactCompiler: true },
   extra: {
     eas: easProjectId ? { projectId: easProjectId } : undefined,
+    // Google Sign-In on iOS needs the URL scheme baked into the build; the app hides the button without it.
+    googleIos: Boolean(iosUrlScheme),
   },
 });

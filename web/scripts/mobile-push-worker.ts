@@ -2,7 +2,10 @@
  * Mobile push worker (lib/mobile/push-triggers.ts#runPushWorker): Live CBT
  * reminders, held-result releases, premium access changes, scheduled
  * announcements, retries with backoff and Expo receipt polling. Idempotent
- * (unique studentId+eventKey). No-op unless MOBILE_PUSH_ENABLED=1.
+ * (unique studentId+eventKey). Queued pushes expire (reminder: at test start;
+ * others: 24 h) and are marked EXPIRED, never sent. No-op unless
+ * MOBILE_PUSH_ENABLED=1; a run while it is off clears the enable watermark so
+ * re-enabling never back-fills.
  * Cron source (NOT installed): ops/mobile-push/mocktestseries-mobile-push.cron
  *
  *   cd /var/www/mocktestseries-current && NODE_OPTIONS="--conditions=react-server" npx --no-install tsx scripts/mobile-push-worker.ts

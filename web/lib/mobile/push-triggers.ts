@@ -46,7 +46,11 @@ async function pushAnnouncement(announcementId: string): Promise<number> {
 
 export async function runPushWorker(now = new Date()) {
   const out = { announcements: 0, reminders: 0, results: 0, access: 0, dispatch: {} as Awaited<ReturnType<typeof dispatchDue>>, receipts: {} as Awaited<ReturnType<typeof checkReceipts>>, pruned: 0 };
-  if (!pushEnabled()) return { skipped: "MOBILE_PUSH_ENABLED is not 1" as const };
+  if (!pushEnabled()) {
+    // Clear the enable watermark so a later re-enable starts from that moment (no back-fill of the off period).
+    await prisma.setting.deleteMany({ where: { key: PUSH_WATERMARK_KEY } });
+    return { skipped: "MOBILE_PUSH_ENABLED is not 1" as const };
+  }
   const mark = await prisma.setting.upsert({ where: { key: PUSH_WATERMARK_KEY }, update: {}, create: { key: PUSH_WATERMARK_KEY, value: now.toISOString() } });
   const enabledAt = new Date(String(mark.value));
   const since = new Date(Math.max(now.getTime() - LOOKBACK_MS, Number.isNaN(enabledAt.getTime()) ? now.getTime() : enabledAt.getTime()));

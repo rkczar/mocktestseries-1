@@ -1,4 +1,5 @@
 import type { ConfigResponse } from '@mts/api-contracts';
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 /**
@@ -17,7 +18,10 @@ function lib(): typeof import('@react-native-google-signin/google-signin') | nul
 
 export function googleAvailable(cfg: ConfigResponse | undefined): boolean {
   if (!cfg?.features.googleLogin || !cfg.googleClientIds.web) return false;
-  if (Platform.OS === 'ios' && !cfg.googleClientIds.ios) return false;
+  // Android needs its own OAuth client (package + SHA-1), else Google returns DEVELOPER_ERROR.
+  if (Platform.OS === 'android' && !cfg.googleClientIds.android) return false;
+  // iOS crashes on sign-in if this build lacks the URL scheme, whatever the server says.
+  if (Platform.OS === 'ios' && (!cfg.googleClientIds.ios || Constants.expoConfig?.extra?.googleIos !== true)) return false;
   return lib() !== null;
 }
 

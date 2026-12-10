@@ -24,7 +24,13 @@ Tests: `web/scripts/verify-mobile-api.ts` (Expo endpoint stubbed), `app/src/__te
 | `MOBILE_PUSH_ANNOUNCEMENT_HOOK=1` | Website hook: push on Admin → Announcements → Publish. Separate approval. |
 
 First worker run with push enabled stores `Setting mobile.push.enabledAt`; the 6 h lookback never reaches
-before it, so enabling does not back-fill old grants/results.
+before it, so enabling does not back-fill old grants/results. A worker run while `MOBILE_PUSH_ENABLED` is off
+deletes that watermark, so a later re-enable starts again from the new enable time. (Keep the cron installed
+while push is off, or delete the Setting by hand before re-enabling.)
+
+Expiry: a queued push is dropped (status `EXPIRED`, never sent, still listed in Alerts) once it is stale —
+a Live CBT reminder at the test start, everything else 24 h after it was queued. The same instant is sent
+to Expo as `expiration`, so Expo/FCM/APNs drop undelivered messages too.
 
 ## Enabling (owner steps, in order)
 1. EAS: `eas init` (projectId), upload the FCM V1 service-account key and the APNs key (`eas credentials`).

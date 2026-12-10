@@ -26,6 +26,7 @@ const RECEIPT_BATCH = 1000;
 const MAX_ATTEMPTS = 5;
 const LEASE_MS = 5 * 60_000;
 const RECEIPT_DELAY_MS = 15 * 60_000;
+const DEFAULT_TTL_MS = 24 * 3_600_000;
 const RETRYABLE = new Set(["MessageRateExceeded", "HTTP_429", "HTTP_5XX", "NETWORK"]);
 
 export const PUSH_CATEGORIES = ["examAnnouncements", "testReminders", "results", "premiumAccess"] as const;
@@ -162,6 +163,27 @@ function sendAllowed(): boolean {
   return false;
 }
 
+/**
+ * When a queued push stops being worth sending: a Live CBT reminder ("remind:<mockId>:<startMs>")
+ * at the test start, everything else 24 h after it was queued. Also sent to Expo as `expiration`.
+ */
+export function pushExpiry(r: { eventKey: string; createdAt: Date }): Date {
+  const start = r.eventKey.startsWith("remind:") ? Number(r.eventKey.split(":")[2]) : NaN;
+  return Number.isFinite(start) ? new Date(start) : new Date(r.createdAt.getTime() + DEFAULT_TTL_MS);
+}
+
+/** Marks queued rows past their expiry EXPIRED (never sent). Runs even while sends are refused. */
+async function expireStale(now: Date): Promise<number> {
+  const old = await prisma.mobilePushDelivery.updateMany({
+    where: { status: "PENDING", eventKey: { not: { startsWith: "remind:" } }, createdAt: { lte: new Date(now.getTime() - DEFAULT_TTL_MS) } },
+    data: { status: "EXPIRED", skipReason: "EXPIRED" },
+  });
+  const reminders = await prisma.mobilePushDelivery.findMany({ where: { status: "PENDING", eventKey: { startsWith: "remind:" } }, select: { id: true, eventKey: true, createdAt: true } });
+  const late = reminders.filter((r) => pushExpiry(r) <= now).map((r) => r.id);
+  const rem = late.length ? await prisma.mobilePushDelivery.updateMany({ where: { id: { in: late }, status: "PENDING" }, data: { status: "EXPIRED", skipReason: "EXPIRED" } }) : { count: 0 };
+  return old.count + rem.count;
+}
+
 const backoff = (attempts: number) => new Date(Date.now() + 60_000 * 2 ** Math.min(attempts, 6));
 
 /**
@@ -169,18 +191,26 @@ const backoff = (attempts: number) => new Date(Date.now() + 60_000 * 2 ** Math.m
  * concurrently: each row is claimed with a lease before any network call.
  */
 export async function dispatchDue(opts: { eventKeys?: string[]; limit?: number } = {}) {
-  const stats = { claimed: 0, sent: 0, skipped: 0, retry: 0, failed: 0, messages: 0 };
-  if (!pushEnabled() || !sendAllowed()) return stats; // rows stay PENDING until configured
+  const stats = { claimed: 0, sent: 0, skipped: 0, retry: 0, failed: 0, messages: 0, expired: 0 };
+  if (!pushEnabled()) return stats;
   const now = new Date();
+  stats.expired = await expireStale(now);
+  if (!sendAllowed()) return stats; // rows stay PENDING until configured (or until they expire)
   const lease = new Date(Date.now() + LEASE_MS); // this run's ownership mark
   const due = await prisma.mobilePushDelivery.findMany({
     where: { status: { in: ["PENDING", "SENDING"] }, nextAttemptAt: { lte: now }, ...(opts.eventKeys ? { eventKey: { in: opts.eventKeys } } : {}) },
     orderBy: { nextAttemptAt: "asc" },
     take: opts.limit ?? 1000,
-    select: { id: true, studentId: true, eventKey: true, category: true, title: true, body: true, link: true, attempts: true },
+    select: { id: true, studentId: true, eventKey: true, category: true, title: true, body: true, link: true, attempts: true, createdAt: true },
   });
   const rows: typeof due = [];
   for (const d of due) {
+    if (pushExpiry(d) <= now) {
+      // SENDING rows whose lease lapsed (crashed run) are not covered by expireStale.
+      const { count } = await prisma.mobilePushDelivery.updateMany({ where: { id: d.id, status: { in: ["PENDING", "SENDING"] }, nextAttemptAt: { lte: now } }, data: { status: "EXPIRED", skipReason: "EXPIRED" } });
+      stats.expired += count;
+      continue;
+    }
     const { count } = await prisma.mobilePushDelivery.updateMany({
       where: { id: d.id, status: { in: ["PENDING", "SENDING"] }, nextAttemptAt: { lte: now } },
       data: { status: "SENDING", nextAttemptAt: lease, attempts: { increment: 1 } },
@@ -216,7 +246,7 @@ export async function dispatchDue(opts: { eventKeys?: string[]; limit?: number }
         deliveryId: r.id,
         token: t.token,
         // notificationId = the Alerts item to mark read on tap: the announcement itself for "ann:<id>" events.
-        payload: { to: t.token, title: r.title, body: r.body, data: { link: r.link ?? "/notifications", notificationId: r.eventKey.startsWith("ann:") ? r.eventKey.slice(4) : r.id }, sound: "default", channelId: "default", priority: "high" },
+        payload: { to: t.token, title: r.title, body: r.body, data: { link: r.link ?? "/notifications", notificationId: r.eventKey.startsWith("ann:") ? r.eventKey.slice(4) : r.id }, sound: "default", channelId: "default", priority: "high", expiration: Math.floor(pushExpiry(r).getTime() / 1000) },
       });
     }
   }

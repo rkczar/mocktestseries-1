@@ -245,7 +245,7 @@ export interface NotificationsResponse { notifications: NotificationItem[]; unre
 /**
  * GET /notifications/preferences ; PUT /notifications/preferences {partial} → full object.
  * Push categories per student (server-side, enforced at send time). Alerts still list every item.
- * Push payload data: { link: app path to open on tap, deliveryId }.
+ * Push payload data: { link: app path to open on tap, notificationId (Alerts item marked read on tap) }.
  */
 export interface PushPreferences { examAnnouncements: boolean; testReminders: boolean; results: boolean; premiumAccess: boolean }
 /** POST /ai/explain {attemptId, questionId} — only after reveal; goes through the existing OpenRouter AI engine. */

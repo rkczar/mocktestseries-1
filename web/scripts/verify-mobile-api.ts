@@ -509,6 +509,29 @@ async function main() {
     check("google: bad signature → 401", badSig.status === 401 && badSig.body.error?.code === "UNAUTHENTICATED", badSig.body);
     const badAud = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-1`, email: okEmail, email_verified: true }, "someone-else.apps"), device: device(insG) } });
     check("google: wrong audience → 401", badAud.status === 401, badAud.body);
+    // Negative ID-token cases; a fresh install each so the per-install failure limit is never what answers.
+    const gTry = async (idToken: string) => call(R.google.POST, "POST", "/auth/google", { body: { idToken, device: device(install()) } });
+    const gBase = (claims: Json) => new SignJWT({ email: okEmail, email_verified: true, ...claims }).setProtectedHeader({ alg: "RS256", kid: "verify-kid" }).setSubject(`g-${RUN}-neg`).setIssuedAt();
+    const AUD = "verify-android.apps.googleusercontent.com";
+    const neg: [string, string][] = [
+      ["expired token", await gBase({}).setIssuer("https://accounts.google.com").setAudience(AUD).setIssuedAt(Math.floor(Date.now() / 1000) - 7200).setExpirationTime(Math.floor(Date.now() / 1000) - 3600).sign(good.privateKey)],
+      ["wrong iss", await gBase({}).setIssuer("https://evil.example").setAudience(AUD).setExpirationTime("5m").sign(good.privateKey)],
+      ["wrong aud", await gBase({}).setIssuer("https://accounts.google.com").setAudience("other-client.apps.googleusercontent.com").setExpirationTime("5m").sign(good.privateKey)],
+      ["wrong azp", await gBase({ azp: "attacker-client.apps.googleusercontent.com" }).setIssuer("https://accounts.google.com").setAudience(AUD).setExpirationTime("5m").sign(good.privateKey)],
+      ["HS256", await new SignJWT({ email: okEmail, email_verified: true }).setProtectedHeader({ alg: "HS256", kid: "verify-kid" }).setSubject(`g-${RUN}-neg`).setIssuer("https://accounts.google.com").setAudience(AUD).setIssuedAt().setExpirationTime("5m").sign(new TextEncoder().encode("x".repeat(32)))],
+      ["alg none", [Buffer.from(JSON.stringify({ alg: "none", kid: "verify-kid" })).toString("base64url"), Buffer.from(JSON.stringify({ sub: `g-${RUN}-neg`, iss: "https://accounts.google.com", aud: AUD, exp: Math.floor(Date.now() / 1000) + 300, email: okEmail, email_verified: true })).toString("base64url"), ""].join(".")],
+    ];
+    for (const [name, tok] of neg) {
+      const r = await gTry(tok);
+      check(`google: ${name} → 401 UNAUTHENTICATED`, r.status === 401 && r.body.error?.code === "UNAUTHENTICATED", r.body);
+    }
+    const azpOk = await gTry(await gBase({ azp: "verify-web.apps.googleusercontent.com", email: `verify-azp-${RUN}@example.test` }).setSubject(`g-${RUN}-azp`).setIssuer("https://accounts.google.com").setAudience(AUD).setExpirationTime("5m").sign(good.privateKey));
+    if (azpOk.body.student?.id) createdStudents.push(azpOk.body.student.id);
+    check("google: azp = our web client id → accepted", azpOk.status === 200, azpOk.body);
+    const unvEmail = `verify-nv-${RUN}@example.test`;
+    const notVerified = await gTry(await gBase({ email: unvEmail, email_verified: false }).setSubject(`g-${RUN}-nv`).setIssuer("https://accounts.google.com").setAudience(AUD).setExpirationTime("5m").sign(good.privateKey));
+    check("google: email_verified=false → 409 GOOGLE_LINK_UNVERIFIED, no account created", notVerified.status === 409 && notVerified.body.error?.code === "GOOGLE_LINK_UNVERIFIED" && (await prisma.student.count({ where: { email: unvEmail } })) === 0, notVerified.body);
+
     const unverifiedEmail = `verify-u-${RUN}@example.test`;
     const holder = await prisma.student.create({ data: { studentId: `VFY${RUN}${Math.floor(Math.random() * 1000)}`, name: "Verify Holder", email: unverifiedEmail, authProvider: "CREDENTIALS" } });
     createdStudents.push(holder.id);
@@ -623,10 +646,30 @@ async function main() {
         await push.dispatchDue();
         check("push after EXPO_ACCESS_TOKEN set: pending row sent", (await prisma.mobilePushDelivery.findUnique({ where: { id: dNoAuth!.id } }))?.status === "SENT" && sent.length === 2);
 
+        // Expiry: stale queued pushes are EXPIRED, never sent; messages carry Expo `expiration`.
+        const remindAt = Date.now() + 20 * 60_000;
+        const sentE = sent.length;
+        await push.enqueuePush([{ studentId: sid, eventKey: `remind:v${RUN}:${remindAt}`, category: "testReminders", title: "t", body: "b" }]);
+        const expMsg = sent.slice(sentE).flatMap((x) => x.body)[0];
+        check("push expiration: reminder message expires at the test start (Expo `expiration`)", expMsg?.expiration === Math.floor(remindAt / 1000), expMsg);
+        await prisma.mobilePushDelivery.createMany({
+          data: [
+            { studentId: sid, eventKey: `remind:v${RUN}old:${Date.now() - 60_000}`, category: "testReminders", title: "late", body: "b" },
+            { studentId: sid, eventKey: `v:${RUN}:stale`, category: "premiumAccess", title: "stale", body: "b", createdAt: new Date(Date.now() - 25 * 3_600_000) },
+            { studentId: sid, eventKey: `v:${RUN}:stale-lease`, category: "results", title: "stale", body: "b", status: "SENDING", nextAttemptAt: new Date(Date.now() - 1000), createdAt: new Date(Date.now() - 25 * 3_600_000) },
+          ],
+        });
+        const sentX = sent.length;
+        const dx = await push.dispatchDue();
+        const expRows = await prisma.mobilePushDelivery.findMany({ where: { studentId: sid, OR: [{ eventKey: { startsWith: `remind:v${RUN}old:` } }, { eventKey: { in: [`v:${RUN}:stale`, `v:${RUN}:stale-lease`] } }] }, select: { status: true } });
+        check("push expiry: reminder after test start + 24 h-old items (incl. a lapsed SENDING lease) → EXPIRED, nothing sent",
+          sent.length === sentX && dx.expired === 3 && expRows.length === 3 && expRows.every((r) => r.status === "EXPIRED"), { dx, expRows });
+
         // Preference filtering at send time (results is OFF for this student).
+        const sentPref = sent.length;
         await push.enqueuePush([{ studentId: sid, eventKey: `v:${RUN}:result`, category: "results", title: "Result published", body: "Your result is out.", link: "/results/x" }]);
         const dr = await prisma.mobilePushDelivery.findFirst({ where: { studentId: sid, eventKey: `v:${RUN}:result` } });
-        check("push prefs enforced: results OFF → SKIPPED PREFERENCE_OFF, no request", dr?.status === "SKIPPED" && dr.skipReason === "PREFERENCE_OFF" && sent.length === 2, dr);
+        check("push prefs enforced: results OFF → SKIPPED PREFERENCE_OFF, no request", dr?.status === "SKIPPED" && dr.skipReason === "PREFERENCE_OFF" && sent.length === sentPref, dr);
 
         // Website announcement hook: its own flag (MOBILE_PUSH_ANNOUNCEMENT_HOOK), default off.
         annId = (await prisma.announcement.create({ data: { title: `Verify ann ${RUN}`, message: "Verify announcement", status: "PUBLISHED", audience: "ALL_STUDENTS" } })).id;
@@ -712,6 +755,17 @@ async function main() {
         const p3 = await otpLogin(insP, p.digits);
         const asP3 = { token: p3.body.tokens.accessToken as string, installId: insP };
         await call(R.push.POST as Handler, "POST", "/push-tokens", { ...asP3, body: { token: t1, platform: "android", installId: insP } });
+        // Watermark: a run with push OFF clears it; the next enabled run sets it to that moment.
+        await prisma.setting.upsert({ where: { key: PUSH_WATERMARK_KEY }, update: { value: "2020-01-01T00:00:00.000Z" }, create: { key: PUSH_WATERMARK_KEY, value: "2020-01-01T00:00:00.000Z" } });
+        delete process.env.MOBILE_PUSH_ENABLED;
+        const wOff = await runPushWorker();
+        const markOff = await prisma.setting.findUnique({ where: { key: PUSH_WATERMARK_KEY } });
+        process.env.MOBILE_PUSH_ENABLED = "1";
+        const beforeOn = Date.now();
+        await runPushWorker();
+        const markOn = await prisma.setting.findUnique({ where: { key: PUSH_WATERMARK_KEY } });
+        check("watermark: worker with push OFF clears it; re-enable starts from the new enable time", "skipped" in wOff && markOff === null && new Date(String(markOn?.value)).getTime() >= beforeOn - 1000, { wOff, markOff, markOn });
+
         const entOld = await prisma.studentEntitlement.create({ data: { studentId: sid, productId: PRODUCT, source: "ADMIN_GRANT", status: "ACTIVE", startsAt: new Date(), createdAt: new Date(Date.now() - 60_000) } });
         await prisma.setting.upsert({ where: { key: PUSH_WATERMARK_KEY }, update: { value: new Date(Date.now() - 30_000).toISOString() }, create: { key: PUSH_WATERMARK_KEY, value: new Date(Date.now() - 30_000).toISOString() } });
         const entRow = await prisma.studentEntitlement.create({ data: { studentId: sid, productId: PRODUCT, source: "ADMIN_GRANT", status: "ACTIVE", startsAt: new Date() } });

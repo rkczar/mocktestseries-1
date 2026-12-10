@@ -47,3 +47,9 @@ Reports: `/root/mts-evidence/mobile-dev/qa*/`. Status: OPEN, FIXED (awaiting ind
 | QA16 | P3 | Queued pushes never expire (late reminders) · watermark not reset on re-enable · scheduled announcements under main flag only · contract comment deliveryId vs notificationId · token re-bind 403 can lock out a real account on the same phone | OPEN (fix before enabling push) |
 | DEV-1 | — | Real-device sleep/resume timer test (Android + iOS, screen off 10+ min, online and offline) | WAITING for devices |
 | QA3-8/9/10 | P3 | Accepted in QA3 | OPEN (accepted) |
+| GA-1 | P1 | Android showed "Continue with Google" with no Android OAuth client (DEVELOPER_ERROR) — google.ts:19 | FIXED (requires googleClientIds.android) — QA17 PASS |
+| GA-2 | P1 | iOS button shown when the build lacks the URL scheme → crash on tap | FIXED (build-time `extra.googleIos` gate) — QA17 PASS |
+| GA-3 | P2 | azp check added; mobile refuses email_verified=false (409 GOOGLE_LINK_UNVERIFIED, no account; website path unchanged); 8 negative verify checks (195/195). Still open: no nonce (token replay ≤1 h), native errors shown generically | FIXED except nonce — QA17 PASS |
+| GA-4 | — | App Store 4.8: Google on iOS needs Sign in with Apple. Recommendation: iOS ships OTP-only (no iOS client id → button hidden) | OWNER DECISION |
+| QA16 P3 ×2 | P3 | Late reminders · re-enable back-fill (push blockers) | FIXED — QA17 PASS |
+| QA17 | P3 | 9 notes: worker deletes the watermark on every cron run while off · stale SENDING rows expire only once the token is set · no verify for expiry while the token is unset · expired items look normal in Alerts · no app test for the 409 message · iOS Google flag from app config (an OTA with other config could show the button) · nonce (GA-3) · review contrast test misses some pairs · SCREEN-CHANGES wording | OPEN |
