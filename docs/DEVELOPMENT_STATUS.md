@@ -10,7 +10,7 @@ Each area is scored on 5 gates, 20 % each:
 4. **Independent QA**: an agent that did not write it reviewed it
 5. **Real device**: checked on an Android and an iOS phone
 
-Overall = the average of the 11 areas. "Production-ready" is a separate gate. It needs the prod migration, the website deploy of `/api/mobile/v1`, DNS, a store build and store review. **No area is production-ready yet.**
+Overall = the average of the 11 areas. "Production-ready" is a separate gate. Done: prod migration + `/api/mobile/v1` live (b9614e9 06:10, 0c91284 15:11 on 2026-12-11). Still needed: a production-API store build, store review, real-device verification. **No area is production-ready yet.**
 Gate 4 is counted only where a QA report covers that area. Gate 4 counts only a QA PASS. B, C, E, G were audited by QA10 (/root/mts-evidence/mobile-dev/qa10); H is still unaudited.
 
 | Area | 1 Impl | 2 Integ | 3 Tests | 4 QA | 5 Device | Score |
@@ -27,7 +27,7 @@ Gate 4 is counted only where a QA report covers that area. Gate 4 counts only a 
 | OTA updates (channels, exam-safe, gated script) | ✓ | n/a (counted ✓) | ✓ | ✓ (QA3, QA4, QA5) | ✗ | 80 % |
 | Stitch design, 4 themes, contrast | ✓ | n/a (counted ✓) | ✓ (theme, palette tests) | ✓ (QA3) | ✗ | 80 % |
 
-**Overall: 74 %** (810 ÷ 11 areas; 10 of 11 areas QA-approved; 2026-12-11) (average of the 11 rows above). Production-ready: 0 %.
+**Overall: 74 %** (810 ÷ 11 areas; 10 of 11 areas QA-approved; 2026-12-11) (average of the 11 rows above). Production-ready: server side live (0c91284); app not released (preview APKs only). Parity: docs/PARITY_MATRIX.md (33 implemented / 9 partial / 3 missing).
 
 2026-12-10 AUTH-SHARED committed 92b4c41: website and app OTP/Google sign-in run one shared sequence, `web/lib/student-signin.ts`.
 
@@ -72,10 +72,10 @@ Status words: DONE = implemented + automated tests + independent QA; PARTIAL; TO
 | Q9 | Admin App status (Android/iOS installs, active, versions, last sync, below-min) | DONE + QA29 (build no. + app errors not collected by app yet) | Device check |
 | Q10 | App ops: maintenance, min version/force update, announcements | PARTIAL: min/latest version form; maintenance + announcements reuse website Platform Controls/Announcements | App-only maintenance message? (owner rule: reuse website) |
 | Q11 | Push composer + audience + delivery log (sending OFF) | DONE + QA29 (gates, dedupe, audit) | Enable only with owner approval + creds |
-| Q12 | Parity matrix | PARTIAL: /root/mts-evidence/mobile-dev/parity/02-FEATURE-MATRIX.md | Refresh into Website/Android/iOS/Required-work table |
+| Q12 | Parity matrix | DONE: docs/PARITY_MATRIX.md (45 rows) | Keep updated per release |
 | Q13 | Tests tabs admin order/visibility + Results tab | DONE + QA28 (mobile.app.navigation → /config; admin section) | Device check |
 | Q14 | Bottom nav admin management | DONE + QA28 (Home/Tests/Profile locked on; Performance optional; labels) | Device check (QA28-P2-4); live preview of unsaved edits (QA28-P2-3) |
 | Q15 | Home header bell + badge; remove Alerts tab | DONE + QA28 (Notifications = stack screen, same /notifications route) | Device check |
 | Q16 | Android preview APK | DONE once (5cf7ec83, staging API) | New build after native/asset changes (Q4) |
 | Q17 | iOS build readiness | TODO (no Apple account/creds) | Owner: Apple Developer account |
-| Q18 | Evidence QA report per feature | ongoing (QA25–27) | Consolidated per-feature status table |
+| Q18 | Per-feature status (Implemented / Tested / Prod / Device) | DONE in PARITY_MATRIX.md | Device column all No until phone tests |
