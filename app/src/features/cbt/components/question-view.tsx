@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { RichHtml, richHtmlToText } from '@/components/rich-html';
@@ -25,9 +25,11 @@ interface Props {
   disabled: boolean;
   onSelect: (label: string) => void;
   onToggleLabel: (labels: string[]) => void;
+  /** Question tools row (difficulty, Save, Report), like the web player header. */
+  actions?: ReactNode;
 }
 
-export function QuestionView({ question, number, total, saved, answer, lang, practice, committed, reveal, disabled, onSelect, onToggleLabel }: Props) {
+export function QuestionView({ question, number, total, saved, answer, lang, practice, committed, reveal, disabled, onSelect, onToggleLabel, actions }: Props) {
   const theme = useTheme();
   const { colors, spacing, radius, typography, layout } = theme;
   const multi = question.questionType === 'MULTIPLE_CORRECT';
@@ -66,6 +68,7 @@ export function QuestionView({ question, number, total, saved, answer, lang, pra
       <Text style={[typography.caption, { color: colors.textMuted }]}>
         {multi ? 'One or more correct' : question.questionType === 'MATCH_THE_FOLLOWING' ? 'Match the following' : 'Single correct'}
       </Text>
+      {actions}
 
       {withdrawn ? (
         <View style={[styles.note, { backgroundColor: colors.warningSoft, borderColor: colors.warning, borderRadius: radius.md }]} accessibilityRole="alert">

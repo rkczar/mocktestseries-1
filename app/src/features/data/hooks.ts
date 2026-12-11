@@ -1,6 +1,6 @@
 /** Typed React Query hooks over the mobile API v1 contract. */
 import type {
-  AttemptsResponse, ConfigResponse, EnrollResponse, DashboardResponse, DevicesResponse, EntitlementsResponse, ExamsResponse, LeaderboardResponse,
+  AttemptsResponse, ConfigResponseV2, EnrollResponse, DashboardResponseV2, PaymentHistoryResponse, StartTrialResponse, DevicesResponse, EntitlementsResponse, ExamsResponse, LeaderboardResponse,
   MeResponse, NotificationsResponse, PlansResponse, PushPreferences, ResultResponse, ReviewResponse, TestDetailResponse, TestKind, TestsResponse,
 } from '@mts/api-contracts';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,7 +8,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { apiFetch } from '@/lib/api';
 
 export const useConfig = () =>
-  useQuery({ queryKey: ['config'], queryFn: ({ signal }) => apiFetch<ConfigResponse>('/config', { auth: false, signal }), staleTime: 5 * 60_000 });
+  useQuery({ queryKey: ['config'], queryFn: ({ signal }) => apiFetch<ConfigResponseV2>('/config', { auth: false, signal }), staleTime: 5 * 60_000 });
 
 export const useMe = (enabled = true) => useQuery({ queryKey: ['me'], queryFn: ({ signal }) => apiFetch<MeResponse>('/me', { signal }), enabled });
 
@@ -30,7 +30,7 @@ const qs = (o: Record<string, string | null | undefined>) => {
 
 /** `enabled` = false until the exam list has loaded, so a cold start fetches once (with the real examId), not twice. */
 export const useDashboard = (examId: string | null, enabled = true) =>
-  useQuery({ queryKey: ['dashboard', examId], queryFn: ({ signal }) => apiFetch<DashboardResponse>(`/dashboard${qs({ examId })}`, { signal }), enabled });
+  useQuery({ queryKey: ['dashboard', examId], queryFn: ({ signal }) => apiFetch<DashboardResponseV2>(`/dashboard${qs({ examId })}`, { signal }), enabled });
 
 export const useTests = (examId: string | null, kind: TestKind) =>
   useQuery({ queryKey: ['tests', examId, kind], queryFn: ({ signal }) => apiFetch<TestsResponse>(`/tests${qs({ examId, kind })}`, { signal }), enabled: !!examId });
@@ -122,3 +122,35 @@ export function useEnrollLiveTest(id: string) {
     onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ['test', 'LIVE', id] }), qc.invalidateQueries({ queryKey: ['tests'] })]),
   });
 }
+
+/** Website unenrollExamAction: leave an exam (server returns the refreshed list). */
+export function useUnenrollExam() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (examId: string) => apiFetch<ExamsResponse>(`/exams/${encodeURIComponent(examId)}/enroll`, { method: 'DELETE' }),
+    onSuccess: (list) => {
+      qc.setQueryData(['exams'], list);
+      for (const k of ['dashboard', 'tests', 'attempts', 'entitlements']) qc.invalidateQueries({ queryKey: [k] });
+    },
+  });
+}
+
+/** Website dismissAnnouncementAction: hide an announcement for this student only. */
+export function useDismissNotification() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch<NotificationsResponse>('/notifications/dismiss', { method: 'POST', body: { id } }),
+    onSuccess: (list) => qc.setQueryData(['notifications'], list),
+  });
+}
+
+/** Website startTrialAction: starts the per-exam free trial (all eligibility rules enforced server-side). */
+export function useStartTrial() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (examId: string | null) => apiFetch<StartTrialResponse>('/entitlements/trial', { method: 'POST', body: examId ? { examId } : {} }),
+    onSuccess: () => Promise.all(['entitlements', 'dashboard', 'tests'].map((k) => qc.invalidateQueries({ queryKey: [k] }))),
+  });
+}
+
+export const usePaymentHistory = () => useQuery({ queryKey: ['payments'], queryFn: ({ signal }) => apiFetch<PaymentHistoryResponse>('/payments', { signal }) });

@@ -460,23 +460,33 @@ export async function createCheckoutOrder(
 // Fulfilment (the one place access is granted for a paid order)
 // ---------------------------------------------------------------------------
 
-async function grantEntitlementTx(tx: Prisma.TransactionClient, orderId: string, source: EntitlementSource, now: Date) {
-  const existing = await tx.studentEntitlement.findUnique({ where: { orderId } });
-  if (existing) return existing;
-  const order = await tx.paymentOrder.findUniqueOrThrow({ where: { id: orderId }, include: { product: true } });
+/**
+ * The paid-plan access window for a new purchase of `product` by `studentId`:
+ * extends from the current active expiry, plus the "Till Exam" floor. Shared
+ * by website (Razorpay) fulfilment and app store purchases (lib/mobile/store.ts).
+ */
+export async function purchaseAccessWindowTx(tx: Prisma.TransactionClient, studentId: string, product: Product, now: Date) {
   const current = await tx.studentEntitlement.findMany({
-    where: { studentId: order.studentId, productId: order.productId, status: EntitlementStatus.ACTIVE },
+    where: { studentId, productId: product.id, status: EntitlementStatus.ACTIVE },
     select: { expiresAt: true, startsAt: true },
   });
   const currentExpiry = current
     .filter((e) => e.startsAt <= now && e.expiresAt && e.expiresAt > now)
     .reduce<Date | null>((m, e) => (m && m > e.expiresAt! ? m : e.expiresAt), null);
-  const window = computeAccessWindow(order.product, now, currentExpiry);
+  const window = computeAccessWindow(product, now, currentExpiry);
   // "Till Exam" Premium plans (Admin → Payments → Free Access & Trial): access
   // runs at least until the end of the configured exam day (IST). A floor
   // only — it never shortens the product's own window.
-  const tillExam = await tillExamFloor(tx, order.product.id);
+  const tillExam = await tillExamFloor(tx, product.id);
   if (tillExam && window.expiresAt && window.expiresAt < tillExam) window.expiresAt = tillExam;
+  return window;
+}
+
+async function grantEntitlementTx(tx: Prisma.TransactionClient, orderId: string, source: EntitlementSource, now: Date) {
+  const existing = await tx.studentEntitlement.findUnique({ where: { orderId } });
+  if (existing) return existing;
+  const order = await tx.paymentOrder.findUniqueOrThrow({ where: { id: orderId }, include: { product: true } });
+  const window = await purchaseAccessWindowTx(tx, order.studentId, order.product, now);
   return tx.studentEntitlement.create({
     data: {
       studentId: order.studentId,

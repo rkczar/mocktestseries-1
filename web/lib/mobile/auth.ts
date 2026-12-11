@@ -14,7 +14,7 @@ import {
 } from "@/lib/student-devices";
 import { getAuthProviderConfig, isWhatsAppOtpAvailable } from "@/lib/auth-provider-config";
 import { assertPlatformOpen } from "@/lib/platform-controls";
-import { OtpError, requestOtp, WHATSAPP_UNAVAILABLE } from "@/lib/otp";
+import { OtpError, requestOtp, requestOtpOnWhatsApp, WHATSAPP_UNAVAILABLE } from "@/lib/otp";
 import { INDIAN_MOBILE_ERROR, parseIndianMobile } from "@/lib/indian-mobile";
 import { isMobileVerificationRequired } from "@/lib/mobile-verification";
 import { GoogleLinkUnverifiedError, isStudentAuthEligible } from "@/lib/student-lifecycle";
@@ -182,7 +182,7 @@ export async function authenticate(request: Request, opts: { allowUnverified?: b
       expiresAt: true,
       revokedAt: true,
       device: { select: { active: true, deviceHash: true } },
-      student: { select: { studentId: true, status: true, sessionsValidAfter: true, mobileVerifiedAt: true } },
+      student: { select: { studentId: true, status: true, mobileVerifiedAt: true } },
     },
   });
   const signedOut = (reason: string) => {
@@ -199,7 +199,8 @@ export async function authenticate(request: Request, opts: { allowUnverified?: b
   if (session.revokedAt) throw signedOut("SESSION_REVOKED");
   if (session.expiresAt.getTime() < now) throw signedOut("SESSION_EXPIRED");
   if (!session.device.active) throw signedOut("DEVICE_REVOKED");
-  if (session.student.sessionsValidAfter && session.createdAt < session.student.sessionsValidAfter) throw signedOut("LOGGED_OUT_ALL");
+  // A tracked session ends only by revocation (checkStudentToken on web): "log out all" revokes every
+  // session except the one it keeps, so a sessionsValidAfter check here would also end the kept one.
   const installId = installIdSchema.safeParse(request.headers.get("x-install-id") ?? "");
   if (!installId.success || (await mobileDeviceHash(installId.data)) !== session.device.deviceHash) throw signedOut("INSTALL_MISMATCH");
 
@@ -253,14 +254,13 @@ export async function refreshTokens(request: Request, refreshToken: string, inst
   const loadSession = (where: { tokenHash: string } | { id: string }) =>
     prisma.studentSession.findUnique({
       where,
-      include: { device: { select: { active: true, deviceHash: true } }, student: { select: { status: true, sessionsValidAfter: true } } },
+      include: { device: { select: { active: true, deviceHash: true } }, student: { select: { status: true } } },
     });
   type Loaded = NonNullable<Awaited<ReturnType<typeof loadSession>>>;
   const deadReason = (s: Loaded, now: number): string | null => {
     if (s.method !== MOBILE_SESSION_METHOD) return "NOT_MOBILE";
     if (s.device.deviceHash !== installHash) return "INSTALL_MISMATCH";
     if (s.revokedAt || s.expiresAt.getTime() < now || !s.device.active) return "DEAD";
-    if (s.student.sessionsValidAfter && s.createdAt < s.student.sessionsValidAfter) return "LOGGED_OUT_ALL";
     return null;
   };
   const revokeForReuse = (studentId: string, sessionId: string) =>
@@ -350,7 +350,12 @@ export const OTP_RESEND_SECONDS = 60;
  * flows. Sign-up gates and the name are checked here, before any code exists;
  * whether the number has an account is only revealed after the OTP is proven.
  */
-export async function sendLoginOtp(request: Request, body: { mobile: string; device: DeviceInfo; purpose?: "login" | "register"; name?: string }) {
+export async function sendLoginOtp(
+  request: Request,
+  body: { mobile: string; device: DeviceInfo; purpose?: "login" | "register"; name?: string },
+  /** WHATSAPP = the website's "Get OTP on WhatsApp" (send*OtpWhatsAppAction): same gates, re-delivers the pending code. */
+  channel: "SMS" | "WHATSAPP" = "SMS"
+) {
   const parsed = parseIndianMobile(body.mobile);
   if (!parsed) throw new MobileApiError("VALIDATION", INDIAN_MOBILE_ERROR, 400);
   const register = body.purpose === "register";
@@ -361,9 +366,11 @@ export async function sendLoginOtp(request: Request, body: { mobile: string; dev
   } else if (!config.otpEnabled) throw toMobileError(new StudentSignInError("OTP_DISABLED"));
   await assertPlatformOpen(register ? "registrations" : "login");
   await assertMobileLimit("otp_send_install", body.device.installId);
-  await requestOtp(parsed.e164, register ? OtpPurpose.REGISTER : OtpPurpose.LOGIN, requestIp(request));
+  const purpose = register ? OtpPurpose.REGISTER : OtpPurpose.LOGIN;
+  if (channel === "WHATSAPP") await requestOtpOnWhatsApp(parsed.e164, purpose, requestIp(request));
+  else await requestOtp(parsed.e164, purpose, requestIp(request));
   await recordMobileEvent("otp_send_install", body.device.installId);
-  return { sent: true as const, resendAfterSeconds: OTP_RESEND_SECONDS, channel: "SMS" as const };
+  return { sent: true as const, resendAfterSeconds: OTP_RESEND_SECONDS, channel };
 }
 
 /** StudentSignInError → the app's error codes/messages (the website answers with the same codes, lib/auth-student.ts). */

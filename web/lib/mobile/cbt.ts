@@ -36,11 +36,12 @@ import { TestEngineError, logEngine, SLOW_OP_MS } from "@/lib/test-engine-log";
 import { toPlayerQuestions, hindiView, type SerializedPlayerQuestion } from "@/lib/test-player-data";
 import { explanationView, matchView, richQuestionView } from "@/lib/rich-content";
 import { snapshotCorrectLabels, snapshotQuestionType } from "@/lib/question-types";
-import { getOwnedAttempt, isAttemptAnswerKeyHeld } from "@/lib/student-data";
+import { getOwnedAttempt, getSavedQuestionIdSet, isAttemptAnswerKeyHeld } from "@/lib/student-data";
 import { getAttemptContentAccess, getAttemptReviewAccess } from "@/lib/payments/access";
 import { isMockResultReleased, mockResultReleaseInstant } from "@/lib/mock-test-schedule";
 import { attemptTitle } from "@/lib/attempt-title";
 import { getAttemptRanking } from "@/lib/leaderboard";
+import { getAttemptPerformance, type TopicRow } from "@/lib/attempt-performance";
 import type { ExplanationView } from "@/lib/rich-content-types";
 import { MobileApiError, accessErrorCode } from "@/lib/mobile/http";
 import type { MobileStudent } from "@/lib/mobile/auth";
@@ -169,6 +170,8 @@ function toCbtQuestion(q: SerializedPlayerQuestion, index: number): CbtQuestion 
     selected: q.selectedOptionLabel,
     ...(q.selectedLabels ? { selectedLabels: q.selectedLabels } : {}),
     marked: q.markForReview,
+    difficulty: q.difficulty,
+    saved: q.saved,
     reveal,
   };
 }
@@ -201,7 +204,8 @@ export async function getAttempt(student: MobileStudent, attemptId: string): Pro
   if (!access.allowed) throw new MobileApiError(accessErrorCode(access), "You no longer have access to this test.", 403);
   await assertDevice(attempt.id, student);
   const instantMode = attempt.answerMode === AttemptAnswerMode.INSTANT;
-  const questions = toPlayerQuestions(attempt.questions, { instantMode }).map(toCbtQuestion);
+  const savedIds = await getSavedQuestionIdSet(student.id, attempt.questions.map((q) => q.questionId));
+  const questions = toPlayerQuestions(attempt.questions, { instantMode, savedIds }).map(toCbtQuestion);
   return { ...base, questions };
 }
 
@@ -404,31 +408,12 @@ export async function getResult(student: MobileStudent, attemptId: string): Prom
   const ranking = await getAttemptRanking(attempt, { pageSize: 3 });
   const self = ranking?.board?.self ?? null;
 
-  // Subject / topic breakdown from the frozen Answer.isCorrect (taxonomy labels from the live question), like the web.
-  const meta = await prisma.question.findMany({
-    where: { id: { in: attempt.questions.map((q) => q.questionId) } },
-    select: { id: true, subject: { select: { name: true } }, topic: { select: { name: true } } },
-  });
-  const metaById = new Map(meta.map((m) => [m.id, m]));
-  const subjects = new Map<string, { name: string; correct: number; incorrect: number; unattempted: number }>();
-  const topics = new Map<string, { correct: number; attempted: number }>();
-  for (const q of attempt.questions) {
-    if ((q.questionSnapshot as { withdrawn?: boolean } | null)?.withdrawn) continue;
-    const m = metaById.get(q.questionId);
-    const name = m?.subject?.name ?? "Uncategorized";
-    const row = subjects.get(name) ?? { name, correct: 0, incorrect: 0, unattempted: 0 };
-    const attempted = q.answer?.selectedOptionLabel != null || (q.answer?.selectedLabels?.length ?? 0) > 0;
-    if (q.answer?.isCorrect === true) row.correct++;
-    else if (q.answer?.isCorrect === false) row.incorrect++;
-    else row.unattempted++;
-    subjects.set(name, row);
-    if (m?.topic?.name && attempted) {
-      const t = topics.get(m.topic.name) ?? { correct: 0, attempted: 0 };
-      t.attempted++;
-      if (q.answer?.isCorrect === true) t.correct++;
-      topics.set(m.topic.name, t);
-    }
-  }
+  // Same breakdown and rule as the web Result page (lib/attempt-performance.ts): full Mock Tests only.
+  const perf =
+    attempt.testType === TestType.FULL_MOCK && attempt.mockTestId
+      ? await getAttemptPerformance(attempt.questions)
+      : { subjects: [], strongTopics: [], needsImprovementTopics: [] };
+  const topicPct = (t: TopicRow) => ({ name: t.topicName, accuracyPercent: Math.round(t.accuracy * 100) });
   const correct = attempt.correctCount ?? 0;
   const incorrect = attempt.incorrectCount ?? 0;
   return {
@@ -449,12 +434,15 @@ export async function getResult(student: MobileStudent, attemptId: string): Prom
     accuracyPercent: pct(correct, correct + incorrect),
     timeTakenSeconds: attempt.timeTakenSeconds,
     rank: self ? { rank: self.rank, total: ranking!.board!.totalParticipants, percentile: self.percentile } : null,
-    subjects: [...subjects.values()].map((s) => ({ ...s, accuracyPercent: pct(s.correct, s.correct + s.incorrect) })),
-    weakTopics: [...topics.entries()]
-      .map(([name, t]) => ({ name, accuracyPercent: pct(t.correct, t.attempted) ?? 0 }))
-      .filter((t) => t.accuracyPercent < 50)
-      .sort((a, b) => a.accuracyPercent - b.accuracyPercent)
-      .slice(0, 5),
+    subjects: perf.subjects.map((x) => ({
+      name: x.subjectName,
+      correct: x.correct,
+      incorrect: x.incorrect,
+      unattempted: x.unanswered,
+      accuracyPercent: x.attempted > 0 ? Math.round(x.accuracy * 1000) / 10 : null,
+    })),
+    weakTopics: perf.needsImprovementTopics.map(topicPct),
+    strongTopics: perf.strongTopics.map(topicPct),
   };
 }
 
@@ -465,6 +453,7 @@ export async function getReview(student: MobileStudent, attemptId: string) {
   const reviewAccess = await getAttemptReviewAccess(student.id, attempt);
   if (!reviewAccess.allowed) throw new MobileApiError(accessErrorCode(reviewAccess), "Answer review for this test needs Premium access.", 403);
   if (resultHeld(attempt)) throw new MobileApiError("NOT_AVAILABLE", "Answer review isn't available yet.", 409);
+  const savedIds = await getSavedQuestionIdSet(student.id, attempt.questions.map((q) => q.questionId));
 
   const questions: ReviewQuestion[] = attempt.questions.map((tq, index) => {
     const snapshot = tq.questionSnapshot as unknown as QuestionSnapshot;
@@ -500,6 +489,8 @@ export async function getReview(student: MobileStudent, attemptId: string) {
       selected,
       ...(multi ? { selectedLabels } : {}),
       marked,
+      difficulty: typeof snapshot.difficulty === "string" ? snapshot.difficulty : "",
+      saved: savedIds.has(tq.questionId),
       correctLabel: snapshot.correctLabel ?? "",
       ...(multi ? { correctLabels: snapshotCorrectLabels(snapshot) } : {}),
       explanation: explanationText(explanation),

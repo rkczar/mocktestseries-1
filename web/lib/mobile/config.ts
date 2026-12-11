@@ -1,9 +1,10 @@
 import "server-only";
 import type { ConfigResponse } from "@mts/api-contracts";
 import { prisma } from "@/lib/prisma";
-import { getAuthProviderConfig } from "@/lib/auth-provider-config";
+import { getAuthProviderConfig, isWhatsAppOtpAvailable } from "@/lib/auth-provider-config";
 import { getEffectivePlatformControls, getPlatformControls, DEFAULT_MAINTENANCE_MESSAGE } from "@/lib/platform-controls";
 import { getSiteUrl } from "@/lib/site-url";
+import { configParityFields } from "@/lib/mobile/dashboard-parity";
 
 /**
  * Mobile app runtime config. Stored in Setting "mobile.app" (JSON, edited by
@@ -25,6 +26,7 @@ export interface MobileConfig {
   googleAndroidClientIds: string[];
   storeProducts: Record<string, { apple: string | null; google: string | null }>;
 }
+
 
 const CACHE_MS = 15_000;
 let cache: { at: number; value: MobileConfig } | null = null;
@@ -106,6 +108,7 @@ export async function buildConfigResponse(): Promise<ConfigResponse> {
   ]);
   const site = await getSiteUrl();
   const audiences = await allowedGoogleAudiences();
+  const parity = await configParityFields();
   // Lockdown is not maintenance: the website stays usable and the paused parts show in `features` (QA P1 #2).
   const maintenance = eff.maintenanceOn;
   return {
@@ -119,17 +122,25 @@ export async function buildConfigResponse(): Promise<ConfigResponse> {
       googleLogin: provider.google.enabled && audiences.length > 0 && eff.loginOpen,
       otpLogin: provider.otpEnabled && eff.loginOpen,
       otpSignUp: provider.registerEnabled && eff.registrationsOpen,
+      // askAi = old apps' single AI switch; new apps read aiExplanation / aiVariants.
       askAi: eff.aiOpen,
       storePurchases: storePurchasesEnabled() && eff.paymentsOpen,
       liveCbt: eff.testsOpen,
       passwordLogin: provider.passwordEnabled,
+      whatsappOtp: (await isWhatsAppOtpAvailable()),
+      aiExplanation: eff.aiOpen,
+      aiVariants: eff.aiOpen,
+      savedQuestions: true,
+      analytics: true,
+      leaderboard: true,
     },
     googleClientIds: {
       android: cfg.googleClientIds.android,
       ios: cfg.googleClientIds.ios,
       web: cfg.googleClientIds.web ?? (provider.google.clientId || null),
     },
-    supportEmail: process.env.SUPPORT_EMAIL?.trim() || null,
+    ...parity,
+    supportEmail: parity.supportEmail || process.env.SUPPORT_EMAIL?.trim() || null,
     privacyUrl: `${site}/privacy`,
     termsUrl: `${site}/terms`,
   };

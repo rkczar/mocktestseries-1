@@ -1,11 +1,11 @@
 import { mobileRoute, readJson } from "@/lib/mobile/http";
-import { askAiSchema } from "@/lib/mobile/schemas";
+import { aiExplainSchema } from "@/lib/mobile/ai-schemas";
 import { authenticate } from "@/lib/mobile/auth";
 import { askAi } from "@/lib/mobile/account";
 
-/** Only after an authorised reveal; same quota/rate limits and OpenRouter engine as the web Ask AI. */
+/** Only after an authorised reveal; same quota/rate limits and OpenRouter engine as the web Ask AI. App switch "aiExplanation" is checked after the website's gates. */
 export const POST = mobileRoute(async (request) => {
   const student = await authenticate(request);
-  const body = await readJson(request, askAiSchema);
-  return askAi(student, body.attemptId, body.questionId);
+  const body = await readJson(request, aiExplainSchema);
+  return askAi(student, body.attemptId, body.questionId, body.lang);
 });

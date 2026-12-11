@@ -14,6 +14,9 @@ Record each run as a screen recording + the result in `/root/mts-evidence/mobile
 | # | Case | Steps | Pass when |
 |---|---|---|---|
 | T1 | Sign in | OTP (staging tester number) → relaunch app | Still signed in; `/me` correct |
+| T1a | OTP edge cases | Wrong code; wait past expiry then enter the code; resend | Clear error; expired code refused; resend works |
+| T1b | Google | Sign in with Google (new account); cancel the Google sheet; sign out and back in; account that already exists on the website with a verified email | New: account created once. Cancel: back on login, no error. Returning/existing: same account as the website (same profile, results, Premium, exams), no duplicate |
+| T1c | Independence + sessions | Google unavailable/failed → OTP still works; leave the app 1 h → still signed in (refresh); Sign out → login screen | Both pass on Android **and** iOS |
 | T2 | Start + answer | Start a timed mock, answer 10, mark 2, clear 1 | Palette counts match; "All answers saved" |
 | T3 | Offline answering | Airplane mode 2 min, answer 5, back online | All 5 reach the server (check web review); none lost |
 | T4 | **Sleep timer (DEV-1)** | Lock the screen 10+ min **online**, then repeat **offline** | Timer equals the server time after unlock (±2 s online); offline shows "Time may be up…" only if past the deadline; never auto-submits early |

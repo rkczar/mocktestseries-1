@@ -30,11 +30,12 @@ import { SECTION_META, SECTION_ORDER } from "@/lib/homepage-sections";
 import type { Prisma } from "@prisma/client";
 
 const dbName = (process.env.DATABASE_URL ?? "").split("/").pop()?.split("?")[0] ?? "";
-if (!/flows/.test(dbName)) {
-  console.error("Refusing to run: DATABASE_URL is not a *flows* scratch database.");
+// mts_staging: the isolated staging database (STAGING_PLAN.md) gets the same synthetic data, never prod.
+if (!/flows/.test(dbName) && dbName !== "mts_staging") {
+  console.error("Refusing to run: DATABASE_URL is not a *flows* scratch database or mts_staging.");
   process.exit(2);
 }
-if (!process.env.STORAGE_DIR || process.env.STORAGE_DIR.startsWith("/var/www")) {
+if (!process.env.STORAGE_DIR || (process.env.STORAGE_DIR.startsWith("/var/www") && !(dbName === "mts_staging" && process.env.STORAGE_DIR === "/var/www/mts-staging-shared/storage"))) {
   console.error("Refusing to run: STORAGE_DIR must point at scratch storage.");
   process.exit(2);
 }

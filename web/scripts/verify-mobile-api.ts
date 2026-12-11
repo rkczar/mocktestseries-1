@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- verify script: loose JSON bodies, discarded clone fields */
 /**
  * MOBILE API v1 — end-to-end verification against the SYNTHETIC scratch DB.
  *
@@ -52,7 +53,7 @@ async function main() {
   const { prisma } = await import("@/lib/prisma");
   const { startMockTestAttempt, saveAnswer, submitAttempt } = await import("@/lib/test-attempt");
   const { getOwnedAttempt } = await import("@/lib/student-data");
-  const { revokeStudentDevice } = await import("@/lib/student-devices");
+  const { revokeStudentDevice, logoutAllStudentSessions } = await import("@/lib/student-devices");
   const { setGoogleKeySetForTests } = await import("@/lib/mobile/google");
   const { mobileDeviceHash } = await import("@/lib/mobile/auth");
   const { hashToken } = await import("@/lib/device-cookie");
@@ -232,7 +233,8 @@ async function main() {
       }
       {
         const { t0, sid } = await fresh();
-        await prisma.student.update({ where: { id: studentA }, data: { sessionsValidAfter: new Date(Date.now() + 1000) } });
+        // Real "log out all" (web parity: it revokes the sessions; sessionsValidAfter only cuts untracked web tokens).
+        await logoutAllStudentSessions(studentA, { studentId: studentA });
         const g = await refresh(t0.refreshToken);
         await prisma.student.update({ where: { id: studentA }, data: { sessionsValidAfter: null } });
         check("grace on a logged-out-all session → 401 + revoked", g.status === 401 && g.body.error?.code === "UNAUTHENTICATED" && !(await liveSession(sid)), g.body);

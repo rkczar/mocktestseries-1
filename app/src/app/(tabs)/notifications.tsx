@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, Button, EmptyState, ErrorState, SkeletonList } from '@/components/ui';
 import { openLink } from '@/features/app/deep-link';
-import { useMarkNotificationsRead, useNotifications } from '@/features/data/hooks';
+import { useDismissNotification, useMarkNotificationsRead, useNotifications } from '@/features/data/hooks';
 import { NotificationCard } from '@/features/notifications/notification-card';
 import { useTheme } from '@/theme';
 
@@ -13,6 +13,7 @@ export default function Notifications() {
   const insets = useSafeAreaInsets();
   const q = useNotifications();
   const mark = useMarkNotificationsRead();
+  const dismiss = useDismissNotification();
   const unread = q.data?.unread ?? 0;
   const pad = { paddingHorizontal: t.spacing.lg, width: '100%' as const, maxWidth: t.layout.maxContentWidth, alignSelf: 'center' as const };
 
@@ -49,6 +50,7 @@ export default function Notifications() {
       renderItem={({ item: n }) => (
         <View style={pad}>
           <NotificationCard n={n} onPress={() => onPress(n)} />
+          <Button label="Dismiss" variant="ghost" disabled={dismiss.isPending} onPress={() => dismiss.mutate(n.id)} style={{ borderWidth: 0, alignSelf: 'flex-end' }} />
         </View>
       )}
       ListEmptyComponent={

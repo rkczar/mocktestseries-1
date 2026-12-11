@@ -56,6 +56,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     'expo-secure-store',
+    // Store billing (Play Billing / StoreKit). Purchases are verified server-side; see src/features/purchases.
+    'expo-iap',
     ['expo-notifications', { color: BRAND, defaultChannel: 'default' }],
     ['@sentry/react-native', { organization: process.env.SENTRY_ORG, project: process.env.SENTRY_PROJECT }],
     // Google Sign-In's config plugin requires the iOS URL scheme; omitted until the client id exists.

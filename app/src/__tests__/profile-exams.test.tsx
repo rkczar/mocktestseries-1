@@ -78,7 +78,7 @@ describe('Profile', () => {
     route(false);
     await renderWithProviders(<Profile />);
     expect(await screen.findByText('help@example.in')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Help & support'));
+    await fireEvent.press(screen.getByText('Email support'));
     expect(Linking.openURL).toHaveBeenCalledWith(expect.stringMatching(/^mailto:help@example\.in\?subject=/));
     await fireEvent.press(screen.getByText('Privacy policy'));
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith('https://x/privacy');

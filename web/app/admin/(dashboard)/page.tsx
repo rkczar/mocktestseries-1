@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { StatCard } from "@/components/admin/stat-card";
 import { PlatformStatusStrip } from "@/components/admin/platform-status-strip";
 import { SystemClock } from "@/components/admin/system-clock";
+import { DashboardViewSwitch } from "@/components/admin/dashboard-view-switch";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { getStorageSnapshot, formatBytes } from "@/lib/storage-stats";
 import { formatInr } from "@/lib/payments/money";
@@ -627,6 +628,7 @@ export default async function AdminDashboardPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      <DashboardViewSwitch active="website" />
       <div>
         <h1 className="text-xl font-semibold text-[var(--color-foreground)]">Master Dashboard</h1>
         <p className="text-sm text-[var(--color-muted-foreground)]">

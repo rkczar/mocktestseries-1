@@ -185,7 +185,8 @@ describe('ForgotPassword', () => {
     mockApi({ passwordLogin: true }, happy);
     await renderWithProviders(<ForgotPassword />);
     await fireEvent.press(screen.getByTestId('reset-send'));
-    expect(api).not.toHaveBeenCalled();
+    // The screen reads /config (WhatsApp flag); nothing else may be called.
+    expect(api.mock.calls.filter((c) => c[0] !== '/config')).toHaveLength(0);
     await fireEvent.changeText(screen.getByTestId('identifier-input'), ' MTS-000123 ');
     await fireEvent.press(screen.getByTestId('reset-send'));
     await fireEvent.changeText(await screen.findByTestId('otp-input'), '654321');
@@ -205,7 +206,7 @@ describe('ForgotPassword', () => {
   it('wrong code shows friendly error; resend offers SMS and WhatsApp after the timer', async () => {
     jest.useFakeTimers();
     try {
-      mockApi({ passwordLogin: true }, (p) => (p === '/auth/password-reset/verify' ? err('OTP_INVALID') : happy(p)));
+      mockApi({ passwordLogin: true, whatsappOtp: true }, (p) => (p === '/auth/password-reset/verify' ? err('OTP_INVALID') : happy(p)));
       await renderWithProviders(<ForgotPassword />);
       await fireEvent.changeText(screen.getByTestId('identifier-input'), 'a@b.in');
       await fireEvent.press(screen.getByTestId('reset-send'));

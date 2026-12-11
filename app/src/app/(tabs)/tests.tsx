@@ -2,8 +2,9 @@ import type { TestKind } from '@mts/api-contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
 
-import { AppText, Button, Card, EmptyState, ErrorState, Grid, Screen, Segmented, SkeletonList } from '@/components/ui';
+import { AppText, Button, Card, EmptyState, ErrorState, Grid, Screen, SectionHeader, Segmented, SkeletonList } from '@/components/ui';
 import { useActiveExamId, useConfig, useExams, useTests } from '@/features/data/hooks';
+import { groupByYear } from '@/features/tests/pyq-years';
 import { TestCard } from '@/features/tests/test-card';
 import { useTheme } from '@/theme';
 
@@ -54,6 +55,18 @@ export default function Tests() {
         <ErrorState error={tests.error} onRetry={() => tests.refetch()} />
       ) : list.length === 0 ? (
         <EmptyState icon="document-text-outline" title="No tests here yet" message={kind === 'LIVE' ? 'Live CBTs will appear here when scheduled.' : 'New tests are added regularly. Pull to refresh.'} />
+      ) : kind === 'PYQ' ? (
+        // Year-wise, newest first (server order = web: year desc, then paper order).
+        groupByYear(list).map(([year, papers]) => (
+          <View key={year} style={{ gap: t.spacing.sm }}>
+            <SectionHeader title={year} />
+            <Grid>
+              {papers.map((x) => (
+                <TestCard key={`${x.kind}-${x.id}`} test={x} />
+              ))}
+            </Grid>
+          </View>
+        ))
       ) : (
         <Grid>
           {list.map((x) => (

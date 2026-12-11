@@ -1,5 +1,5 @@
 import type { ResultResponse, ReviewQuestion } from '@mts/api-contracts';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, screen } from '@testing-library/react-native';
 
 import Leaderboard from '@/app/leaderboard';
 import Result from '@/app/results/[attemptId]/index';
@@ -107,14 +107,17 @@ describe('Review', () => {
     q({ questionId: 'q3', index: 2, status: 'UNATTEMPTED' }),
     q({ questionId: 'q4', index: 3, status: 'WITHDRAWN' }),
   ];
-  const route = (opts: { locked?: boolean; askAi?: boolean; ai?: () => unknown } = {}) =>
+  const content = { concept: 'Alpha is right because **renin** rises.', optionAnalysis: { B: 'Beta is a distractor.' }, pointsToRemember: ['High yield: renin'], memoryTrick: 'RAAS', examinerTraps: ['Confusing A with B'], trapWords: ['always', 'never'], examinerVariation: 'Ask about B instead.' };
+  const route = (opts: { locked?: boolean; askAi?: boolean; features?: Record<string, boolean>; ai?: () => unknown; variants?: () => unknown } = {}) =>
     api.mockImplementation(async (path: string) => {
-      if (path === '/config') return config(opts.askAi ?? true) as never;
+      if (path === '/config') return { features: { ...config(opts.askAi ?? true).features, ...opts.features } } as never;
       if (path === '/attempts/a1/result') return result({ locked: !!opts.locked }) as never;
       if (path === '/attempts/a1/review') return { attemptId: 'a1', questions } as never;
       if (path === '/ai/explain') return opts.ai!() as never;
+      if (path === '/ai/variants') return opts.variants!() as never;
       throw new Error(`unexpected ${path}`);
     });
+  const next = () => fireEvent.press(screen.getByTestId('review-next'));
 
   it('held result: never requests the answer key', async () => {
     route({ locked: true });
@@ -123,57 +126,129 @@ describe('Review', () => {
     expect(api).not.toHaveBeenCalledWith('/attempts/a1/review', expect.anything());
   });
 
-  it('shows every question with status, marks correct and chosen options, and the explanation', async () => {
+  it('step through: status, correct and chosen options, and the explanation on each question', async () => {
     route();
     await renderWithProviders(<Review />);
     expect(await screen.findByText('Question q1')).toBeTruthy();
     expect(screen.getByText('Because alpha.')).toBeTruthy();
-    expect(screen.getByText('Not attempted')).toBeTruthy();
-    expect(screen.getByText('Withdrawn')).toBeTruthy();
     expect(screen.getAllByLabelText('Option A: Alpha, correct answer, your answer')).toHaveLength(1);
+    await next();
+    expect(await screen.findByText('Question q2')).toBeTruthy();
     expect(screen.getAllByLabelText('Option B: Beta, your answer')).toHaveLength(1);
+    await next();
+    expect(await screen.findByText('Not attempted')).toBeTruthy();
+    await next();
+    expect(await screen.findByText('Question q4')).toBeTruthy();
+    expect(screen.getAllByText('Withdrawn').length).toBeGreaterThan(0);
   });
 
-  it('filters by status', async () => {
+  it('Ask AI: posts attempt + question + language, shows the structured explanation and the usage line', async () => {
+    route({ ai: () => ({ answer: 'plain', remainingToday: 7, content, isStale: true }) });
+    await renderWithProviders(<Review />);
+    await screen.findByText('Question q1');
+    await next();
+    await screen.findByText('Question q2');
+    await fireEvent.press(screen.getByText('Ask AI'));
+    expect(await screen.findByText('Concept')).toBeTruthy();
+    expect(screen.getByText('Why the other options are wrong')).toBeTruthy();
+    expect(screen.getByText('Examiner traps')).toBeTruthy();
+    expect(screen.getByText('always, never')).toBeTruthy();
+    expect(screen.getByText('This question was updated after this explanation was generated — it may be outdated.')).toBeTruthy();
+    expect(screen.getByText('7 AI uses remaining today')).toBeTruthy();
+    expect(api).toHaveBeenCalledWith('/ai/explain', expect.objectContaining({ method: 'POST', body: { attemptId: 'a1', questionId: 'q2', lang: 'en' } }));
+  });
+
+  it('withdrawn question: no AI buttons', async () => {
+    mockParams = { attemptId: 'a1', q: '4' };
     route();
     await renderWithProviders(<Review />);
-    await screen.findByText('Question q1');
-    await fireEvent.press(screen.getByLabelText('Incorrect'));
-    await waitFor(() => expect(screen.queryByText('Question q1')).toBeNull());
-    expect(screen.getByText('Question q2')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText('Skipped'));
-    expect(await screen.findByText('Question q3')).toBeTruthy();
-    expect(screen.queryByText('Question q2')).toBeNull();
+    await screen.findByText('Question q4');
+    expect(screen.queryByText('Ask AI')).toBeNull();
+    expect(screen.queryByText('AI Question Variant')).toBeNull();
   });
 
-  it('Ask AI: posts attempt + question and shows the answer and remaining quota; none on withdrawn', async () => {
-    route({ ai: () => ({ answer: 'AI says alpha.', remainingToday: 7 }) });
-    await renderWithProviders(<Review />);
-    await screen.findByText('Question q1');
-    const buttons = await screen.findAllByText('Ask AI to explain');
-    expect(buttons).toHaveLength(3); // q4 is withdrawn
-    await fireEvent.press(buttons[1]);
-    expect(await screen.findByText('AI says alpha.')).toBeTruthy();
-    expect(screen.getByText('7 AI explanations left today')).toBeTruthy();
-    expect(api).toHaveBeenCalledWith('/ai/explain', expect.objectContaining({ method: 'POST', body: { attemptId: 'a1', questionId: 'q2' } }));
-  });
-
-  it('Ask AI: a gate refusal (quota) is shown inline', async () => {
+  it('Ask AI: the daily limit is shown inline with the reset hint and no Retry', async () => {
     route({
       ai: () => {
         throw new ApiRequestError(429, 'RATE_LIMITED', 'Daily AI limit reached.', false);
       },
     });
     await renderWithProviders(<Review />);
-    await fireEvent.press((await screen.findAllByText('Ask AI to explain'))[0]);
+    await fireEvent.press(await screen.findByText('Ask AI'));
     expect(await screen.findByText('Daily AI limit reached.')).toBeTruthy();
+    expect(screen.getByText("You've used your daily AI allowance. Free uses reset at midnight (IST).")).toBeTruthy();
+    expect(screen.queryByText('Retry')).toBeNull();
   });
 
-  it('Ask AI hidden when the feature is off', async () => {
+  it('Ask AI: a retryable failure offers Retry, which asks again', async () => {
+    let n = 0;
+    route({
+      ai: () => {
+        if (++n === 1) throw new ApiRequestError(503, 'NOT_AVAILABLE', 'AI is busy.', true);
+        return { answer: 'ok', remainingToday: null, content };
+      },
+    });
+    await renderWithProviders(<Review />);
+    await fireEvent.press(await screen.findByText('Ask AI'));
+    expect(await screen.findByText('AI is busy.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Retry'));
+    expect(await screen.findByText('Concept')).toBeTruthy();
+    expect(screen.getByText('Unlimited AI')).toBeTruthy();
+    expect(n).toBe(2);
+  });
+
+  it('AI Question Variant: lists variants; picking an option reveals the answer and explanation', async () => {
+    route({
+      variants: () => ({
+        requested: 3, generatedNow: 1, remainingToday: 4,
+        variants: [{ id: 'v1', code: 'RUHS 2024 AI01', slot: 'AI01', text: 'Variant stem', options: [{ label: 'A', text: 'Yes', isCorrect: true }, { label: 'B', text: 'No', isCorrect: false }], explanation: 'Because yes.', optionAnalysis: { B: 'No is wrong.' } }],
+      }),
+    });
+    await renderWithProviders(<Review />);
+    await fireEvent.press(await screen.findByText('AI Question Variant'));
+    expect(await screen.findByText('Variant stem')).toBeTruthy();
+    expect(screen.getByText('AI01')).toBeTruthy();
+    expect(screen.getByText(/1 unique practice question \(3 requested/)).toBeTruthy();
+    expect(screen.getByText('Only 4 AI uses remaining today')).toBeTruthy();
+    expect(screen.queryByText(/Correct Answer/)).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Option B: No'));
+    expect(await screen.findByText(/Correct Answer: A\. Yes/)).toBeTruthy();
+    expect(screen.getByText(/you chose B/)).toBeTruthy();
+    expect(screen.getByText('Because yes.')).toBeTruthy();
+    expect(screen.getByText(/No is wrong\./)).toBeTruthy();
+    expect(api).toHaveBeenCalledWith('/ai/variants', expect.objectContaining({ method: 'POST', body: { attemptId: 'a1', questionId: 'q1', lang: 'en' } }));
+  });
+
+  it('AI Question Variant: none could be generated → empty state with Try again', async () => {
+    route({ variants: () => ({ requested: 3, generatedNow: 0, remainingToday: 9, variants: [] }) });
+    await renderWithProviders(<Review />);
+    await fireEvent.press(await screen.findByText('AI Question Variant'));
+    expect(await screen.findByText('No sufficiently different practice questions could be generated this time.')).toBeTruthy();
+    expect(screen.getByText('Try again')).toBeTruthy();
+  });
+
+  it('AI hidden when the server AI switch is off', async () => {
     route({ askAi: false });
     await renderWithProviders(<Review />);
     await screen.findByText('Question q1');
-    expect(screen.queryByText('Ask AI to explain')).toBeNull();
+    expect(screen.queryByText('Ask AI')).toBeNull();
+    expect(screen.queryByText('AI Question Variant')).toBeNull();
+  });
+
+  it('app switch aiExplanation off hides Ask AI only', async () => {
+    route({ features: { aiExplanation: false, aiVariants: true } });
+    await renderWithProviders(<Review />);
+    await screen.findByText('Question q1');
+    expect(screen.queryByText('Ask AI')).toBeNull();
+    expect(screen.getByText('AI Question Variant')).toBeTruthy();
+  });
+
+  it('app switch aiVariants off hides AI Question Variant only', async () => {
+    route({ features: { aiExplanation: true, aiVariants: false } });
+    await renderWithProviders(<Review />);
+    await screen.findByText('Question q1');
+    expect(screen.getByText('Ask AI')).toBeTruthy();
+    expect(screen.queryByText('AI Question Variant')).toBeNull();
   });
 });
 

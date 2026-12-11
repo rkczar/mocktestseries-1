@@ -1,20 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import argon2 from "argon2";
-import { StudentAuthProvider } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import { requireStudentOrLogin } from "@/lib/student-session";
 import { updateStudentProfile, requestAccountDeletion } from "@/lib/student-data";
 import { DeletionLifecycleError } from "@/lib/student-lifecycle";
 import { getClientIp } from "@/lib/client-ip";
 import { sendOwnEmailVerification, confirmOwnEmailVerification, EmailOtpError } from "@/lib/email-otp";
-import {
-  DeviceActionError,
-  logoutAllStudentSessions,
-  revokeStudentSession,
-  studentRemoveOwnDevice,
-} from "@/lib/student-devices";
+import { DeviceActionError, revokeStudentSession, studentRemoveOwnDevice } from "@/lib/student-devices";
+import { ChangePasswordError, changeStudentPassword, logoutOtherStudentSessions } from "@/lib/student-password";
 
 export interface ProfileActionState {
   error?: string;
@@ -40,30 +33,17 @@ export async function updateProfileAction(_prev: ProfileActionState, formData: F
 
 export async function changePasswordAction(_prev: ProfileActionState, formData: FormData): Promise<ProfileActionState> {
   const student = await requireStudentOrLogin();
-  const currentPassword = String(formData.get("currentPassword") ?? "");
-  const newPassword = String(formData.get("newPassword") ?? "");
-  const confirmPassword = String(formData.get("confirmPassword") ?? "");
-
-  if (newPassword.length < 8) return { error: "New password must be at least 8 characters." };
-  if (newPassword !== confirmPassword) return { error: "New passwords do not match." };
-
-  const record = await prisma.student.findUniqueOrThrow({ where: { id: student.id } });
-  if (record.authProvider !== StudentAuthProvider.CREDENTIALS || !record.passwordHash) {
-    return { error: "Password change is not available for this account type." };
+  try {
+    const { otherSessionsSignedOut } = await changeStudentPassword(student.id, student.sessionRowId ?? null, {
+      currentPassword: String(formData.get("currentPassword") ?? ""),
+      newPassword: String(formData.get("newPassword") ?? ""),
+      confirmPassword: String(formData.get("confirmPassword") ?? ""),
+    });
+    return { success: otherSessionsSignedOut ? "Password changed. Your other devices have been signed out." : "Password changed." };
+  } catch (error) {
+    if (error instanceof ChangePasswordError) return { error: error.message };
+    throw error;
   }
-
-  const valid = await argon2.verify(record.passwordHash, currentPassword).catch(() => false);
-  if (!valid) return { error: "Current password is incorrect." };
-
-  const passwordHash = await argon2.hash(newPassword);
-  await prisma.student.update({ where: { id: student.id }, data: { passwordHash } });
-  // Sign out every other session and keep this one. An untracked (pre-device-security)
-  // session is skipped: the cut-off would sign out the current session too.
-  if (student.sessionRowId) {
-    await logoutAllStudentSessions(student.id, { studentId: student.id }, { exceptSessionRowId: student.sessionRowId, reason: "PASSWORD_CHANGED" });
-    return { success: "Password changed. Your other devices have been signed out." };
-  }
-  return { success: "Password changed." };
 }
 
 export async function requestDeletionAction(_prev: ProfileActionState, formData: FormData): Promise<ProfileActionState> {
@@ -114,11 +94,7 @@ export async function logoutDeviceSessionAction(sessionRowId: string): Promise<D
 /** Sign out everywhere except this session. */
 export async function logoutOtherSessionsAction(): Promise<DeviceActionState> {
   const student = await requireStudentOrLogin();
-  const { sessionsRevoked } = await logoutAllStudentSessions(
-    student.id,
-    { studentId: student.id },
-    { exceptSessionRowId: student.sessionRowId, reason: "STUDENT_LOGOUT_OTHERS", cutoffUntracked: Boolean(student.sessionRowId) }
-  );
+  const { sessionsRevoked } = await logoutOtherStudentSessions(student.id, student.sessionRowId ?? null);
   revalidatePath("/student/profile");
   return { success: sessionsRevoked > 0 ? "All other devices have been signed out." : "No other device was signed in." };
 }

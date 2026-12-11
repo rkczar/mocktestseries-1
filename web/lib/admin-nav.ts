@@ -19,6 +19,7 @@ import {
   Settings,
   GalleryHorizontal,
   ScanText,
+  Smartphone,
 } from "lucide-react";
 
 export interface AdminNavItem {
@@ -30,6 +31,7 @@ export interface AdminNavItem {
 export const ADMIN_NAV: AdminNavItem[] = [
   { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
   { label: "Website", href: "/admin/website", icon: Globe },
+  { label: "Mobile App", href: "/admin/mobile-app", icon: Smartphone },
   { label: "Exams", href: "/admin/exams", icon: GraduationCap },
   { label: "Question Bank", href: "/admin/questions", icon: HelpCircle },
   { label: "AI Question Importer", href: "/admin/ai-importer", icon: ScanText },

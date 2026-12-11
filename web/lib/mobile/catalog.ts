@@ -30,13 +30,15 @@ import { evaluateContentAccess, hasPaidPlanForEveryEnrolledExam, loadAccessConte
 import { examShortName, examStatusNote } from "@/lib/exam-editorial-facts";
 import { examCountdown } from "@/lib/exam-countdown";
 import { studentConfigAllowed } from "@/lib/test-attempt";
-import { getLeaderboard, getRankingConfig, type RankingTestRef } from "@/lib/leaderboard";
+import { getLeaderboard, getOverallStanding, getRankingConfig, OVERALL_MIN_RANKED_TESTS, type RankingTestRef } from "@/lib/leaderboard";
+import { toOverallRankView } from "@/app/student/(dashboard)/dashboard/metrics-view";
 import { isMockResultReleased } from "@/lib/mock-test-schedule";
 import { getTrialStatus } from "@/lib/premium-trial";
 import { getPublicPlanCatalog } from "@/lib/plans-catalog";
 import { getVisibleAnnouncementsForStudent, markAnnouncementRead } from "@/lib/notifications";
 import { getStudentDeviceSettings } from "@/lib/student-device-settings";
 import { MobileApiError } from "@/lib/mobile/http";
+import { getPublicPaperDownloads, PAPER_PDF_LANG_LABEL } from "@/lib/paper-pdfs";
 import { getMobileConfig } from "@/lib/mobile/config";
 import { toListItem } from "@/lib/mobile/cbt";
 
@@ -147,6 +149,7 @@ export async function listTests(studentId: string, examIdParam: string | null, k
         availableUntil: null,
         inProgressAttemptId: p.inProgressAttemptId,
         lastAttemptId: p.lastSubmittedAttemptId,
+        year: p.year,
       });
     }
   }
@@ -225,10 +228,17 @@ export async function getTestDetail(studentId: string, kind: TestKind, id: strin
         availableUntil: null,
         inProgressAttemptId: live.find((a) => a.status === AttemptStatus.IN_PROGRESS)?.id ?? null,
         lastAttemptId: live.find((a) => a.status === AttemptStatus.SUBMITTED)?.id ?? null,
+        year: p.year,
       },
       instructions: lines(p.exam.instructions),
       sections: [],
       configurable: studentConfigAllowed("PREVIOUS_YEAR_PAPER"),
+      // Website paper PDFs (same offer list as the public paper pages); the download page re-checks access.
+      paperPdfs: (await getPublicPaperDownloads(p.examId, [p.id])).map((o) => ({
+        lang: o.lang,
+        label: PAPER_PDF_LANG_LABEL[o.lang],
+        path: `/student/papers/download?paperId=${encodeURIComponent(p.id)}&lang=${o.lang}`,
+      })),
     };
   }
   const subject = await prisma.subject.findUnique({ where: { id }, select: { id: true, name: true } });
@@ -280,7 +290,7 @@ export async function getDashboard(studentId: string, examIdParam: string | null
       premium,
     };
   }
-  const [exam, metrics, recent] = await Promise.all([
+  const [exam, metrics, recent, overall] = await Promise.all([
     prisma.exam.findUniqueOrThrow({ where: { id: examId }, select: { id: true, code: true, name: true, publicSlug: true, examDate: true, upcomingDate: true } }),
     getExamScopedDashboardMetrics(studentId, examId),
     prisma.testAttempt.findMany({
@@ -297,6 +307,8 @@ export async function getDashboard(studentId: string, examIdParam: string | null
         liveTest: { select: { title: true, status: true } },
       },
     }),
+    // Web dashboard Overall Rank block: same call, never breaks the dashboard.
+    getOverallStanding(examId, studentId).catch(() => null),
   ]);
   // getWeakTopics returns topicId only; the app links each topic to its Subject Test.
   const topics = await prisma.topic.findMany({ where: { id: { in: metrics.weakTopics.map((w) => w.topicId) } }, select: { id: true, subjectId: true } });
@@ -315,6 +327,7 @@ export async function getDashboard(studentId: string, examIdParam: string | null
       averageScore: metrics.averageScore,
     },
     weakTopics: metrics.weakTopics.map((w) => ({ ...w, subjectId: subjectOf.get(w.topicId) ?? null })),
+    overallRank: overall ? toOverallRankView({ id: exam.id, name: exam.name }, overall, OVERALL_MIN_RANKED_TESTS) : null,
     recent: recent.map(toListItem),
     premium,
   };
@@ -410,8 +423,10 @@ export async function getTestLeaderboard(studentId: string, testKind: string, te
 export async function getNotifications(studentId: string): Promise<NotificationsResponse> {
   // Announcements (website source) + push delivery log items (reminders, results, access). Announcement
   // pushes are not listed twice: their log rows are category examAnnouncements.
-  const [rows, pushed] = await Promise.all([
+  const [allRows, dismissed, pushed] = await Promise.all([
     getVisibleAnnouncementsForStudent(studentId, { limit: 50 }),
+    // Dismissed (same StudentNotificationState.dismissedAt the website sets) = hidden from the app's Alerts too.
+    prisma.studentNotificationState.findMany({ where: { studentId, dismissedAt: { not: null } }, select: { announcementId: true } }),
     prisma.mobilePushDelivery.findMany({
       where: { studentId, category: { not: "examAnnouncements" } },
       orderBy: { createdAt: "desc" },
@@ -419,6 +434,8 @@ export async function getNotifications(studentId: string): Promise<Notifications
       select: { id: true, title: true, body: true, createdAt: true, readAt: true, link: true },
     }),
   ]);
+  const gone = new Set(dismissed.map((d) => d.announcementId));
+  const rows = allRows.filter((r) => !gone.has(r.id));
   const notifications = [
     ...rows.map((r) => ({ id: r.id, title: r.title, body: r.message, createdAt: (r.publishAt ?? r.createdAt).toISOString(), read: r.isRead, link: r.ctaRoute })),
     ...pushed.map((d) => ({ id: d.id, title: d.title, body: d.body, createdAt: d.createdAt.toISOString(), read: d.readAt != null, link: d.link })),

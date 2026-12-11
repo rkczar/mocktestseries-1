@@ -5,13 +5,13 @@
       "developmentClient": true,
       "distribution": "internal",
       "channel": "development",
-      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://mocktestseries.in" }
+      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://staging.mocktestseries.in", "SENTRY_DISABLE_AUTO_UPLOAD": "true" }
     },
     "preview": {
       "distribution": "internal",
       "channel": "staging",
       "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://mocktestseries.in" }
+      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://staging.mocktestseries.in", "SENTRY_DISABLE_AUTO_UPLOAD": "true" }
     },
     "production": {
       "channel": "production",

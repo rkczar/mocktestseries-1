@@ -1,19 +1,12 @@
 import "server-only";
-import type { AskAiResponse } from "@mts/api-contracts";
+import type { AiVariantsResponse, ApiErrorCode, AskAiResponse } from "@mts/api-contracts";
 import { prisma } from "@/lib/prisma";
 import { createDeletionRequest } from "@/lib/student-lifecycle";
 import { confirmMobileVerificationOtp, sendMobileVerificationOtp } from "@/lib/mobile-verification";
-import { getOrCreateExplanation, AiNotConfiguredError, AiGenerationInProgressError, type ExplanationContent } from "@/lib/ai-explanation";
-import {
-  checkAiAccessQuota,
-  getAnswerRevealStatus,
-  getStoredAiExplanation,
-  isAiGenerationRateLimited,
-  isQuestionReviewableInAttempt,
-  logActivity,
-  logAiAccess,
-} from "@/lib/student-data";
-import { AI_UNSUPPORTED_TYPE_MESSAGE } from "@/lib/question-types";
+import type { ExplanationContent } from "@/lib/ai-explanation";
+import type { AiLang } from "@/lib/ai-language";
+import { explainForStudent, questionVariantsForStudent, type AiFailReason } from "@/lib/ai-student-access";
+import { logActivity } from "@/lib/student-data";
 import { MobileApiError } from "@/lib/mobile/http";
 import { loadStudentMe, requestIp, type MobileStudent } from "@/lib/mobile/auth";
 
@@ -44,13 +37,6 @@ export async function confirmVerifyOtp(request: Request, student: MobileStudent,
 
 // ─── Ask AI ─────────────────────────────────────────────────────────────────
 
-const LOCKED: Record<string, string> = {
-  IN_PROGRESS: "Ask AI is available once you've submitted this test.",
-  RESULT_HELD: "Ask AI unlocks when this test's result is released.",
-  PREMIUM_LOCKED: "Ask AI for this question needs Premium access. Upgrade to Premium to continue.",
-  NO_ACCESS: "Ask AI is available for questions from your submitted tests.",
-};
-
 function plain(c: ExplanationContent): string {
   const parts = [
     c.concept,
@@ -62,39 +48,38 @@ function plain(c: ExplanationContent): string {
   return parts.filter(Boolean).join("\n");
 }
 
-/**
- * The web "Ask AI" explanation (app/student/ai-actions.ts#getExplanationAction)
- * with the same gates in the same order: answer-reveal rule (or the reviewed
- * attempt), supported type, daily access quota, new-generation rate limit,
- * then the OpenRouter-backed explanation engine (lib/ai-explanation.ts).
- * Platform Controls → AI is enforced inside the engine.
- */
-export async function askAi(student: MobileStudent, attemptId: string, questionId: string): Promise<AskAiResponse> {
-  const reviewable = await isQuestionReviewableInAttempt(student.id, attemptId, questionId);
-  if (!reviewable) {
-    const status = await getAnswerRevealStatus(student.id, questionId);
-    if (status !== "REVEALABLE") throw new MobileApiError(status === "PREMIUM_LOCKED" ? "PREMIUM_REQUIRED" : "FORBIDDEN", LOCKED[status], 403);
-  }
-  const row = await prisma.question.findUnique({ where: { id: questionId }, select: { questionType: true, status: true } });
-  if (row?.status === "WITHDRAWN") throw new MobileApiError("NOT_AVAILABLE", "This question was withdrawn in the official answer key, so there is no answer to explain.", 409);
-  if (row && row.questionType !== "SINGLE_CORRECT") throw new MobileApiError("NOT_AVAILABLE", AI_UNSUPPORTED_TYPE_MESSAGE, 409);
+/** Shared-core refusal → the contract's error codes. */
+const FAIL: Record<AiFailReason, [ApiErrorCode, number, boolean]> = {
+  PREMIUM_LOCKED: ["PREMIUM_REQUIRED", 403, false],
+  LOCKED: ["FORBIDDEN", 403, false],
+  UNAVAILABLE: ["NOT_AVAILABLE", 409, false],
+  LIMIT: ["RATE_LIMITED", 429, false],
+  RATE: ["RATE_LIMITED", 429, true],
+  IN_PROGRESS: ["NOT_AVAILABLE", 409, true],
+  NOT_CONFIGURED: ["NOT_AVAILABLE", 503, true],
+  FAILED: ["INTERNAL", 503, true],
+};
+function refuse(r: { error: string; reason: AiFailReason }): never {
+  const [code, status, retryable] = FAIL[r.reason];
+  if (r.reason !== "FAILED") throw new MobileApiError(code, r.error, status, retryable);
+  // Provider/server detail stays in the server log; the app gets a safe message (QA25 P2-3).
+  console.error("[mobile ai] generation failed:", r.error);
+  throw new MobileApiError(code, "AI could not answer right now. Please try again in a minute.", status, retryable);
+}
 
-  const quota = await checkAiAccessQuota(student.id, questionId);
-  if (!quota.allowed) throw new MobileApiError("RATE_LIMITED", "Daily AI limit reached.", 429);
-  const cached = await getStoredAiExplanation(questionId);
-  const isNew = cached?.status !== "COMPLETED";
-  if (isNew && (await isAiGenerationRateLimited(student.id))) {
-    throw new MobileApiError("RATE_LIMITED", "You've requested a lot of new AI explanations recently — please wait a bit and try again.", 429, true);
-  }
-  try {
-    const explanation = await getOrCreateExplanation(questionId);
-    if (isNew) await logActivity(student.id, "AI_EXPLANATION_GENERATED", { questionId, client: "mobile" });
-    await logAiAccess(student.id, questionId, { cacheHit: !isNew, provider: explanation.provider, model: explanation.model, feature: "EXPLANATION" });
-    const content = explanation.content as unknown as ExplanationContent;
-    return { answer: plain(content), remainingToday: quota.remainingToday, content, isStale: explanation.isStale };
-  } catch (error) {
-    if (error instanceof AiNotConfiguredError) throw new MobileApiError("NOT_AVAILABLE", error.message, 503, true);
-    if (error instanceof AiGenerationInProgressError) throw new MobileApiError("NOT_AVAILABLE", error.message, 409, true);
-    throw error;
-  }
+/** Mobile = the website's Ask AI core (lib/ai-student-access.ts) opened from this attempt's review; no app-only settings. */
+const mobileOpts = (attemptId: string, lang: AiLang | undefined) => ({ reviewAttemptId: attemptId, lang, client: "mobile" });
+
+/** The web "Ask AI" explanation (app/student/ai-actions.ts#getExplanationAction) — same function, same gates and engine. */
+export async function askAi(student: MobileStudent, attemptId: string, questionId: string, lang?: AiLang): Promise<AskAiResponse> {
+  const r = await explainForStudent(student.id, questionId, mobileOpts(attemptId, lang));
+  if (!r.ok) refuse(r);
+  return { answer: plain(r.content), remainingToday: r.remainingToday, content: r.content, isStale: r.isStale };
+}
+
+/** The web "AI Question Variant" button (app/student/ai-actions.ts#getQuestionVariantsAction) — same function. */
+export async function askAiVariants(student: MobileStudent, attemptId: string, questionId: string, lang?: AiLang): Promise<AiVariantsResponse> {
+  const r = await questionVariantsForStudent(student.id, questionId, mobileOpts(attemptId, lang));
+  if (!r.ok) refuse(r);
+  return { variants: r.variants, requested: r.requested, generatedNow: r.generatedNow, remainingToday: r.remainingToday };
 }

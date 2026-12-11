@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireStudentOrLogin } from "@/lib/student-session";
-import { prisma } from "@/lib/prisma";
+import { getStudentPaymentOrders, PAYMENT_STATUS_LABEL } from "@/lib/payments/order-history";
 import { formatInr } from "@/lib/payments/money";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -9,31 +9,10 @@ import { BackButton } from "@/components/student/back-button";
 export const metadata = { title: "Payments & Invoices — Mock Test Series.in" };
 export const dynamic = "force-dynamic";
 
-const STATUS_LABEL: Record<string, { label: string; variant: "success" | "warning" | "error" | "neutral" | "info" }> = {
-  PAID: { label: "Successful", variant: "success" },
-  PARTIALLY_REFUNDED: { label: "Partially refunded", variant: "info" },
-  REFUNDED: { label: "Refunded", variant: "info" },
-  CREATED: { label: "Processing", variant: "warning" },
-  GATEWAY_ORDER_CREATED: { label: "Awaiting payment", variant: "warning" },
-  PAYMENT_PENDING: { label: "Processing", variant: "warning" },
-  FAILED: { label: "Failed", variant: "error" },
-  CANCELLED: { label: "Cancelled", variant: "neutral" },
-  EXPIRED: { label: "Expired", variant: "neutral" },
-};
-
 /** Every query is scoped by the session's studentId — no other student's orders are reachable. */
 export default async function PaymentsPage() {
   const student = await requireStudentOrLogin();
-  const orders = await prisma.paymentOrder.findMany({
-    where: { studentId: student.id },
-    include: {
-      product: { select: { name: true } },
-      payments: { select: { method: true, status: true }, orderBy: { createdAt: "desc" } },
-      invoice: { select: { id: true, invoiceNumber: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 200,
-  });
+  const orders = await getStudentPaymentOrders(student.id);
 
   return (
     <div className="flex flex-col gap-6">
@@ -69,7 +48,7 @@ export default async function PaymentsPage() {
               </thead>
               <tbody>
                 {orders.map((o) => {
-                  const s = STATUS_LABEL[o.status] ?? { label: o.status, variant: "neutral" as const };
+                  const s = PAYMENT_STATUS_LABEL[o.status] ?? { label: o.status, variant: "neutral" as const };
                   const method = o.payments.find((p) => p.method)?.method ?? (o.gateway === "INTERNAL" ? "coupon" : null);
                   return (
                     <tr key={o.id} className="border-b border-[var(--color-border)] last:border-0">

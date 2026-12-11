@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { AppText, Badge, Button, Card, ErrorState, Icon, Screen, Skeleton, errorMessage } from '@/components/ui';
-import { useActiveExamId, useEnrollLiveTest, useTestDetail } from '@/features/data/hooks';
+import { useActiveExamId, useConfig, useEnrollLiveTest, useTestDetail } from '@/features/data/hooks';
+import { openLink } from '@/features/app/deep-link';
 import { AttemptSetup } from '@/features/tests/attempt-setup';
 import { buildStartRequest, initialSetup, type SetupState } from '@/features/tests/test-setup';
 import { testState } from '@/features/tests/test-state';
@@ -20,6 +21,7 @@ export default function TestDetail() {
   const q = useTestDetail(kind, id);
   const examId = useActiveExamId();
   const enroll = useEnrollLiveTest(id);
+  const leaderboardOn = useConfig().data?.features?.leaderboard !== false; // admin app switch; missing = on
   const [setupDraft, setSetup] = useState<SetupState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -159,7 +161,11 @@ export default function TestDetail() {
         {test.lastAttemptId && state !== 'IN_PROGRESS' ? (
           <Button label="View last result" variant="ghost" fullWidth onPress={() => router.push({ pathname: '/results/[attemptId]', params: { attemptId: test.lastAttemptId!, testKind: test.kind, testId: test.id } })} />
         ) : null}
-        {test.lastAttemptId ? <Button label="Leaderboard" icon="trophy-outline" variant="ghost" fullWidth onPress={() => router.push({ pathname: '/leaderboard', params: { testKind: test.kind, testId: test.id } })} /> : null}
+        {test.lastAttemptId && leaderboardOn ? <Button label="Leaderboard" icon="trophy-outline" variant="ghost" fullWidth onPress={() => router.push({ pathname: '/leaderboard', params: { testKind: test.kind, testId: test.id } })} /> : null}
+        {/* Website paper PDFs: its download page (login, paid access, limits) decides; the app only opens it. */}
+        {q.data.paperPdfs?.map((p) => (
+          <Button key={p.lang} label={`Download PDF · ${p.label}`} icon="download-outline" variant="secondary" fullWidth onPress={() => openLink(p.path)} />
+        ))}
       </Screen>
     </>
   );

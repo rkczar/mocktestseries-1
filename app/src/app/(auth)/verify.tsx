@@ -7,6 +7,7 @@ import { AppText, Button, Screen, errorMessage } from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-context';
 import { OtpBoxes } from '@/features/auth/otp-boxes';
 import { isValidOtp, maskMobile } from '@/features/auth/otp';
+import { WHATSAPP_LABEL, WHATSAPP_SENT, useWhatsAppOtp } from '@/features/auth/whatsapp';
 import { ApiRequestError, apiFetch } from '@/lib/api';
 import { deviceInfo } from '@/lib/device';
 import { useTheme } from '@/theme';
@@ -28,6 +29,8 @@ export default function Verify() {
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(Number(params.resendAfter) || 30);
   const [channel, setChannel] = useState(params.channel === 'WHATSAPP' ? 'WhatsApp' : 'SMS');
+  const [info, setInfo] = useState<string | null>(null);
+  const whatsapp = useWhatsAppOtp();
   const input = useRef<TextInputInstance>(null);
 
   useEffect(() => {
@@ -53,12 +56,14 @@ export default function Verify() {
     }
   };
 
-  const resend = async () => {
+  const resend = async (via: 'SMS' | 'WHATSAPP' = 'SMS') => {
     setError(null);
+    setInfo(null);
     try {
-      const r = await apiFetch<OtpSendResponse>('/auth/otp/send', { method: 'POST', body: { mobile, device: deviceInfo(), purpose, name }, auth: false });
+      const r = await apiFetch<OtpSendResponse>(via === 'WHATSAPP' ? '/auth/otp/whatsapp' : '/auth/otp/send', { method: 'POST', body: { mobile, device: deviceInfo(), purpose, name }, auth: false });
       setWait(r.resendAfterSeconds);
       setChannel(r.channel === 'WHATSAPP' ? 'WhatsApp' : 'SMS');
+      if (r.channel === 'WHATSAPP') setInfo(WHATSAPP_SENT);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -83,6 +88,11 @@ export default function Verify() {
         </AppText>
 
         <OtpBoxes ref={input} value={code} onChange={onChange} error={!!error} />
+        {info && !error ? (
+          <AppText variant="footnote" color="success" accessibilityRole="alert" align="center" testID="whatsapp-sent">
+            {info}
+          </AppText>
+        ) : null}
         {error ? (
           <AppText variant="footnote" color="danger" accessibilityRole="alert" align="center" testID="otp-error">
             {error}
@@ -100,7 +110,10 @@ export default function Verify() {
               Resend in {Math.floor(wait / 60)}:{String(wait % 60).padStart(2, '0')}
             </AppText>
           ) : (
-            <Button label="Resend code" variant="ghost" onPress={resend} style={{ borderWidth: 0 }} />
+            <>
+              <Button label="Resend code" variant="ghost" onPress={() => resend()} style={{ borderWidth: 0 }} testID="resend-sms" />
+              {whatsapp && <Button label={WHATSAPP_LABEL} variant="ghost" onPress={() => resend('WHATSAPP')} style={{ borderWidth: 0 }} testID="resend-whatsapp" />}
+            </>
           )}
         </View>
       </Screen>

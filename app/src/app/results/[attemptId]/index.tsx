@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
 
 import { AppText, Button, Card, EmptyState, ErrorState, Grid, Icon, ProgressBar, ProgressRing, Screen, SectionHeader, Skeleton, StatTile } from '@/components/ui';
-import { useResult } from '@/features/data/hooks';
+import { useConfig, useResult } from '@/features/data/hooks';
 import { fmtDateTime, fmtDuration, fmtPercent, fmtScore } from '@/lib/format';
 import { useTheme } from '@/theme';
 
@@ -11,6 +11,7 @@ export default function Result() {
   // testKind/testId are optional: passed by screens that know the test, enabling the leaderboard link.
   const { attemptId, testKind, testId } = useLocalSearchParams<{ attemptId: string; testKind?: string; testId?: string }>();
   const q = useResult(attemptId);
+  const showLeaderboard = useConfig().data?.features?.leaderboard !== false;
 
   if (q.isPending)
     return (
@@ -126,7 +127,7 @@ export default function Result() {
         {testKind && testId ? (
           <>
             <Button label="Practice again" icon="refresh-outline" variant="secondary" fullWidth onPress={() => router.push({ pathname: '/test/[kind]/[id]', params: { kind: testKind, id: testId } })} />
-            <Button label="Leaderboard" icon="trophy-outline" variant="secondary" fullWidth onPress={() => router.push({ pathname: '/leaderboard', params: { testKind, testId } })} />
+            {showLeaderboard && <Button label="Leaderboard" icon="trophy-outline" variant="secondary" fullWidth onPress={() => router.push({ pathname: '/leaderboard', params: { testKind, testId } })} />}
           </>
         ) : null}
       </View>
@@ -148,6 +149,25 @@ export default function Result() {
                 <ProgressBar percent={s.accuracyPercent ?? 0} color={(s.accuracyPercent ?? 0) >= 60 ? 'primary' : 'warning'} label={`${s.name} accuracy ${fmtPercent(s.accuracyPercent)}`} />
                 <AppText variant="caption" color="textMuted">
                   {s.correct} correct · {s.incorrect} wrong · {s.unattempted} skipped
+                </AppText>
+              </View>
+            ))}
+          </Card>
+        </>
+      )}
+
+      {r.strongTopics && r.strongTopics.length > 0 && (
+        <>
+          <SectionHeader title="Strong topics" />
+          <Card style={{ gap: t.spacing.sm }}>
+            {r.strongTopics.map((s) => (
+              <View key={s.name} style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm }}>
+                <Icon name="checkmark-circle-outline" size={18} color="success" />
+                <AppText variant="subhead" style={{ flex: 1 }}>
+                  {s.name}
+                </AppText>
+                <AppText variant="subhead" color="success" style={{ fontVariant: ['tabular-nums'] }}>
+                  {fmtPercent(s.accuracyPercent)}
                 </AppText>
               </View>
             ))}

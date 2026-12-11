@@ -8,6 +8,7 @@ import { MIN_PASSWORD, authErrorMessage } from '@/features/auth/auth-errors';
 import { isValidOtp } from '@/features/auth/otp';
 import { OtpBoxes } from '@/features/auth/otp-boxes';
 import { PasswordField } from '@/features/auth/password-field';
+import { WHATSAPP_LABEL, useWhatsAppOtp } from '@/features/auth/whatsapp';
 import { ApiRequestError, apiFetch } from '@/lib/api';
 import { useTheme } from '@/theme';
 
@@ -25,6 +26,8 @@ export default function ForgotPassword() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
+  const [info, setInfo] = useState<string | null>(null);
+  const whatsapp = useWhatsAppOtp();
   const busyRef = useRef(false);
   const confirmInput = useRef<TextInputInstance>(null);
 
@@ -57,6 +60,8 @@ export default function ForgotPassword() {
       setWait(r.resendAfterSeconds);
       setCode('');
       setStep('code');
+      // Website requestPasswordResetWhatsAppAction wording (same answer whether or not an account matched).
+      setInfo(channel === 'WHATSAPP' ? 'If this account exists, the code was sent on WhatsApp to its registered mobile.' : null);
     });
   };
 
@@ -136,6 +141,11 @@ export default function ForgotPassword() {
                 if (d.length === 6) void verify(d);
               }}
             />
+            {info && !error ? (
+              <AppText variant="footnote" color="success" accessibilityRole="alert" testID="whatsapp-sent">
+                {info}
+              </AppText>
+            ) : null}
             {err}
             <Button label="Verify code" size="lg" fullWidth loading={busy} onPress={() => verify()} testID="reset-verify" />
             {wait > 0 ? (
@@ -145,7 +155,7 @@ export default function ForgotPassword() {
             ) : (
               <View style={{ gap: t.spacing.xs }}>
                 <Button label="Resend by SMS" variant="ghost" onPress={() => send('SMS')} testID="resend-sms" />
-                <Button label="Send by WhatsApp" variant="ghost" onPress={() => send('WHATSAPP')} testID="resend-whatsapp" />
+                {whatsapp && <Button label={WHATSAPP_LABEL} variant="ghost" onPress={() => send('WHATSAPP')} testID="resend-whatsapp" />}
               </View>
             )}
           </View>

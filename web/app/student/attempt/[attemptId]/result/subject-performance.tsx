@@ -1,6 +1,6 @@
 import { BarChart3, TrendingDown, TrendingUp } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { SubjectRow, TopicRow } from "./page";
+import type { SubjectRow, TopicRow } from "@/lib/attempt-performance";
 
 export function SubjectPerformance({
   performance,

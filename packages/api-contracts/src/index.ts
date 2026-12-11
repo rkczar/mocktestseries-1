@@ -48,7 +48,11 @@ export interface ConfigResponse {
   /** otpSignUp: Create Account by mobile OTP is open (website registerEnabled + registrations Platform Control). */
   features: { googleLogin: boolean; otpLogin: boolean; otpSignUp: boolean; askAi: boolean; storePurchases: boolean; liveCbt: boolean;
     /** Website passwordEnabled: password login (User ID / email / mobile) + password registration + Forgot Password. Optional for old servers. */
-    passwordLogin?: boolean };
+    passwordLogin?: boolean;
+    /** Website "Get OTP on WhatsApp" (MSG91 on + WhatsApp retry switch + Widget). Optional for old servers. */
+    whatsappOtp?: boolean;
+    /** Admin Panel > Mobile App switches, ANDed with the website's own controls. Optional for old servers (treat missing as on). */
+    aiExplanation?: boolean; aiVariants?: boolean; savedQuestions?: boolean; analytics?: boolean; leaderboard?: boolean };
   googleClientIds: { android: string | null; ios: string | null; web: string | null };
   supportEmail: string | null;
   privacyUrl: string;
@@ -302,3 +306,8 @@ export interface AskAiResponse {
 // POST /webhooks/apple  (App Store Server Notifications v2, signedPayload JWS)
 // POST /webhooks/google (Play RTDN via Pub/Sub push, OIDC bearer)
 // Both answer 403 until store purchases are enabled.
+export * from './dashboard-parity';
+export * from './study';
+export * from './account';
+export * from './purchases';
+export * from './ai-variants';

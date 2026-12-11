@@ -11,6 +11,7 @@ export const POST = mobileRoute(async (request) => {
 
 /** Body {token?}: that token, or every token of this install when omitted. */
 export const DELETE = mobileRoute(async (request) => {
+  // Unregister stays open when push is off, so logout can still drop the token.
   const student = await authenticate(request, { allowUnverified: true });
   return deletePushToken(student, (await readJson(request, pushTokenDeleteSchema)).token);
 });

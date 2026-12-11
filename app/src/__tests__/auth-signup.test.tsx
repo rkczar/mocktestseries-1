@@ -12,6 +12,8 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockSignIn = jest.fn();
 let mockParams: Record<string, string> = {};
+// The WhatsApp button reads /config; these tests stub apiFetch call-by-call, so keep it off here.
+jest.mock('@/features/auth/whatsapp', () => ({ ...jest.requireActual('@/features/auth/whatsapp'), useWhatsAppOtp: () => false }));
 jest.mock('expo-router', () => ({
   router: { push: (...a: unknown[]) => mockPush(...a), back: jest.fn(), replace: (...a: unknown[]) => mockReplace(...a) },
   useLocalSearchParams: () => mockParams,

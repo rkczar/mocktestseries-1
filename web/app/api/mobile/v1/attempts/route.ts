@@ -12,5 +12,6 @@ export const GET = mobileRoute(async (request) => {
 /** Start (or resume) — every gate runs inside lib/test-attempt.ts exactly as for the web Start. */
 export const POST = mobileRoute(async (request) => {
   const student = await authenticate(request);
-  return startAttempt(student, await readJson(request, startAttemptSchema));
+  const body = await readJson(request, startAttemptSchema);
+  return startAttempt(student, body);
 });

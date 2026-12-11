@@ -1,32 +1,8 @@
 import Link from "next/link";
 import { Mail, MapPin, Phone, Building2 } from "lucide-react";
-import { getPublicChrome } from "@/components/homepage/public-page-shell";
-import { str } from "@/components/homepage/content-helpers";
-import { composeSellerAddress, getInvoiceSettings } from "@/lib/payments/settings";
+import { getPublicSupportDetails, type PublicSupportDetails } from "@/lib/public-support-details";
 
-export interface PublicSupportDetails {
-  businessName: string;
-  address: string;
-  email: string;
-  phone: string;
-}
-
-/**
- * Public business / support details, read from the owner-entered values —
- * Admin → Payments → Settings (Invoice & Business Details) first, then the
- * Footer's public email / location. Only these display fields are exposed;
- * nothing is hardcoded, and an empty field is simply not shown.
- */
-export async function getPublicSupportDetails(): Promise<PublicSupportDetails> {
-  const [inv, { footer }] = await Promise.all([getInvoiceSettings(), getPublicChrome()]);
-  const footerContent = (footer?.content as Record<string, unknown>) ?? {};
-  return {
-    businessName: inv.legalName.trim(),
-    address: composeSellerAddress(inv).trim() || str(footerContent, "location"),
-    email: inv.supportEmail.trim() || str(footerContent, "email"),
-    phone: inv.supportPhone.trim(),
-  };
-}
+export { getPublicSupportDetails };
 
 export function SupportDetailsList({ d }: { d: PublicSupportDetails }) {
   return (

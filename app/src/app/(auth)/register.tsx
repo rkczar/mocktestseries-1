@@ -10,6 +10,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import { isFullName, isValidOtp, maskMobile, normalizeIndianMobile } from '@/features/auth/otp';
 import { OtpBoxes } from '@/features/auth/otp-boxes';
 import { PasswordField } from '@/features/auth/password-field';
+import { WHATSAPP_LABEL, WHATSAPP_SENT, useWhatsAppOtp } from '@/features/auth/whatsapp';
 import { useConfig } from '@/features/data/hooks';
 import { ApiRequestError, apiFetch } from '@/lib/api';
 import { deviceInfo } from '@/lib/device';
@@ -38,6 +39,8 @@ export default function Register() {
   const [code, setCode] = useState('');
   const [wait, setWait] = useState(30);
   const [done, setDone] = useState<AuthResponse | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const whatsapp = useWhatsAppOtp();
   const mobileRef = useRef<TextInputInstance>(null);
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
@@ -90,6 +93,23 @@ export default function Register() {
     } finally {
       busyRef.current = false;
       setBusy(false);
+    }
+  };
+
+  // Website sendRegisterOtpWhatsAppAction: re-delivers the pending code on WhatsApp.
+  const sendWhatsApp = async () => {
+    if (busyRef.current || !m) return;
+    setFormError(null);
+    setInfo(null);
+    busyRef.current = true;
+    try {
+      const r = await apiFetch<OtpSendResponse>('/auth/otp/whatsapp', { method: 'POST', body: { mobile: m, device: deviceInfo(), purpose: 'register', name: cleanName }, auth: false });
+      setWait(r.resendAfterSeconds);
+      setInfo(WHATSAPP_SENT);
+    } catch (err) {
+      handle(err);
+    } finally {
+      busyRef.current = false;
     }
   };
 
@@ -216,6 +236,11 @@ export default function Register() {
                 if (d.length === 6) void submit(d);
               }}
             />
+            {info && !formError ? (
+              <AppText variant="footnote" color="success" accessibilityRole="alert" align="center" testID="whatsapp-sent">
+                {info}
+              </AppText>
+            ) : null}
             {formError ? (
               <AppText variant="footnote" color="danger" accessibilityRole="alert" align="center" testID="otp-error">
                 {formError}
@@ -228,7 +253,10 @@ export default function Register() {
                   Resend in {Math.floor(wait / 60)}:{String(wait % 60).padStart(2, '0')}
                 </AppText>
               ) : (
-                <Button label="Resend code" variant="ghost" onPress={sendOtp} style={{ borderWidth: 0 }} testID="resend" />
+                <>
+                  <Button label="Resend code" variant="ghost" onPress={() => { setInfo(null); void sendOtp(); }} style={{ borderWidth: 0 }} testID="resend" />
+                  {whatsapp && <Button label={WHATSAPP_LABEL} variant="ghost" onPress={sendWhatsApp} style={{ borderWidth: 0 }} testID="resend-whatsapp" />}
+                </>
               )}
             </View>
           </View>

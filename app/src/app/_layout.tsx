@@ -82,11 +82,15 @@ function RootStack() {
         <Stack.Screen name="results/[attemptId]/review" options={{ title: 'Answer review' }} />
         <Stack.Screen name="leaderboard" options={{ title: 'Leaderboard' }} />
         <Stack.Screen name="premium" options={{ title: 'Premium' }} />
+        <Stack.Screen name="payments" options={{ title: 'Payment history' }} />
         <Stack.Screen name="settings/account" options={{ title: 'Edit profile' }} />
         <Stack.Screen name="settings/devices" options={{ title: 'Devices' }} />
         <Stack.Screen name="settings/notifications" options={{ title: 'Notifications' }} />
         <Stack.Screen name="settings/appearance" options={{ title: 'Appearance' }} />
         <Stack.Screen name="settings/delete-account" options={{ title: 'Delete account' }} />
+        <Stack.Screen name="settings/change-password" options={{ title: 'Change password' }} />
+        <Stack.Screen name="settings/verify-email" options={{ title: 'Verify email' }} />
+        <Stack.Screen name="settings/verify-mobile" options={{ title: 'Verify mobile number' }} />
         {/* CBT player (owned by the CBT feature): full-screen, no swipe-back mid-exam. */}
         <Stack.Screen name="attempt/[attemptId]/index" options={{ headerShown: false, gestureEnabled: false, fullScreenGestureEnabled: false }} />
       </Stack.Protected>

@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Tex
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui';
+import { QuestionActions } from '@/features/study/question-actions';
 import { useTheme } from '@/theme';
 
 import { ExamHeader, SectionTabs, SyncBanner } from './components/exam-chrome';
@@ -174,6 +175,7 @@ export function CbtPlayer({ attemptId }: { attemptId: string }) {
             disabled={false}
             onSelect={(label) => engine.setAnswer(q.questionId, { selected: label })}
             onToggleLabel={(labels) => engine.setAnswer(q.questionId, { labels })}
+            actions={<QuestionActions questionId={q.questionId} attemptId={attemptId} saved={q.saved} difficulty={q.difficulty} />}
           />
         </ScrollView>
         {tablet ? <View style={{ width: 320, borderLeftWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>{palette}</View> : null}

@@ -4,6 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Alert, View } from 'react-native';
 
 import { AppText, Badge, Button, Card, ListGroup, ListItem, Screen } from '@/components/ui';
+import { useAccountSecurity } from '@/features/account/hooks';
 import { useAuth } from '@/features/auth/auth-context';
 import { useActiveExamId, useConfig, useEntitlements, useExams } from '@/features/data/hooks';
 import { APP_VERSION } from '@/lib/env';
@@ -14,11 +15,13 @@ export default function Profile() {
   const t = useTheme();
   const { student, signOut } = useAuth();
   const config = useConfig().data;
+  const security = useAccountSecurity().data;
   const ent = useEntitlements().data;
   const { preference } = useThemePreference();
   const activeId = useActiveExamId();
   const activeExam = useExams().data?.exams.find((e) => e.id === activeId);
-  const support = config?.supportEmail ?? 'support@mocktestseries.in';
+  const support = config?.supportEmail ?? null;
+  const whatsapp = config?.supportWhatsapp ?? null;
 
   const confirmSignOut = () =>
     Alert.alert('Sign out?', 'You can sign back in any time with your mobile number or Google.', [
@@ -69,6 +72,17 @@ export default function Profile() {
         <ListItem icon="phone-portrait-outline" title="Devices" subtitle="Manage signed-in devices" onPress={() => router.push('/settings/devices')} />
         <ListItem icon="diamond-outline" iconColor="premium" title="Premium" subtitle={ent?.hasFullAccess ? 'Active' : 'Free plan'} onPress={() => router.push('/premium')} />
         <ListItem icon="school-outline" title="Exams" onPress={() => router.push('/exams')} />
+        <ListItem icon="receipt-outline" title="Payment history" onPress={() => router.push('/payments')} />
+      </ListGroup>
+
+      <ListGroup title="Security">
+        <ListItem icon="key-outline" title="Change password" onPress={() => router.push('/settings/change-password')} />
+        {student?.email && !student.emailVerified && security?.emailVerificationAvailable ? (
+          <ListItem icon="mail-outline" title="Verify email" subtitle={student.email} onPress={() => router.push('/settings/verify-email')} />
+        ) : null}
+        {student && !student.mobileVerified ? (
+          <ListItem icon="call-outline" title="Verify mobile number" subtitle="Required once to keep your account secure" onPress={() => router.push('/settings/verify-mobile')} />
+        ) : null}
       </ListGroup>
 
       <ListGroup title="Preferences">
@@ -77,9 +91,15 @@ export default function Profile() {
       </ListGroup>
 
       <ListGroup title="Support">
-        <ListItem icon="help-buoy-outline" title="Help & support" subtitle={support} onPress={() => Linking.openURL(`mailto:${support}?subject=${encodeURIComponent(`App support (v${APP_VERSION})`)}`)} />
-        <ListItem icon="shield-outline" title="Privacy policy" onPress={() => WebBrowser.openBrowserAsync(config?.privacyUrl ?? 'https://mocktestseries.in/privacy')} />
-        <ListItem icon="document-outline" title="Terms of service" onPress={() => WebBrowser.openBrowserAsync(config?.termsUrl ?? 'https://mocktestseries.in/terms')} />
+        {whatsapp && <ListItem icon="logo-whatsapp" title={whatsapp.label || 'Chat with us'} subtitle="WhatsApp support" onPress={() => void Linking.openURL(whatsapp.href)} />}
+        {support && <ListItem icon="help-buoy-outline" title="Email support" subtitle={support} onPress={() => void Linking.openURL(`mailto:${support}?subject=${encodeURIComponent(`App support (v${APP_VERSION})`)}`)} />}
+        {config?.telegramUrl && <ListItem icon="paper-plane-outline" title="Telegram channel" onPress={() => void Linking.openURL(config.telegramUrl!)} />}
+      </ListGroup>
+
+      <ListGroup title="Legal">
+        {config && <ListItem icon="shield-outline" title="Privacy policy" onPress={() => WebBrowser.openBrowserAsync(config.privacyUrl)} />}
+        {config && <ListItem icon="document-outline" title="Terms of service" onPress={() => WebBrowser.openBrowserAsync(config.termsUrl)} />}
+        {config?.refundUrl && <ListItem icon="cash-outline" title="Refund policy" onPress={() => WebBrowser.openBrowserAsync(config.refundUrl!)} />}
       </ListGroup>
 
       <ListGroup>

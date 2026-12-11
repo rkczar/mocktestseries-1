@@ -1,12 +1,13 @@
-import type { AskAiResponse, RichAsset, ReviewQuestion } from '@mts/api-contracts';
-import { useMutation } from '@tanstack/react-query';
+import type { RichAsset, ReviewQuestion } from '@mts/api-contracts';
 import { Image } from 'expo-image';
 import { memo } from 'react';
 import { View } from 'react-native';
 
 import { RichHtml } from '@/components/rich-html';
-import { AppText, Badge, Button, Card, Icon, errorMessage, toneColors, type IconName, type Tone } from '@/components/ui';
-import { apiFetch } from '@/lib/api';
+import { AppText, Badge, Card, Icon, toneColors, type IconName, type Tone } from '@/components/ui';
+import { AskAi } from '@/features/ai/ask-ai';
+import { useConfig } from '@/features/data/hooks';
+import { QuestionActions } from '@/features/study/question-actions';
 import { useTheme } from '@/theme';
 
 import { mediaUri, renderedText, richHtmlToText } from './rich-text';
@@ -51,7 +52,10 @@ export const ReviewQuestionCard = memo(function ReviewQuestionCard({ q, attemptI
   const explanation = q.explanationRich ? renderedText(explBody) : q.explanation;
   const correct = new Set(q.correctLabels ?? [q.correctLabel]);
   const chosen = new Set(q.selectedLabels ?? (q.selected ? [q.selected] : []));
-  const ai = useMutation({ mutationFn: () => apiFetch<AskAiResponse>('/ai/explain', { method: 'POST', body: { attemptId, questionId: q.questionId } }) });
+  // `askAi` = the server's AI-open switch (old servers' only one); new servers also send the app-only switches (missing = on).
+  const features = useConfig().data?.features;
+  const showExplain = askAi && features?.aiExplanation !== false;
+  const showVariants = features?.aiVariants ?? askAi;
 
   return (
     <Card style={{ gap: t.spacing.md }}>
@@ -65,6 +69,7 @@ export const ReviewQuestionCard = memo(function ReviewQuestionCard({ q, attemptI
         </View>
         <StatusPill status={q.status} />
       </View>
+      <QuestionActions questionId={q.questionId} attemptId={attemptId} saved={q.saved} difficulty={q.difficulty} />
       <RichHtml html={rich?.textHtml} text={hi?.text || q.text} active={active} testID={`review-${q.questionId}-stem`} />
       {q.imageUrl ? <Image source={mediaUri(q.imageUrl)} style={{ width: '100%', aspectRatio: 16 / 9 }} contentFit="contain" accessibilityLabel="Question figure" /> : null}
       {q.rich ? <Assets assets={q.rich.assets.filter((a) => !a.optionLabel)} /> : null}
@@ -141,35 +146,7 @@ export const ReviewQuestionCard = memo(function ReviewQuestionCard({ q, attemptI
           {q.explanationRich ? <Assets assets={q.explanationRich.assets} /> : null}
         </View>
       ) : null}
-      {askAi && q.status !== 'WITHDRAWN' ? (
-        ai.data ? (
-          <View style={{ gap: t.spacing.xs, padding: t.spacing.md, borderRadius: t.radius.md, backgroundColor: t.colors.primarySoft }} accessibilityLiveRegion="polite">
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.xs }}>
-              <Icon name="sparkles-outline" size={18} color="onPrimarySoft" />
-              <AppText variant="callout" color="onPrimarySoft" weight="600" accessibilityRole="header">
-                AI explanation
-              </AppText>
-            </View>
-            <AppText variant="question" selectable>
-              {ai.data.answer}
-            </AppText>
-            {ai.data.remainingToday != null && (
-              <AppText variant="caption" color="onPrimarySoft">
-                {ai.data.remainingToday} AI explanations left today
-              </AppText>
-            )}
-          </View>
-        ) : (
-          <>
-            <Button label="Ask AI to explain" icon="sparkles-outline" variant="secondary" fullWidth loading={ai.isPending} onPress={() => ai.mutate()} />
-            {ai.isError && (
-              <AppText variant="footnote" color="danger" accessibilityRole="alert">
-                {errorMessage(ai.error)}
-              </AppText>
-            )}
-          </>
-        )
-      ) : null}
+      {q.status !== 'WITHDRAWN' ? <AskAi attemptId={attemptId} questionId={q.questionId} lang={lang} explanation={showExplain} variants={showVariants} /> : null}
     </Card>
   );
 });

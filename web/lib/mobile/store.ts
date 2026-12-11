@@ -2,9 +2,9 @@ import "server-only";
 import { X509Certificate, createPublicKey } from "node:crypto";
 import { compactVerify, decodeProtectedHeader, importPKCS8, SignJWT } from "jose";
 import { EntitlementSource, EntitlementStatus, Prisma } from "@prisma/client";
-import type { EntitlementSummary, VerifyPurchaseRequest } from "@mts/api-contracts";
+import type { EntitlementSummary, RestorePurchasesResponse, VerifyPurchaseRequest } from "@mts/api-contracts";
 import { prisma } from "@/lib/prisma";
-import { computeAccessWindow } from "@/lib/payments/pricing";
+import { purchaseAccessWindowTx } from "@/lib/payments/orders";
 import { assertPlatformOpen } from "@/lib/platform-controls";
 import { MobileApiError } from "@/lib/mobile/http";
 import { getMobileConfig, storePurchasesEnabled } from "@/lib/mobile/config";
@@ -83,6 +83,7 @@ interface AppleTransaction {
   productId: string;
   environment: string;
   revocationDate?: number;
+  expiresDate?: number;
 }
 
 async function appleFetchTransaction(transactionId: string): Promise<AppleTransaction> {
@@ -94,15 +95,22 @@ async function appleFetchTransaction(transactionId: string): Promise<AppleTransa
     .setIssuedAt()
     .setExpirationTime("5m")
     .sign(await importPKCS8(c.privateKey, "ES256"));
-  const base = c.sandbox ? "https://api.storekit-sandbox.itunes.apple.com" : "https://api.storekit.itunes.apple.com";
-  const res = await fetch(`${base}/inApps/v1/transactions/${encodeURIComponent(transactionId)}`, {
-    headers: { authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(10_000),
-  });
+  const get = (base: string) =>
+    fetch(`${base}/inApps/v1/transactions/${encodeURIComponent(transactionId)}`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+  const SANDBOX = "https://api.storekit-sandbox.itunes.apple.com";
+  let res = await get(c.sandbox ? SANDBOX : "https://api.storekit.itunes.apple.com");
+  // App Review buys with sandbox accounts against the production build: Apple's advice is to retry the sandbox on "not found".
+  if (res.status === 404 && !c.sandbox) res = await get(SANDBOX);
   if (!res.ok) throw new MobileApiError("VALIDATION", "The App Store could not confirm this purchase.", 400);
   const { signedTransactionInfo } = (await res.json()) as { signedTransactionInfo: string };
-  const tx = await verifyAppleJws<AppleTransaction>(signedTransactionInfo);
+  const tx = await verifyAppleJws<AppleTransaction>(signedTransactionInfo).catch(() => {
+    throw new MobileApiError("VALIDATION", "The App Store could not confirm this purchase.", 400);
+  });
   if (tx.bundleId !== c.bundleId) throw new MobileApiError("VALIDATION", "This purchase belongs to another app.", 400);
+  if (tx.transactionId !== transactionId) throw new MobileApiError("VALIDATION", "The App Store could not confirm this purchase.", 400);
   return tx;
 }
 
@@ -154,14 +162,8 @@ async function grant(input: {
   try {
     await prisma.$transaction(async (tx) => {
       const product = await tx.product.findUniqueOrThrow({ where: { id: input.productId } });
-      const current = await tx.studentEntitlement.findMany({
-        where: { studentId: input.studentId, productId: input.productId, status: EntitlementStatus.ACTIVE },
-        select: { expiresAt: true, startsAt: true },
-      });
-      const currentExpiry = current
-        .filter((e) => e.startsAt <= now && e.expiresAt && e.expiresAt > now)
-        .reduce<Date | null>((m, e) => (m && m > e.expiresAt! ? m : e.expiresAt), null);
-      const window = computeAccessWindow(product, now, currentExpiry);
+      // Same window as a website (Razorpay) purchase of this product: extension + Till-Exam floor.
+      const window = await purchaseAccessWindowTx(tx, input.studentId, product, now);
       const ent = await tx.studentEntitlement.create({
         data: {
           studentId: input.studentId,
@@ -198,6 +200,7 @@ export async function verifyPurchase(student: MobileStudent, body: VerifyPurchas
     const tx = await appleFetchTransaction(body.transactionId);
     if (tx.productId !== mapping) throw new MobileApiError("VALIDATION", "Purchase and plan do not match.", 400);
     if (tx.revocationDate) throw new MobileApiError("VALIDATION", "This purchase was refunded.", 400);
+    if (tx.expiresDate && tx.expiresDate < Date.now()) throw new MobileApiError("VALIDATION", "This purchase has expired.", 400);
     await grant({
       studentId: student.id,
       productId: body.productId,
@@ -219,9 +222,31 @@ export async function verifyPurchase(student: MobileStudent, body: VerifyPurchas
       environment: p.test ? "Sandbox" : "Production",
     });
     // Unacknowledged Play purchases are refunded after 3 days.
+    // The app also consumes the purchase (which acknowledges it) after this call succeeds.
     if (!p.acknowledged) await fetch(p.ackUrl, { method: "POST", headers: { authorization: `Bearer ${p.token}` }, signal: AbortSignal.timeout(10_000) }).catch(() => {});
   }
   return getEntitlements(student.id);
+}
+
+/**
+ * Restore: the app re-sends every store purchase it still holds. Each is verified exactly like
+ * verifyPurchase (idempotent on transactionId; another account's purchase is refused). Failures
+ * are reported per item; the current entitlements are always returned.
+ */
+export async function restorePurchases(student: MobileStudent, items: VerifyPurchaseRequest[]): Promise<RestorePurchasesResponse> {
+  if (!storePurchasesEnabled()) throw new MobileApiError("FORBIDDEN", DISABLED, 403);
+  await assertPlatformOpen("payments"); // pause message, not per-item "Could not verify"
+  const results: RestorePurchasesResponse["results"] = [];
+  for (const item of items) {
+    try {
+      await verifyPurchase(student, item);
+      results.push({ transactionId: item.transactionId, ok: true, message: null });
+    } catch (error) {
+      if (error instanceof MobileApiError && error.status === 403 && error.message === DISABLED) throw error;
+      results.push({ transactionId: item.transactionId, ok: false, message: error instanceof MobileApiError ? error.message : "Could not verify this purchase." });
+    }
+  }
+  return { entitlements: await getEntitlements(student.id), results };
 }
 
 // ─── Webhooks ───────────────────────────────────────────────────────────────
