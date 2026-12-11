@@ -34,7 +34,7 @@ export default function DeleteAccount() {
           This cannot be undone
         </AppText>
         <AppText variant="subhead">
-          Deleting your account removes your profile, attempts, results and rank history. Active premium plans are not refunded automatically.
+          Once an administrator approves the request, your account is closed and your name, email, mobile number, password and Google sign-in are removed. Past test attempts and payment records are kept without your identity. You can sign up again later as a new account. Active premium plans are not refunded automatically.
         </AppText>
       </Card>
       <TextField label='Type DELETE to confirm' value={confirm} onChangeText={setConfirm} autoCapitalize="characters" autoCorrect={false} error={error} />
