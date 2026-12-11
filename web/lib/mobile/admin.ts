@@ -7,6 +7,7 @@ import {
   clearMobileConfigCache,
 } from "@/lib/mobile/config";
 import { MOBILE_SESSION_METHOD } from "@/lib/mobile/auth";
+import { normalizeNavigation, type StoredNavigation } from "@/lib/mobile/navigation";
 
 /**
  * Admin → Mobile App: the one writer of Setting "mobile.app" from the admin panel.
@@ -18,6 +19,8 @@ export interface MobileAppSettingsPatch {
   googleClientIds?: Partial<Record<"android" | "ios" | "web", string>>;
   minSupportedVersion?: string;
   latestVersion?: string;
+  /** Navigation Management: full ordered list for one section (normalised before saving). */
+  navigation?: Partial<StoredNavigation>;
 }
 
 export class MobileAppSettingsError extends Error {}
@@ -57,6 +60,15 @@ export async function saveMobileAppSettings(patch: MobileAppSettingsPatch, actor
       // Empty = no stored value, so the MOBILE_MIN_VERSION / MOBILE_LATEST_VERSION env fallback keeps working.
       if (v) next[k] = v;
       else delete next[k];
+    }
+
+    if (patch.navigation) {
+      const merged = normalizeNavigation({ ...((stored.navigation as object) ?? {}), ...patch.navigation });
+      const before = JSON.stringify(normalizeNavigation(stored.navigation));
+      for (const k of ["testTabs", "bottomTabs"] as const) {
+        if (patch.navigation[k] && JSON.stringify(merged[k]) !== JSON.stringify(JSON.parse(before)[k])) changed.push(`navigation.${k}`);
+      }
+      next.navigation = merged;
     }
 
     await tx.setting.upsert({

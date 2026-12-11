@@ -5,6 +5,7 @@ import { getAuthProviderConfig, isWhatsAppOtpAvailable } from "@/lib/auth-provid
 import { getEffectivePlatformControls, getPlatformControls, DEFAULT_MAINTENANCE_MESSAGE } from "@/lib/platform-controls";
 import { getSiteUrl } from "@/lib/site-url";
 import { configParityFields } from "@/lib/mobile/dashboard-parity";
+import { navigationForApp } from "@/lib/mobile/navigation";
 
 /**
  * Mobile app runtime config. Stored in Setting "mobile.app" (JSON, edited by
@@ -25,6 +26,8 @@ export interface MobileConfig {
   /** Every Android OAuth client id (first = googleClientIds.android). */
   googleAndroidClientIds: string[];
   storeProducts: Record<string, { apple: string | null; google: string | null }>;
+  /** Raw Setting "mobile.app".navigation (normalised by lib/mobile/navigation.ts). */
+  navigation: unknown;
 }
 
 
@@ -65,6 +68,7 @@ export async function getMobileConfig(): Promise<MobileConfig> {
     googleClientIds: { android: androidIds[0] ?? null, ios: str(ids.ios), web: str(ids.web) },
     googleAndroidClientIds: androidIds,
     storeProducts,
+    navigation: stored.navigation,
   };
   cache = { at: Date.now(), value };
   return value;
@@ -143,5 +147,6 @@ export async function buildConfigResponse(): Promise<ConfigResponse> {
     supportEmail: parity.supportEmail || process.env.SUPPORT_EMAIL?.trim() || null,
     privacyUrl: `${site}/privacy`,
     termsUrl: `${site}/terms`,
+    navigation: navigationForApp(cfg.navigation),
   };
 }

@@ -1,7 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react-native';
 
 import { renderWithProviders } from '@/__tests__/test-utils';
-import Notifications from '@/app/(tabs)/notifications';
+import Notifications from '@/app/notifications';
 import { openLink } from '@/features/app/deep-link';
 import { apiFetch } from '@/lib/api';
 

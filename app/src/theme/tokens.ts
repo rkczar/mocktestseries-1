@@ -184,6 +184,19 @@ export const typography = {
 };
 export type TypographyVariant = keyof typeof typography;
 
+/** Website text sizes (web/lib/text-size.ts + globals.css --text-scale): same ids, labels and scale. */
+export const TEXT_SIZES = ['xs', 'sm', 'md', 'lg', 'xl'] as const;
+export type TextSize = (typeof TEXT_SIZES)[number];
+export const TEXT_SIZE_LABELS: Record<TextSize, string> = { xs: 'Very Small', sm: 'Small', md: 'Default', lg: 'Large', xl: 'Extra Large' };
+export const TEXT_SIZE_SCALE: Record<TextSize, number> = { xs: 0.85, sm: 0.9, md: 1, lg: 1.125, xl: 1.25 };
+
+export function scaleTypography(scale: number): typeof typography {
+  if (scale === 1) return typography;
+  return Object.fromEntries(
+    Object.entries(typography).map(([k, v]) => [k, { ...v, fontSize: Math.round(v.fontSize * scale), lineHeight: Math.round(v.lineHeight * scale) }]),
+  ) as typeof typography;
+}
+
 /**
  * Elevation (Stitch): level 1 = cards, level 2 = sticky exam bar / floating controls.
  * Light themes: soft two-layer ambient shadow; dark themes: none (shadows vanish on black — use borders).

@@ -11,25 +11,35 @@ const avg = (n: number | null) => (n == null ? '—' : n.toFixed(1));
 
 /** Website /student/analytics: Ranking & Progress (active exam) + performance across every test. */
 export default function Analytics() {
+  return <AnalyticsView />;
+}
+
+/** Also the bottom-bar "Performance" tab (asTab: no stack header, so it draws its own title under the safe area). */
+export function AnalyticsView({ asTab = false }: { asTab?: boolean }) {
   const t = useTheme();
   const q = useAnalytics(useActiveExamId());
   const savedOn = useConfig().data?.features?.savedQuestions !== false; // website setting via /config; missing = on
 
   if (q.isPending)
     return (
-      <Screen>
+      <Screen edges={asTab ? ['top'] : []}>
         <SkeletonList rows={4} height={120} />
       </Screen>
     );
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  if (q.isError) return asTab ? <Screen edges={['top']}><ErrorState error={q.error} onRetry={() => q.refetch()} /></Screen> : <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const a = q.data;
   const r = a.ranking;
   const recent = a.performanceOverTime.slice(-10).reverse();
 
   return (
     <>
-      <Stack.Screen options={{ title: 'Analytics' }} />
-      <Screen onRefresh={() => q.refetch()} refreshing={q.isRefetching}>
+      {asTab ? null : <Stack.Screen options={{ title: 'Analytics' }} />}
+      <Screen edges={asTab ? ['top'] : []} onRefresh={() => q.refetch()} refreshing={q.isRefetching}>
+        {asTab ? (
+          <AppText variant="title1" accessibilityRole="header">
+            Performance
+          </AppText>
+        ) : null}
         <AppText variant="subhead" color="textMuted">
           Your performance across every test you&apos;ve taken.
         </AppText>

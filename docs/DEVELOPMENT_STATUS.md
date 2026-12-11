@@ -62,8 +62,8 @@ Status words: DONE = implemented + automated tests + independent QA; PARTIAL; TO
 |---|---|---|---|
 | Q1 | One DB / identity / shared logic | DONE in code: /api/mobile/v1 calls website libs; app-only switches removed (268f155) | Production deploy of /api/mobile/v1 (M7, owner approval) |
 | Q2 | Four themes Day/Evening/Night/Eye-Saving | PARTIAL: app has light/dark/midnight/mono; website has light/dark/eyesaver (web/lib/theme.ts) — no Evening anywhere | Map app to website tokens; add Eye-Saving; Evening needs owner decision |
-| Q3 | Header theme + text-size controls | TODO in app (website has text-size xs–xl, web/lib/text-size.ts) | Home header controls, persisted, app-wide font scale |
-| Q4 | MTS branding (icon/header) | TODO: app icons are template assets | Use website MTS logo for icon/adaptive/splash/header (needs new build) |
+| Q3 | Header theme + text-size controls | DONE + QA28: header theme + text size (website xs–xl scale), persisted, also in Appearance | Device check |
+| Q4 | MTS branding (icon/header) | DONE: icons from web/scripts/generate-pwa-icons.mjs --app (website artwork), black splash/adaptive bg, Home wordmark | New EAS build to see icons |
 | Q5 | Review Prev/Next, Q n of N, grid, status | DONE (wave 3 review-nav.tsx, QA25) | Real-device safe-area check |
 | Q6 | AI explanation structured parity | DONE (7 sections, QA25/QA26) | Device check; real AI success path (spend approval) |
 | Q7 | AI Question Variants | DONE (shared core, QA25) | Real generation not run (spend approval) |
@@ -73,9 +73,9 @@ Status words: DONE = implemented + automated tests + independent QA; PARTIAL; TO
 | Q10 | App ops: maintenance, min version/force update, announcements | PARTIAL: min/latest version form; maintenance + announcements reuse website Platform Controls/Announcements | App-only maintenance message? (owner rule: reuse website) |
 | Q11 | Push notifications admin composer | PARTIAL: backend + device registration + announcement hook (OFF); no admin composer/targeting/delivery log UI | Composer, audience (exam enrollment), delivery log; stays OFF until creds + approval |
 | Q12 | Parity matrix | PARTIAL: /root/mts-evidence/mobile-dev/parity/02-FEATURE-MATRIX.md | Refresh into Website/Android/iOS/Required-work table |
-| Q13 | Tests tabs admin order/visibility + Results tab | TODO (tabs hardcoded in app/(tabs)/tests.tsx) | Setting in mobile.app, admin section, app reads /config |
-| Q14 | Bottom nav admin management | TODO (NativeTabs hardcoded) | Same config; essential items locked on |
-| Q15 | Home header bell + badge; remove Alerts tab | TODO (notifications is a bottom tab) | Header bell → existing Alerts screen |
+| Q13 | Tests tabs admin order/visibility + Results tab | DONE + QA28 (mobile.app.navigation → /config; admin section) | Device check |
+| Q14 | Bottom nav admin management | DONE + QA28 (Home/Tests/Profile locked on; Performance optional; labels) | Device check (QA28-P2-4); live preview of unsaved edits (QA28-P2-3) |
+| Q15 | Home header bell + badge; remove Alerts tab | DONE + QA28 (Notifications = stack screen, same /notifications route) | Device check |
 | Q16 | Android preview APK | DONE once (5cf7ec83, staging API) | New build after native/asset changes (Q4) |
 | Q17 | iOS build readiness | TODO (no Apple account/creds) | Owner: Apple Developer account |
 | Q18 | Evidence QA report per feature | ongoing (QA25–27) | Consolidated per-feature status table |

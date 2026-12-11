@@ -41,6 +41,12 @@ export type ApiOk<T> = T & { serverNow: string };
 
 // ─── Config ─────────────────────────────────────────────────────────────────
 /** GET /config (no auth) */
+/** Tests screen tabs (Admin → Mobile App → Navigation Management). RESULTS = the student's attempt history. */
+export type TestTabKey = 'MOCK' | 'SUBJECT' | 'PYQ' | 'LIVE' | 'RESULTS';
+export type BottomTabKey = 'home' | 'tests' | 'performance' | 'profile';
+/** Enabled items only, in admin order; one config for Android and iOS. */
+export interface MobileNavigation { testTabs: TestTabKey[]; bottomTabs: { key: BottomTabKey; label: string }[] }
+
 export interface ConfigResponse {
   minSupportedVersion: string;
   latestVersion: string;
@@ -56,6 +62,8 @@ export interface ConfigResponse {
   googleClientIds: { android: string | null; ios: string | null; web: string | null };
   supportEmail: string | null;
   privacyUrl: string;
+  /** Navigation Management (admin). Optional for old servers: the app falls back to its defaults. */
+  navigation?: MobileNavigation;
   termsUrl: string;
 }
 

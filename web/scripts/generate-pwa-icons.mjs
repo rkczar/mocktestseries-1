@@ -6,6 +6,7 @@
  * wordmark, with a thin green border on the rounded app icons.
  *
  *   node scripts/generate-pwa-icons.mjs
+ *   node scripts/generate-pwa-icons.mjs --app   # Expo app icons → ../app/assets/images (same artwork)
  *
  * The letters are fixed outlines (Poppins ExtraBold, SIL Open Font License,
  * 100 px em, baseline y=0, -0.02em tracking) so the output never depends on
@@ -32,7 +33,7 @@ const BOX = { x1: 5.6, y1: -71.6, x2: 208.4, y2: 0.7 };
  * letters inside the 80% safe zone). `border` = the green rim's share of the
  * width (only on the rounded "any" icons, where nothing crops it).
  */
-function svg({ size, text, radius, border = 0 }) {
+function svg({ size, text, radius, border = 0, bg = BLACK, mono = false }) {
   const scale = (size * text) / (BOX.x2 - BOX.x1);
   const tx = (size - (BOX.x2 - BOX.x1) * scale) / 2 - BOX.x1 * scale;
   const ty = (size - (BOX.y2 - BOX.y1) * scale) / 2 - BOX.y1 * scale;
@@ -41,9 +42,9 @@ function svg({ size, text, radius, border = 0 }) {
     ? `<rect x="${b / 2}" y="${b / 2}" width="${size - b}" height="${size - b}" rx="${size * radius - b / 2}" fill="none" stroke="${GREEN}" stroke-width="${b}"/>`
     : "";
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <rect width="${size}" height="${size}" rx="${size * radius}" fill="${BLACK}"/>${rim}
+  ${bg ? `<rect width="${size}" height="${size}" rx="${size * radius}" fill="${bg}"/>` : ""}${rim}
   <g transform="translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${scale.toFixed(4)})">
-    <path d="${M_PATH}" fill="${GREEN}"/>
+    <path d="${M_PATH}" fill="${mono ? "#FFFFFF" : GREEN}"/>
     <path d="${TS_PATH}" fill="#FFFFFF"/>
   </g>
 </svg>`;
@@ -83,6 +84,29 @@ function ico(images) {
     offset += data.length;
   });
   return Buffer.concat([header, ...images.map((img) => img.data)]);
+}
+
+// Mobile app (Expo, app.config.ts): iOS/store icon full-bleed (iOS applies its mask); Android adaptive
+// foreground keeps "MTS" inside the 66 % safe circle on a black background layer; monochrome = white
+// letters for themed icons; splash = the rounded icon on black.
+const APP_OUT = path.join(process.cwd(), "../app/assets/images");
+const APP_ICONS = [
+  { file: "icon.png", size: 1024, text: 0.66, radius: 0 },
+  { file: "android-icon-foreground.png", size: 1024, text: 0.5, radius: 0, bg: null },
+  { file: "android-icon-background.png", size: 1024, text: 0, radius: 0 },
+  { file: "android-icon-monochrome.png", size: 1024, text: 0.5, radius: 0, bg: null, mono: true },
+  { file: "splash-icon.png", size: 1024, text: 0.66, radius: 0.22, border: 0.02 },
+];
+if (process.argv.includes("--app")) {
+  for (const icon of APP_ICONS) {
+    // text 0 = background layer only (no letters).
+    const markup = icon.text ? svg(icon) : `<svg xmlns="http://www.w3.org/2000/svg" width="${icon.size}" height="${icon.size}"><rect width="100%" height="100%" fill="${BLACK}"/></svg>`;
+    await writeFile(path.join(APP_OUT, icon.file), await png(markup));
+    console.log(`../app/assets/images/${icon.file}`);
+  }
+  await writeFile(path.join(APP_OUT, "favicon.png"), await png(favicon(48)));
+  console.log("../app/assets/images/favicon.png");
+  process.exit(0);
 }
 
 await mkdir(OUT, { recursive: true });

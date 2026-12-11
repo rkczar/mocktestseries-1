@@ -139,6 +139,30 @@ async function main() {
     const sv = await call(R.saved.GET as Handler, "GET", "/saved", A.as);
     check("/analytics and /saved answer 200", an.status === 200 && sv.status === 200, { an: an.status, sv: sv.status });
 
+    // ── Navigation Management (Tests tabs + bottom nav; one config for Android + iOS) ──
+    clearMobileConfigCache();
+    const navDefault = (await call(R.config.GET as Handler, "GET", "/config")).body.navigation;
+    check("nav: defaults when nothing stored (5 tests tabs incl. RESULTS; Home/Tests/Performance/Profile)",
+      JSON.stringify(navDefault?.testTabs) === JSON.stringify(["MOCK", "SUBJECT", "PYQ", "LIVE", "RESULTS"]) && JSON.stringify(navDefault?.bottomTabs?.map((b: Json) => b.key)) === JSON.stringify(["home", "tests", "performance", "profile"]), navDefault);
+    await saveMobileAppSettings({ navigation: { testTabs: [{ key: "PYQ", enabled: true }, { key: "RESULTS", enabled: false }, { key: "BOGUS", enabled: true }, { key: "MOCK", enabled: true }] } }, undefined);
+    await saveMobileAppSettings({ navigation: { bottomTabs: [{ key: "profile", enabled: false, label: "  Me  " }, { key: "performance", enabled: false }, { key: "home", enabled: true, label: "x".repeat(40) }] } }, undefined);
+    const nav = (await call(R.config.GET as Handler, "GET", "/config")).body.navigation;
+    check("nav: tests tabs in admin order, disabled RESULTS hidden, unknown key dropped, missing appended", JSON.stringify(nav?.testTabs) === JSON.stringify(["PYQ", "MOCK", "SUBJECT", "LIVE"]), nav?.testTabs);
+    check("nav: bottom order + trimmed/capped labels; essential Profile cannot be disabled; Performance hidden; Tests appended",
+      JSON.stringify(nav?.bottomTabs) === JSON.stringify([{ key: "profile", label: "Me" }, { key: "home", label: "x".repeat(20) }, { key: "tests", label: "Tests" }]), nav?.bottomTabs);
+    await saveMobileAppSettings({ navigation: { testTabs: ["MOCK", "SUBJECT", "PYQ", "LIVE", "RESULTS"].map((key) => ({ key, enabled: false })) } }, undefined);
+    check("nav: all tests tabs off → first stays on (never an empty Tests screen)", JSON.stringify((await call(R.config.GET as Handler, "GET", "/config")).body.navigation?.testTabs) === JSON.stringify(["MOCK"]));
+    const navAudit = await prisma.auditLog.findFirst({ where: { action: "MOBILE_APP_SETTINGS_SAVED", entityId: MOBILE_SETTING_KEY, createdAt: { gte: started } }, orderBy: { createdAt: "desc" } });
+    check("nav: audit row names the changed section", ((navAudit?.metadata as Json)?.changed ?? []).includes("navigation.testTabs"), navAudit?.metadata);
+    check("nav: website Setting rows untouched", (await websiteSnapshot()) === web0);
+    const { orderByPositions } = await import("@/lib/mobile/navigation");
+    const form = (moves: Record<string, number>) => orderByPositions(["MOCK", "SUBJECT", "PYQ", "LIVE", "RESULTS"].map((key, i) => ({ key, cur: i + 1, pos: moves[key] ?? i + 1 }))).map((x) => x.key).join(",");
+    check("nav form: moving Results to position 1 puts it first (moved item wins a tie)", form({ RESULTS: 1 }) === "RESULTS,MOCK,SUBJECT,PYQ,LIVE", form({ RESULTS: 1 }));
+    check("nav form: moving Full Mocks to 3 places it third", form({ MOCK: 3 }) === "SUBJECT,PYQ,MOCK,LIVE,RESULTS", form({ MOCK: 3 }));
+    check("nav form: two moves (Results→1, PYQ→5) both land where chosen", form({ RESULTS: 1, PYQ: 5 }) === "RESULTS,MOCK,SUBJECT,LIVE,PYQ", form({ RESULTS: 1, PYQ: 5 }));
+    await prisma.setting.update({ where: { key: MOBILE_SETTING_KEY }, data: { value: { ...((await mobileValue()) ?? {}), navigation: undefined } } });
+    clearMobileConfigCache();
+
     // ── google ids / versions merge ──
     await saveMobileAppSettings({ googleClientIds: { android: "", ios: "ios-x" }, minSupportedVersion: "1.2.0", latestVersion: "1.3.0" }, undefined);
     const v2 = await mobileValue();

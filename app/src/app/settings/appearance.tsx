@@ -1,7 +1,7 @@
 import { AccessibilityInfo, View } from 'react-native';
 
 import { AppText, Icon, ListGroup, ListItem, Screen } from '@/components/ui';
-import { palettes, themeLabels, useTheme, useThemePreference, type ThemePreference } from '@/theme';
+import { palettes, TEXT_SIZE_LABELS, TEXT_SIZES, themeLabels, useTheme, useThemePreference, type ThemePreference } from '@/theme';
 
 const ORDER: ThemePreference[] = ['system', 'light', 'dark', 'midnight', 'mono'];
 
@@ -20,7 +20,7 @@ function Swatch({ pref }: { pref: ThemePreference }) {
 }
 
 export default function Appearance() {
-  const { preference, setPreference } = useThemePreference();
+  const { preference, setPreference, textSize, setTextSize } = useThemePreference();
   return (
     <Screen>
       <ListGroup title="Theme">
@@ -28,8 +28,13 @@ export default function Appearance() {
           <ListItem key={p} title={themeLabels[p]} chevron={false} selected={preference === p} onPress={() => { setPreference(p); AccessibilityInfo.announceForAccessibility(`${themeLabels[p]} theme selected`); }} right={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><Swatch pref={p} />{preference === p ? <Icon name="checkmark-circle" size={22} color="primary" /> : <View style={{ width: 22 }} />}</View>} accessibilityHint={preference === p ? undefined : 'Applies this theme'} />
         ))}
       </ListGroup>
+      <ListGroup title="Text size">
+        {TEXT_SIZES.map((v) => (
+          <ListItem key={v} title={TEXT_SIZE_LABELS[v]} chevron={false} selected={textSize === v} onPress={() => { setTextSize(v); AccessibilityInfo.announceForAccessibility(`${TEXT_SIZE_LABELS[v]} text selected`); }} right={textSize === v ? <Icon name="checkmark-circle" size={22} color="primary" /> : <View style={{ width: 22 }} />} />
+        ))}
+      </ListGroup>
       <AppText variant="footnote" color="textMuted">
-        Midnight Monochrome uses true black to save battery on OLED screens. Text size follows your system font size.
+        Midnight Monochrome uses true black to save battery on OLED screens. Text size uses the website&apos;s sizes and also follows your phone&apos;s font size setting.
       </AppText>
     </Screen>
   );

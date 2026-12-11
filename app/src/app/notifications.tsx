@@ -8,6 +8,7 @@ import { useDismissNotification, useMarkNotificationsRead, useNotifications } fr
 import { NotificationCard } from '@/features/notifications/notification-card';
 import { useTheme } from '@/theme';
 
+/** Opened from the Home header bell (and push taps → /notifications); a stack screen, not a tab. */
 export default function Notifications() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -25,7 +26,7 @@ export default function Notifications() {
   return (
     <FlatList
       style={{ flex: 1, backgroundColor: t.colors.background }}
-      contentContainerStyle={{ paddingTop: insets.top + t.spacing.lg, paddingBottom: t.spacing.xxl, gap: t.spacing.md }}
+      contentContainerStyle={{ paddingTop: t.spacing.lg, paddingBottom: insets.bottom + t.spacing.xxl, gap: t.spacing.md }}
       data={q.data?.notifications ?? []}
       keyExtractor={(n) => n.id}
       refreshing={q.isRefetching}
@@ -33,9 +34,6 @@ export default function Notifications() {
       ListHeaderComponent={
         <View style={[pad, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.spacing.xs }]}>
           <View style={{ flexShrink: 1 }}>
-            <AppText variant="title1" accessibilityRole="header">
-              Alerts
-            </AppText>
             {unread > 0 && (
               <AppText variant="subhead" color="textMuted" style={{ fontVariant: ['tabular-nums'] }}>
                 {unread} unread

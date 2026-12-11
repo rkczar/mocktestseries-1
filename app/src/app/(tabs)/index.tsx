@@ -7,6 +7,7 @@ import { AppText, Badge, Button, Card, ErrorState, Icon, ListGroup, Screen, Sect
 import { useAuth } from '@/features/auth/auth-context';
 import { useActiveExamId, useConfig, useDashboard, useExams } from '@/features/data/hooks';
 import { AttemptRow } from '@/features/home/attempt-row';
+import { HeaderControls } from '@/features/home/header-controls';
 import { resolveBlocks, type RenderableBlock } from '@/features/home/blocks';
 import { PremiumCard } from '@/features/home/premium-card';
 import { WeakTopics } from '@/features/home/weak-topics';
@@ -168,13 +169,20 @@ export default function Home() {
 
   return (
     <Screen edges={['top']} onRefresh={() => Promise.all([dash.refetch(), exams.refetch()])} refreshing={dash.isRefetching}>
-      <View style={{ gap: 2 }}>
-        <AppText variant="subhead" color="textMuted">
-          Welcome, Doctor
-        </AppText>
-        <AppText variant="title1" numberOfLines={1} accessibilityRole="header">
-          {student?.name || 'Doctor'}
-        </AppText>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          {/* Website wordmark (web/components/brand/BrandLogo.tsx): text only, follows the theme. */}
+          <AppText variant="headline" weight="700" accessibilityLabel="MockTestSeries.in" testID="brand-wordmark">
+            MockTestSeries.in<AppText variant="caption" weight="600">™</AppText>
+          </AppText>
+          <AppText variant="subhead" color="textMuted">
+            Welcome, Doctor
+          </AppText>
+          <AppText variant="title1" numberOfLines={1} accessibilityRole="header">
+            {student?.name || 'Doctor'}
+          </AppText>
+        </View>
+        <HeaderControls />
       </View>
 
       <Pressable

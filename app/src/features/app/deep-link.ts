@@ -4,7 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { API_ORIGIN } from '@/lib/env';
 
 /** In-app routes a notification link may open; anything else opens on the website. */
-const IN_APP = /^\/(results|test|premium|tests|exams|notifications|leaderboard|history|settings)(\/|$|\?)/;
+const IN_APP = /^\/(results|test|premium|tests|exams|notifications|leaderboard|settings)(\/|$|\?)/;
 
 /** Push payload links: ONLY an allowlisted in-app path (no scheme, host, "//", "\\" or ".."); else null. */
 export function safeAppPath(link: unknown): string | null {

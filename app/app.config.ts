@@ -33,8 +33,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: 'in.mocktestseries.app',
+    // MTS monogram from web/scripts/generate-pwa-icons.mjs --app (same artwork as the website icons).
     adaptiveIcon: {
-      backgroundColor: BRAND,
+      backgroundColor: '#000000',
       foregroundImage: './assets/images/android-icon-foreground.png',
       backgroundImage: './assets/images/android-icon-background.png',
       monochromeImage: './assets/images/android-icon-monochrome.png',
@@ -49,10 +50,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-splash-screen',
       {
-        backgroundColor: BRAND,
+        backgroundColor: '#000000',
         image: './assets/images/splash-icon.png',
         imageWidth: 120,
-        dark: { backgroundColor: '#0B0F0D', image: './assets/images/splash-icon.png' },
+        dark: { backgroundColor: '#000000', image: './assets/images/splash-icon.png' },
       },
     ],
     'expo-secure-store',

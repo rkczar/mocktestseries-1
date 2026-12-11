@@ -1,13 +1,15 @@
+import type { ReactNode } from 'react';
 import { router } from 'expo-router';
 import { FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppText, Button, EmptyState, ErrorState, SkeletonList } from '@/components/ui';
+import { Button, EmptyState, ErrorState, SkeletonList } from '@/components/ui';
 import { useActiveExamId, useAttempts } from '@/features/data/hooks';
 import { AttemptRow } from '@/features/home/attempt-row';
 import { useTheme } from '@/theme';
 
-export default function History() {
+/** Student attempt history (same /attempts data as the website) — the Tests screen "Results" tab. header = the Tests title + tab row. */
+export function ResultsList({ header }: { header: ReactNode }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const examId = useActiveExamId();
@@ -22,11 +24,7 @@ export default function History() {
       data={items}
       keyExtractor={(a) => a.attemptId}
       ListHeaderComponent={
-        <View style={[pad, { marginBottom: t.spacing.lg }]}>
-          <AppText variant="title1" accessibilityRole="header">
-            Results
-          </AppText>
-        </View>
+        <View style={[pad, { marginBottom: t.spacing.lg, gap: t.spacing.md }]}>{header}</View>
       }
       renderItem={({ item, index }) => (
         <View style={pad}>

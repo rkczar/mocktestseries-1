@@ -1,32 +1,50 @@
-import type { TestKind } from '@mts/api-contracts';
+import type { TestKind, TestTabKey } from '@mts/api-contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
 
 import { AppText, Button, Card, EmptyState, ErrorState, Grid, Screen, SectionHeader, Segmented, SkeletonList } from '@/components/ui';
+import { useNavigationConfig } from '@/features/app/navigation';
 import { useActiveExamId, useConfig, useExams, useTests } from '@/features/data/hooks';
+import { ResultsList } from '@/features/results/results-list';
 import { groupByYear } from '@/features/tests/pyq-years';
 import { TestCard } from '@/features/tests/test-card';
 import { useTheme } from '@/theme';
 
-const KINDS: { value: TestKind; label: string }[] = [
-  { value: 'MOCK', label: 'Full Mocks' },
-  { value: 'SUBJECT', label: 'Subject Tests' },
-  { value: 'PYQ', label: 'PYQ' },
-  { value: 'LIVE', label: 'Live CBT' },
-];
+const TAB_LABEL: Record<TestTabKey, string> = { MOCK: 'Full Mocks', SUBJECT: 'Subject Tests', PYQ: 'PYQ', LIVE: 'Live CBT', RESULTS: 'Results' };
 
 export default function Tests() {
   const t = useTheme();
-  const params = useLocalSearchParams<{ kind?: TestKind }>();
-  // Selected kind lives in the route params so Home's "My Test Series" links can preselect it.
-  const kind: TestKind = params.kind ?? 'MOCK';
-  const setKind = (k: TestKind) => router.setParams({ kind: k });
+  const params = useLocalSearchParams<{ kind?: TestTabKey }>();
   const liveEnabled = useConfig().data?.features.liveCbt ?? true;
+  // Admin order + visibility (Navigation Management); Live CBT also follows the website's tests switch.
+  const enabled = useNavigationConfig().testTabs.filter((k) => liveEnabled || k !== 'LIVE');
+  // Only Live CBT enabled while the website pauses tests: still show something useful.
+  const tabs: TestTabKey[] = enabled.length ? enabled : ['RESULTS'];
+  // Selected tab lives in the route params so Home's "My Test Series" links can preselect it; a disabled tab falls back to the first one.
+  const kind: TestTabKey = params.kind && tabs.includes(params.kind) ? params.kind : tabs[0];
+  const setKind = (k: TestTabKey) => router.setParams({ kind: k });
+  const isResults = kind === 'RESULTS';
   const exams = useExams();
   const examId = useActiveExamId();
   const exam = exams.data?.exams.find((e) => e.id === examId);
-  const tests = useTests(examId, kind);
+  const tests = useTests(isResults ? null : examId, (isResults ? 'MOCK' : kind) as TestKind);
   const list = tests.data?.tests ?? [];
+
+  const tabRow = <Segmented value={kind} options={tabs.map((k) => ({ value: k, label: TAB_LABEL[k] }))} onChange={setKind} />;
+  if (isResults) {
+    return (
+      <ResultsList
+        header={
+          <>
+            <AppText variant="title1" accessibilityRole="header">
+              Tests
+            </AppText>
+            {tabRow}
+          </>
+        }
+      />
+    );
+  }
 
   return (
     <Screen edges={['top']} onRefresh={() => tests.refetch()} refreshing={tests.isRefetching}>
@@ -46,7 +64,7 @@ export default function Tests() {
           <Button label="Switch" variant="ghost" onPress={() => router.push('/exams')} accessibilityHint="Switch or add an exam" />
         </Card>
       ) : null}
-      <Segmented value={kind} options={KINDS.filter((k) => liveEnabled || k.value !== 'LIVE')} onChange={setKind} />
+      {tabRow}
       {!examId && !exams.isPending ? (
         <EmptyState icon="school-outline" title="Choose your exam" message="Pick the exam you're preparing for to see its test series." actionLabel="Choose exam" onAction={() => router.push('/exams')} />
       ) : tests.isPending && !tests.data ? (

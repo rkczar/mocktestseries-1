@@ -81,6 +81,7 @@ function RootStack() {
         <Stack.Screen name="results/[attemptId]/index" options={{ title: 'Result' }} />
         <Stack.Screen name="results/[attemptId]/review" options={{ title: 'Answer review' }} />
         <Stack.Screen name="leaderboard" options={{ title: 'Leaderboard' }} />
+        <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
         <Stack.Screen name="premium" options={{ title: 'Premium' }} />
         <Stack.Screen name="payments" options={{ title: 'Payment history' }} />
         <Stack.Screen name="settings/account" options={{ title: 'Edit profile' }} />

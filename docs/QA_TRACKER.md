@@ -114,3 +114,9 @@ Reports: `/root/mts-evidence/mobile-dev/qa*/`. Status: OPEN, FIXED (awaiting ind
 | QA27-P3-2 | P3 | Usage line keeps the Default count when a style hits the daily limit | WON'T FIX — same as website panel |
 | QA27-P3-3 | P3 | App test lacked pending/disabled + error/Retry cases | FIXED: explain-styles.test.tsx case 3 |
 | QA27-P3-4 | P3 | Nothing checked the website AI actions stay thin wrappers over the core | FIXED: verify-p0-answer-reveal +3 checks |
+| QA28-P2-1 | P2 | Tests screen empty when only Live CBT enabled and website tests paused | FIXED: falls back to Results |
+| QA28-P2-2 | P2 | Admin position ties saved in default order (Results→1 landed 2nd) | FIXED: remove-and-insert `orderByPositions` + 3 checks |
+| QA28-P2-3 | P2 | Admin preview shows the published order, not unsaved edits; no duplicate-position warning | OPEN — needs a client component (moves now always resolve) |
+| QA28-P2-4 | P2 | Dynamic bottom tabs not device-tested; launch tab could follow admin order | PARTIAL: `unstable_settings.initialRouteName='index'`; device test DEV-NAV pending |
+| QA28-P3 | P3 | `/history` deep link (removed route); malformed nav payload; Appearance lacked text size | FIXED (/history dropped, guarded + deduped payload, Appearance text-size list) |
+| QA28-P3-FONT | P3 | App text size × system font scale can stack (≤ ~2×); CBT zoom may stack too | OPEN — check on device |

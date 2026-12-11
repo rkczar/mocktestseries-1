@@ -5,6 +5,7 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { getAuthProviderConfig } from "@/lib/auth-provider-config";
 import { getEffectivePlatformControls, getPlatformControls } from "@/lib/platform-controls";
 import { MOBILE_SETTING_KEY, getMobileConfig, pushEnabled, storePurchasesEnabled } from "@/lib/mobile/config";
+import { BOTTOM_TABS, normalizeNavigation } from "@/lib/mobile/navigation";
 import { getMobileAppOverview } from "@/lib/mobile/admin";
 import { RestrictedCard } from "@/components/admin/restricted-card";
 import { DashboardViewSwitch } from "@/components/admin/dashboard-view-switch";
@@ -18,7 +19,6 @@ export const metadata = { title: "Mobile App — Mock Test Series.in Admin" };
 export const dynamic = "force-dynamic";
 
 const PLATFORM = "/admin/system/platform-controls";
-const AUTH = "/admin/settings/authentication";
 
 /** What the app receives from /api/mobile/v1/config — website settings only (read-only here). */
 
@@ -55,6 +55,7 @@ export default async function MobileAppAdminPage({ searchParams }: { searchParam
     }),
   ]);
   const stored = (row?.value && typeof row.value === "object" ? row.value : {}) as Record<string, unknown>;
+  const nav = normalizeNavigation(stored.navigation);
   const str = (v: unknown) => (typeof v === "string" ? v : "");
   const storedIds = (stored.googleClientIds ?? {}) as Record<string, unknown>;
   const idText = (v: unknown) => (Array.isArray(v) ? v.join(", ") : typeof v === "string" ? v : "");
@@ -72,7 +73,7 @@ export default async function MobileAppAdminPage({ searchParams }: { searchParam
         <div>
           <h1 className="text-xl font-semibold text-[var(--color-foreground)]">Mobile App</h1>
           <p className="text-sm text-[var(--color-muted-foreground)]">
-            App status and compatibility. Features, AI, premium and exam settings are the website's own settings and apply to the app
+            App status and compatibility. Features, AI, premium and exam settings are the website&apos;s own settings and apply to the app
             automatically — there are no app-only switches.
           </p>
         </div>
@@ -175,6 +176,54 @@ export default async function MobileAppAdminPage({ searchParams }: { searchParam
           </CardContent>
         </Card>
       </div>
+
+      <Card id="navigation">
+        <CardHeader>
+          <CardTitle>Navigation Management</CardTitle>
+          <CardDescription>
+            One configuration for Android and iOS, applied without a new app build (apps refresh /config on launch and every 5 minutes; server cache up to 15 s).
+            Home, Tests and Profile always stay on.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-6 lg:grid-cols-2">
+          {([
+            ["testTabs", "Tests category tabs", nav.testTabs.map((x) => ({ ...x, essential: false, editLabel: false }))],
+            ["bottomTabs", "Bottom navigation", nav.bottomTabs.map((x) => ({ ...x, essential: BOTTOM_TABS.find((b) => b.key === x.key)?.essential ?? false, editLabel: true }))],
+          ] as const).map(([section, title, items]) => (
+            <form key={section} action={saveMobileAppAction} className="flex flex-col gap-2 text-sm" aria-label={title}>
+              <input type="hidden" name="section" value={section} />
+              <p className="font-medium">{title}</p>
+              <p className="text-xs text-[var(--color-muted-foreground)]" data-testid={`nav-preview-${section}`}>
+                Preview — what the apps show now: {items.filter((x) => x.enabled).map((x) => x.label).join(" → ")}. To move an item, choose the
+                position it should take; the others shift around it.
+              </p>
+              {items.map((x, i) => (
+                <div key={x.key} className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] py-2 last:border-0">
+                  <label className="flex items-center gap-1">
+                    <span className="sr-only">Position of {x.label}</span>
+                    <input type="hidden" name={`cur_${x.key}`} value={i + 1} />
+                    <select name={`pos_${x.key}`} defaultValue={i + 1} className="h-9 rounded-md border border-[var(--color-border)] bg-transparent px-2">
+                      {items.map((_, n) => (
+                        <option key={n} value={n + 1}>{n + 1}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" name={`on_${x.key}`} defaultChecked={x.enabled} disabled={x.essential} className="h-4 w-4" />
+                    {x.essential ? <input type="hidden" name={`on_${x.key}`} value="on" /> : null}
+                    <span className="font-medium">{x.label}</span>
+                    {x.essential ? <span className="text-xs text-[var(--color-muted-foreground)]">always on</span> : null}
+                  </label>
+                  {x.editLabel ? (
+                    <Input name={`label_${x.key}`} defaultValue={x.label} maxLength={20} aria-label={`Label for ${x.key}`} className="h-9 w-40" />
+                  ) : null}
+                </div>
+              ))}
+              <PendingSubmitButton className="self-start">Save {title.toLowerCase()}</PendingSubmitButton>
+            </form>
+          ))}
+        </CardContent>
+      </Card>
 
 
       <Card>
