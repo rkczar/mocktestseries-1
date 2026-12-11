@@ -1,10 +1,11 @@
 import type { AuthResponse, OtpPurpose, OtpSendResponse } from '@mts/api-contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, TextInput, View, type TextInputInstance } from 'react-native';
+import { KeyboardAvoidingView, Platform, View, type TextInputInstance } from 'react-native';
 
 import { AppText, Button, Screen, errorMessage } from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-context';
+import { OtpBoxes } from '@/features/auth/otp-boxes';
 import { isValidOtp, maskMobile } from '@/features/auth/otp';
 import { ApiRequestError, apiFetch } from '@/lib/api';
 import { deviceInfo } from '@/lib/device';
@@ -15,10 +16,11 @@ const LEN = 6;
 export default function Verify() {
   const t = useTheme();
   const { signIn } = useAuth();
-  const params = useLocalSearchParams<{ mobile: string; purpose?: string; name?: string; signUp?: string; resendAfter?: string; channel?: string }>();
+  const params = useLocalSearchParams<{ mobile: string; purpose?: string; name?: string; signUp?: string; pw?: string; resendAfter?: string; channel?: string }>();
   const mobile = params.mobile ?? '';
   const purpose: OtpPurpose = params.purpose === 'register' ? 'register' : 'login';
   const name = purpose === 'register' ? params.name : undefined;
+  const passwordOn = params.pw === '1'; // from Login's config (features.passwordLogin)
   const [noAccount, setNoAccount] = useState(false);
   const signUpOpen = params.signUp !== '0'; // from Login's config (features.otpSignUp)
   const [code, setCode] = useState('');
@@ -63,11 +65,10 @@ export default function Verify() {
   };
 
   const onChange = (v: string) => {
-    const digits = v.replace(/\D/g, '').slice(0, LEN);
-    setCode(digits);
+    setCode(v);
     if (error) setError(null);
     setNoAccount(false);
-    if (digits.length === LEN && !busy) void verify(digits);
+    if (v.length === LEN && !busy) void verify(v);
   };
 
   return (
@@ -81,36 +82,7 @@ export default function Verify() {
           We sent a 6-digit code by {channel} to {maskMobile(mobile)}.
         </AppText>
 
-        <Pressable onPress={() => input.current?.focus()} accessibilityRole="none" accessibilityLabel={`Verification code, ${code.length} of 6 digits entered`}>
-          <View style={{ flexDirection: 'row', gap: t.spacing.sm, justifyContent: 'center', marginVertical: t.spacing.lg }} importantForAccessibility="no-hide-descendants">
-            {Array.from({ length: LEN }, (_, i) => {
-              const active = i === code.length;
-              return (
-                <View
-                  key={i}
-                  style={{ flex: 1, maxWidth: 48, height: 48, borderRadius: t.radius.md, borderWidth: active ? 2 : 1, borderColor: error ? t.colors.danger : active ? t.colors.primary : t.colors.inputBorder, backgroundColor: t.colors.card, alignItems: 'center', justifyContent: 'center' }}>
-                  <AppText variant="title2" style={{ fontVariant: ['tabular-nums'] }}>
-                    {code[i] ?? ''}
-                  </AppText>
-                </View>
-              );
-            })}
-          </View>
-        </Pressable>
-        {/* Real input sits on top of the boxes invisibly so autofill (SMS / one-time-code) works. */}
-        <TextInput
-          ref={input}
-          testID="otp-input"
-          value={code}
-          onChangeText={onChange}
-          autoFocus
-          keyboardType="number-pad"
-          textContentType="oneTimeCode"
-          autoComplete="sms-otp"
-          maxLength={LEN}
-          accessibilityLabel="Verification code"
-          style={{ position: 'absolute', opacity: 0, height: 1, width: 1 }}
-        />
+        <OtpBoxes ref={input} value={code} onChange={onChange} error={!!error} />
         {error ? (
           <AppText variant="footnote" color="danger" accessibilityRole="alert" align="center" testID="otp-error">
             {error}
@@ -118,7 +90,7 @@ export default function Verify() {
         ) : null}
         {noAccount && signUpOpen ? (
           // shortcut: leaves the first Login under this one in the stack (P3 STITCH-BACKSTACK); fine until a fresh-params pop exists.
-          <Button label="Create an account" size="lg" fullWidth onPress={() => router.replace({ pathname: '/login', params: { mode: 'register', mobile } })} testID="create-account" />
+          <Button label="Create an account" size="lg" fullWidth onPress={() => router.replace(passwordOn ? { pathname: '/register', params: { mobile } } : { pathname: '/login', params: { mode: 'register', mobile } })} testID="create-account" />
         ) : (
           <Button label="Verify" size="lg" fullWidth loading={busy} onPress={() => verify()} testID="verify-otp" />
         )}

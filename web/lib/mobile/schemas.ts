@@ -25,6 +25,21 @@ export const otpVerifySchema = z.object({
   name: z.string().max(200).optional(),
 });
 export const googleLoginSchema = z.object({ idToken: z.string().min(20).max(8192), device: deviceInfoSchema });
+export const passwordLoginSchema = z.object({ identifier: z.string().max(200), password: z.string().max(200), device: deviceInfoSchema });
+/** Shape only: the field rules (website registerSchema) run in lib/student-signin.ts registerWithOtpAndPassword. */
+export const registerSchema = z.object({
+  name: z.string().max(200),
+  mobile: z.string().min(10).max(20),
+  code: z.string().regex(/^[0-9]{6}$/, "enter the 6-digit code"),
+  email: z.string().max(254),
+  password: z.string().max(200),
+  confirmPassword: z.string().max(200),
+  acceptTerms: z.boolean(),
+  device: deviceInfoSchema,
+});
+export const passwordResetSendSchema = z.object({ identifier: z.string().trim().min(1, "Enter your email, mobile number or User ID.").max(200), channel: z.enum(["SMS", "WHATSAPP"]).optional() });
+export const passwordResetVerifySchema = z.object({ identifier: z.string().trim().min(1).max(200), code: z.string().max(10) });
+export const passwordResetCompleteSchema = z.object({ resetToken: z.string().min(1).max(200), newPassword: z.string().max(200), confirmPassword: z.string().max(200) });
 export const refreshSchema = z.object({ refreshToken: z.string().min(20).max(200), installId: installIdSchema });
 export const logoutSchema = z.object({ refreshToken: z.string().min(20).max(200) });
 

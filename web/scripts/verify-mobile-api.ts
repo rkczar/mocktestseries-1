@@ -22,7 +22,7 @@ if (!/\/mts_mobile_flows(\?|$)/.test(process.env.DATABASE_URL ?? "")) {
   process.exit(2);
 }
 // Never reach a real SMS / Google / store provider from a test process.
-for (const k of Object.keys(process.env)) if (/^(MSG91_|MOBILE_STORE_|APPLE_IAP_|GOOGLE_PLAY_|OPENROUTER|ANTHROPIC|OPENAI|GEMINI|GOOGLE_AI|OLLAMA)/.test(k)) delete process.env[k];
+for (const k of Object.keys(process.env)) if (/^(MSG91_|SMS_|MOBILE_STORE_|APPLE_IAP_|GOOGLE_PLAY_|OPENROUTER|ANTHROPIC|OPENAI|GEMINI|GOOGLE_AI|OLLAMA)/.test(k)) delete process.env[k];
 process.env.GOOGLE_CLIENT_ID = "verify-web.apps.googleusercontent.com";
 process.env.GOOGLE_CLIENT_SECRET = "verify-secret";
 process.env.MOBILE_GOOGLE_CLIENT_IDS = JSON.stringify({ android: "verify-android.apps.googleusercontent.com" });
@@ -60,6 +60,11 @@ async function main() {
     config: await import("@/app/api/mobile/v1/config/route"),
     otpVerify: await import("@/app/api/mobile/v1/auth/otp/verify/route"),
     google: await import("@/app/api/mobile/v1/auth/google/route"),
+    password: await import("@/app/api/mobile/v1/auth/password/route"),
+    register: await import("@/app/api/mobile/v1/auth/register/route"),
+    resetSend: await import("@/app/api/mobile/v1/auth/password-reset/send/route"),
+    resetVerify: await import("@/app/api/mobile/v1/auth/password-reset/verify/route"),
+    resetComplete: await import("@/app/api/mobile/v1/auth/password-reset/complete/route"),
     refresh: await import("@/app/api/mobile/v1/auth/refresh/route"),
     logout: await import("@/app/api/mobile/v1/auth/logout/route"),
     me: await import("@/app/api/mobile/v1/me/route"),
@@ -89,6 +94,7 @@ async function main() {
 
   const createdStudents: string[] = [];
   const mobiles: string[] = [];
+  const extraIdentifiers: string[] = [];
   const freeMockBefore = await prisma.mockTest.findUniqueOrThrow({ where: { id: FREE_MOCK }, select: { resultReleaseMode: true, resultReleaseAt: true, availableFrom: true, availableUntil: true } });
 
   const ipFor = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
@@ -548,6 +554,288 @@ async function main() {
       if (g.body.student?.id) createdStudents.push(g.body.student.id);
       const stored = g.body.student?.id ? (await prisma.student.findUnique({ where: { id: g.body.student.id }, select: { name: true } }))?.name : undefined;
       check(`QA22-N5: Google name ${JSON.stringify(raw)} stored as ${JSON.stringify(want)}`, g.status === 200 && stored === want, { status: g.status, stored });
+    }
+
+    // ── OTP + Google parity (owner decision: both platforms offer OTP + Google on the website's logic) ──
+    {
+      // Returning Google user → same student, not new.
+      const gAgain = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-3`, email: okEmail, email_verified: true }), device: device(insG) } });
+      check("google returning user: same student, isNewStudent=false", gAgain.status === 200 && gAgain.body.student?.id === gOk.body.student?.id && gAgain.body.isNewStudent === false, gAgain.body);
+      // Google session: refresh rotates, logout ends it — same as OTP sessions.
+      const gRef = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: gAgain.body.tokens.refreshToken, installId: insG } });
+      const gMe = await call(R.me.GET as Handler, "GET", "/me", { token: gRef.body.tokens?.accessToken, installId: insG });
+      check("google session: refresh → new pair, new access token works", gRef.status === 200 && gRef.body.tokens.refreshToken !== gAgain.body.tokens.refreshToken && gMe.status === 200 && gMe.body.student?.id === gOk.body.student?.id, { gRef: gRef.body, gMe: gMe.body });
+      const gLo = await call(R.logout.POST, "POST", "/auth/logout", { body: { refreshToken: gRef.body.tokens.refreshToken } });
+      const gMeLo = await call(R.me.GET as Handler, "GET", "/me", { token: gRef.body.tokens.accessToken, installId: insG });
+      const gRefLo = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: gRef.body.tokens.refreshToken, installId: insG } });
+      check("google session: logout → access 401, refresh 401", gLo.status === 200 && gMeLo.status === 401 && gRefLo.status === 401, { gLo: gLo.body, gMeLo: gMeLo.status, gRefLo: gRefLo.status });
+
+      // Existing WEBSITE account: verified email + OTP-verified mobile, exam enrollment, active entitlement.
+      const wEmail = `verify-w-${RUN}@example.test`;
+      const wDigits = `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+      mobiles.push(`+91${wDigits}`);
+      const web = await prisma.student.create({
+        data: { studentId: `VFW${RUN}${Math.floor(Math.random() * 1000)}`, name: "Verify Web", email: wEmail, emailVerifiedAt: new Date(), mobile: `+91${wDigits}`, mobileVerifiedAt: new Date(), authProvider: "CREDENTIALS" },
+      });
+      createdStudents.push(web.id);
+      await prisma.studentExamEnrollment.create({ data: { studentId: web.id, examId: EXAM } });
+      await prisma.studentEntitlement.create({ data: { studentId: web.id, productId: PRODUCT, source: "ADMIN_GRANT", status: "ACTIVE", startsAt: new Date() } });
+      const before = await prisma.student.count({ where: { email: wEmail } });
+      const insW1 = install();
+      const gW = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-web`, email: wEmail, email_verified: true }), device: device(insW1) } });
+      const after = await prisma.student.count({ where: { email: wEmail } });
+      check("google + existing website account (verified email) → SAME student, no new row", gW.status === 200 && gW.body.student?.id === web.id && gW.body.student?.studentId === web.studentId && gW.body.isNewStudent === false && before === 1 && after === 1, { gW: gW.body, before, after });
+      const insW2 = install();
+      const oW = await otpLogin(insW2, wDigits);
+      check("OTP with the same account's verified mobile → SAME student", oW.status === 200 && oW.body.student?.id === web.id && oW.body.student?.studentId === web.studentId && oW.body.isNewStudent === false, oW.body);
+      const view = async (tok: string, ins: string) => {
+        const [me, ex, en] = await Promise.all([
+          call(R.me.GET as Handler, "GET", "/me", { token: tok, installId: ins }),
+          call(R.exams.GET as Handler, "GET", "/exams", { token: tok, installId: ins }),
+          call(R.entitlements.GET as Handler, "GET", "/entitlements", { token: tok, installId: ins }),
+        ]);
+        return { id: me.body.student?.id, enrolled: (ex.body.exams ?? []).filter((e: Json) => e.enrolled).map((e: Json) => e.id).sort(), full: en.body.hasFullAccess, plans: JSON.stringify(en.body.plans) };
+      };
+      const vG = await view(gW.body.tokens.accessToken, insW1);
+      const vO = await view(oW.body.tokens.accessToken, insW2);
+      check("OTP and Google sessions: same /me student, same exam enrollment, same entitlements", vG.id === web.id && JSON.stringify(vG) === JSON.stringify(vO) && vG.enrolled.includes(EXAM), { vG, vO });
+
+      // OTP expired code → OTP_EXPIRED, nothing created.
+      const xDigits = `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+      mobiles.push(`+91${xDigits}`);
+      await prisma.otpRequest.create({ data: { mobile: `+91${xDigits}`, purpose: "LOGIN", otpHash: await argon2.hash("123456"), expiresAt: new Date(Date.now() - 60_000), ipAddress: "10.0.0.1", maxAttempts: 5 } });
+      const xp = await call(R.otpVerify.POST, "POST", "/auth/otp/verify", { body: { mobile: xDigits, code: "123456", device: device(install()), name: "Verify" } });
+      check("OTP expired code → 400 OTP_EXPIRED, no tokens, no student", xp.status === 400 && xp.body.error?.code === "OTP_EXPIRED" && !xp.body.tokens && (await prisma.student.count({ where: { mobile: `+91${xDigits}` } })) === 0, xp.body);
+
+      // Too many wrong codes → locked after the website's 5 attempts per code (even the right code is refused).
+      const lDigits = `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+      mobiles.push(`+91${lDigits}`);
+      await prisma.otpRequest.create({ data: { mobile: `+91${lDigits}`, purpose: "LOGIN", otpHash: await argon2.hash("654321"), expiresAt: new Date(Date.now() + 5 * 60_000), ipAddress: "10.0.0.1", maxAttempts: 5 } });
+      const insL = install();
+      const wrong: number[] = [];
+      for (let k = 0; k < 5; k++) wrong.push((await call(R.otpVerify.POST, "POST", "/auth/otp/verify", { body: { mobile: lDigits, code: "000000", device: device(insL) } })).status);
+      const locked = await call(R.otpVerify.POST, "POST", "/auth/otp/verify", { body: { mobile: lDigits, code: "654321", device: device(insL) } });
+      check("OTP 5 wrong codes → 400 each, then the correct code → 429 RATE_LIMITED, no student",
+        wrong.every((st) => st === 400) && locked.status === 429 && locked.body.error?.code === "RATE_LIMITED" && !locked.body.tokens && (await prisma.student.count({ where: { mobile: `+91${lDigits}` } })) === 0,
+        { wrong, locked: locked.body });
+    }
+
+    // ── AUTH-FULL: password sign-in, one-form registration, Forgot Password (website logic) ──
+    {
+      const ident = (s: string) => { extraIdentifiers.push(s.trim().toLowerCase()); return s; };
+      const newDigits = () => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+      /** A REGISTER code for the number, made the way lib/otp.ts makes it (no SMS). */
+      const regCode = async (digits: string, purpose: "REGISTER" | "RESET_PASSWORD" = "REGISTER") => {
+        const code = String(Math.floor(100000 + Math.random() * 899999));
+        if (!mobiles.includes(`+91${digits}`)) mobiles.push(`+91${digits}`);
+        await prisma.otpRequest.create({ data: { mobile: `+91${digits}`, purpose, otpHash: await argon2.hash(code), expiresAt: new Date(Date.now() + 5 * 60_000), ipAddress: "10.0.0.1", maxAttempts: 5 } });
+        return code;
+      };
+      const pending = (digits: string) => prisma.otpRequest.count({ where: { mobile: `+91${digits}`, purpose: "REGISTER", consumedAt: null } });
+      const reg = (body: Json) => call(R.register.POST, "POST", "/auth/register", { body: { acceptTerms: true, ...body } });
+      const pwLogin = (identifier: string, password: string, installId: string) => call(R.password.POST, "POST", "/auth/password", { body: { identifier, password, device: device(installId) } });
+      const PW = `Verify-${RUN}-pass1`;
+
+      const cfgPw = await call(R.config.GET, "GET", "/config");
+      check("config: features.passwordLogin = website passwordEnabled (default on)", cfgPw.body.features?.passwordLogin === true, cfgPw.body.features);
+
+      // Registration success: ONE student, verified mobile, lowercase email, password, website side-effects.
+      const rDigits = newDigits();
+      const rEmail = ident(`Verify-Reg-${RUN}@Example.test`);
+      const insR = install();
+      const rOk = await reg({ name: "  Verify   Register ", mobile: `+91 ${rDigits}`, code: await regCode(rDigits), email: rEmail, password: PW, confirmPassword: PW, device: device(insR) });
+      if (rOk.body.student?.id) createdStudents.push(rOk.body.student.id);
+      const rRow = rOk.body.student?.id ? await prisma.student.findUnique({ where: { id: rOk.body.student.id }, include: { profile: true } }) : null;
+      const rAct = rRow ? await prisma.studentActivity.findFirst({ where: { studentId: rRow.id, activity: "REGISTERED" } }) : null;
+      check("register: 200 tokens, isNewStudent, email lowercased, mobile E.164 verified, argon2 password, name normalised, profile + REGISTERED",
+        rOk.status === 200 && rOk.body.isNewStudent === true && !!rOk.body.tokens?.refreshToken && rRow?.email === rEmail.toLowerCase() && rRow?.mobile === `+91${rDigits}` && !!rRow?.mobileVerifiedAt &&
+          rRow?.passwordHash?.startsWith("$argon2") && rRow?.name === "Verify Register" && rRow?.authProvider === "CREDENTIALS" && !!rRow?.profile && (rAct?.metadata as Json)?.method === "password" &&
+          rOk.body.student?.mobileVerified === true && rOk.body.student?.emailVerified === false,
+        { body: rOk.body, rRow: rRow && { ...rRow, passwordHash: !!rRow.passwordHash } });
+      const rMe = await call(R.me.GET as Handler, "GET", "/me", { token: rOk.body.tokens?.accessToken, installId: insR });
+      check("register: access token works (/me)", rMe.status === 200 && rMe.body.student?.id === rRow?.id, rMe.body);
+
+      // ACCOUNT_EXISTS only after the OTP is proven (no account lookup without the code).
+      const eDigits = newDigits();
+      const eCode = await regCode(eDigits);
+      const eGuess = await reg({ name: "Verify Dup", mobile: eDigits, code: "000000", email: rEmail.toUpperCase(), password: PW, confirmPassword: PW, device: device(install()) });
+      await regCode(rDigits); // a pending code exists for the taken number; the guess is wrong
+      const mGuess = await reg({ name: "Verify Dup", mobile: rDigits, code: "000000", email: ident(`verify-guess-${RUN}@example.test`), password: PW, confirmPassword: PW, device: device(install()) });
+      check("register: wrong code with an existing email / existing mobile → 400 OTP_INVALID, never ACCOUNT_EXISTS (no enumeration)",
+        eGuess.status === 400 && eGuess.body.error?.code === "OTP_INVALID" && mGuess.status === 400 && mGuess.body.error?.code === "OTP_INVALID", { eGuess: eGuess.body, mGuess: mGuess.body });
+      const eDup = await reg({ name: "Verify Dup", mobile: eDigits, code: eCode, email: rEmail.toUpperCase(), password: PW, confirmPassword: PW, device: device(install()) });
+      check("register: right code + same email (any case) → 409 ACCOUNT_EXISTS, no student",
+        eDup.status === 409 && eDup.body.error?.code === "ACCOUNT_EXISTS" && (await prisma.student.count({ where: { mobile: `+91${eDigits}` } })) === 0, eDup.body);
+      // ACCOUNT_EXISTS — mobile, including an old account that stored the number without +91.
+      const mDup = await reg({ name: "Verify Dup", mobile: rDigits, code: await regCode(rDigits), email: ident(`verify-reg2-${RUN}@example.test`), password: PW, confirmPassword: PW, device: device(install()) });
+      check("register: same mobile → 409 ACCOUNT_EXISTS", mDup.status === 409 && mDup.body.error?.code === "ACCOUNT_EXISTS" && (await prisma.student.count({ where: { email: `verify-reg2-${RUN}@example.test` } })) === 0, mDup.body);
+      const lDigits2 = newDigits();
+      const legacy = await prisma.student.create({ data: { studentId: `VFL${RUN}${Math.floor(Math.random() * 1000)}`, name: "Verify Legacy", mobile: lDigits2, authProvider: "CREDENTIALS" } });
+      createdStudents.push(legacy.id);
+      const lDup = await reg({ name: "Verify Dup", mobile: `0${lDigits2}`, code: await regCode(lDigits2), email: ident(`verify-reg3-${RUN}@example.test`), password: PW, confirmPassword: PW, device: device(install()) });
+      check("register: mobile stored in an old spelling (no +91) → 409 ACCOUNT_EXISTS", lDup.status === 409 && lDup.body.error?.code === "ACCOUNT_EXISTS" && (await prisma.student.count({ where: { email: `verify-reg3-${RUN}@example.test` } })) === 0, lDup.body);
+
+      // Website registerSchema rules (same messages), checked before the code is consumed.
+      const vDigits = newDigits();
+      const vCode = await regCode(vDigits);
+      const base = { name: "Verify Valid", mobile: vDigits, code: vCode, email: ident(`verify-v-${RUN}@example.test`), password: PW, confirmPassword: PW, device: device(install()) };
+      const bad: [string, Json, RegExp][] = [
+        ["passwords differ", { confirmPassword: `${PW}x` }, /Passwords do not match/],
+        ["password < 8", { password: "short", confirmPassword: "short" }, /at least 8/],
+        ["bad email", { email: "not-an-email" }, /valid email/],
+        ["terms not accepted", { acceptTerms: false }, /Terms/],
+        ["name too short", { name: "A" }, /full name/],
+        ["non-Indian mobile", { mobile: "+1 5551234567" }, /Indian mobile/],
+      ];
+      for (const [label, patch, msg] of bad) {
+        const r = await reg({ ...base, ...patch });
+        check(`register validation: ${label} → 400 VALIDATION`, r.status === 400 && r.body.error?.code === "VALIDATION" && msg.test(r.body.error?.message ?? ""), r.body);
+      }
+      check("register validation: no OTP consumed, no student", (await pending(vDigits)) === 1 && (await prisma.student.count({ where: { mobile: `+91${vDigits}` } })) === 0);
+      const wrongCode = await reg({ ...base, code: "000000" });
+      check("register: wrong code → 400 OTP_INVALID, no student", wrongCode.status === 400 && wrongCode.body.error?.code === "OTP_INVALID" && (await prisma.student.count({ where: { mobile: `+91${vDigits}` } })) === 0, wrongCode.body);
+      // Unique-constraint race: two parallel registrations for one number → exactly one student.
+      const raceDigits = newDigits();
+      const raceCode = await regCode(raceDigits);
+      const race = await Promise.all([0, 1].map((k) => reg({ name: "Verify Race", mobile: raceDigits, code: raceCode, email: ident(`verify-race${k}-${RUN}@example.test`), password: PW, confirmPassword: PW, device: device(install()) })));
+      for (const r of race) if (r.body.student?.id) createdStudents.push(r.body.student.id);
+      check("register race: same number twice in parallel → exactly one student, the other refused",
+        (await prisma.student.count({ where: { mobile: `+91${raceDigits}` } })) === 1 && race.filter((r) => r.status === 200).length === 1 && race.some((r) => r.status >= 400), race.map((r) => r.body));
+
+      // Password sign-in: User ID / email / mobile spellings → same student (same install: one device).
+      const sid = rRow!.id;
+      const userId = rRow!.studentId;
+      const ids: [string, string][] = [["User ID (lower case)", userId.toLowerCase()], ["email (upper case)", rEmail.toUpperCase()], ["mobile 10 digits", rDigits], ["mobile +91 spaced", `+91 ${rDigits}`]];
+      for (const [label, id] of ids) {
+        ident(id);
+        const r = await pwLogin(id, PW, insR);
+        check(`password login via ${label} → 200 same student`, r.status === 200 && r.body.student?.id === sid && r.body.isNewStudent === false && !!r.body.tokens?.accessToken, r.body);
+      }
+      const pwAct = await prisma.studentActivity.findFirst({ where: { studentId: sid, activity: "LOGIN" }, orderBy: { createdAt: "desc" } });
+      const pwAtt = await prisma.studentLoginAttempt.findFirst({ where: { studentId: sid, method: "PASSWORD", success: true } });
+      const lastLogin = (await prisma.student.findUnique({ where: { id: sid }, select: { lastLoginAt: true } }))?.lastLoginAt;
+      check("password login: website records (LOGIN activity method password, PASSWORD attempt, lastLoginAt), one live MOBILE session",
+        (pwAct?.metadata as Json)?.method === "password" && (pwAct?.metadata as Json)?.client === "mobile" && !!pwAtt && !!lastLogin && (await prisma.studentSession.count({ where: { studentId: sid, revokedAt: null, method: "MOBILE" } })) === 1);
+      const wrongPw = await pwLogin(userId, "wrong-password", insR);
+      const unknownId = await pwLogin(ident(`nobody-${RUN}@example.test`), PW, insR);
+      check("password login: wrong password → 401 INVALID_CREDENTIALS", wrongPw.status === 401 && wrongPw.body.error?.code === "INVALID_CREDENTIALS", wrongPw.body);
+      check("password login: unknown account → same 401 + same message (no enumeration)", unknownId.status === 401 && unknownId.body.error?.code === "INVALID_CREDENTIALS" && unknownId.body.error?.message === wrongPw.body.error?.message, unknownId.body);
+      const noPwStudent = await otpLogin(install()); // OTP account: no password set
+      const noPw = await pwLogin(noPwStudent.digits, PW, install());
+      check("password login: account without a password → same 401", noPw.status === 401 && noPw.body.error?.code === "INVALID_CREDENTIALS", noPw.body);
+
+      // Rate limits: website per-identifier cap (10 failures / 15 min, any IP) and the app's per-install cap.
+      const rlEmail = ident(`verify-rl-${RUN}@example.test`);
+      const rlStudent = await prisma.student.create({ data: { studentId: `VFR${RUN}${Math.floor(Math.random() * 1000)}`, name: "Verify RL", email: rlEmail, passwordHash: await argon2.hash(PW), authProvider: "CREDENTIALS" } });
+      createdStudents.push(rlStudent.id);
+      const rlFails: number[] = [];
+      for (let k = 0; k < 10; k++) rlFails.push((await pwLogin(rlEmail, "wrong-password", install())).status);
+      const rlRight = await pwLogin(rlEmail, PW, install());
+      check("password rate limit: 10 failures for one identifier → right password now 429 RATE_LIMITED", rlFails.every((st) => st === 401) && rlRight.status === 429 && rlRight.body.error?.code === "RATE_LIMITED", { rlFails, rlRight: rlRight.body });
+      const insRl = install();
+      for (let k = 0; k < 10; k++) await pwLogin(ident(`verify-rl-x${k}-${RUN}@example.test`), "wrong-password", insRl);
+      const rlInstall = await pwLogin(ident(`verify-rl-y-${RUN}@example.test`), "wrong-password", insRl);
+      check("password rate limit: 10 failures from one install → 429 RATE_LIMITED", rlInstall.status === 429 && rlInstall.body.error?.code === "RATE_LIMITED", rlInstall.body);
+
+      // Duplicate prevention: registered (unverified email) then Google with the same email → never a second account.
+      const gReg1 = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-reg`, email: rEmail.toLowerCase(), email_verified: true }), device: device(insR) } });
+      check("register then Google (same email, account email not yet verified) → 409 GOOGLE_LINK_UNVERIFIED, still one account",
+        gReg1.status === 409 && gReg1.body.error?.code === "GOOGLE_LINK_UNVERIFIED" && (await prisma.student.count({ where: { email: rEmail.toLowerCase() } })) === 1, gReg1.body);
+      await prisma.student.update({ where: { id: sid }, data: { emailVerifiedAt: new Date() } }); // as after the email-verification flow
+      const gReg2 = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-reg`, email: rEmail.toLowerCase(), email_verified: true }), device: device(insR) } });
+      check("register then Google after email verified → links SAME student, no new row",
+        gReg2.status === 200 && gReg2.body.student?.id === sid && gReg2.body.isNewStudent === false && (await prisma.student.count({ where: { email: rEmail.toLowerCase() } })) === 1, gReg2.body);
+
+      // Several Android client ids (EAS key + Play App Signing key): all accepted, config shows the first.
+      {
+        const { clearMobileConfigCache, getMobileConfig } = await import("@/lib/mobile/config");
+        const prevIds = process.env.MOBILE_GOOGLE_CLIENT_IDS;
+        process.env.MOBILE_GOOGLE_CLIENT_IDS = JSON.stringify({ android: ["verify-android.apps.googleusercontent.com", "verify-play.apps.googleusercontent.com"] });
+        clearMobileConfigCache();
+        const cfg2 = await call(R.config.GET, "GET", "/config");
+        const gPlay = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-reg`, email: rEmail.toLowerCase(), email_verified: true, azp: "verify-play.apps.googleusercontent.com" }, "verify-play.apps.googleusercontent.com"), device: device(insR) } });
+        const gOther = await call(R.google.POST, "POST", "/auth/google", { body: { idToken: await gToken(good.privateKey, { sub: `g-${RUN}-reg`, email: rEmail.toLowerCase(), email_verified: true }, "verify-other.apps.googleusercontent.com"), device: device(install()) } });
+        check("google: 2nd Android client id (array) accepted as aud+azp; config android = first; unknown aud still 401",
+          cfg2.body.googleClientIds?.android === "verify-android.apps.googleusercontent.com" && gPlay.status === 200 && gPlay.body.student?.id === sid && gOther.status === 401, { cfg: cfg2.body.googleClientIds, gPlay: gPlay.body, gOther: gOther.body });
+        process.env.MOBILE_GOOGLE_CLIENT_IDS = JSON.stringify({ android: " a.apps.googleusercontent.com , b.apps.googleusercontent.com ," });
+        clearMobileConfigCache();
+        const c3 = await getMobileConfig();
+        check("google: comma-separated Android ids parsed", c3.googleClientIds.android === "a.apps.googleusercontent.com" && JSON.stringify(c3.googleAndroidClientIds) === JSON.stringify(["a.apps.googleusercontent.com", "b.apps.googleusercontent.com"]), c3);
+        process.env.MOBILE_GOOGLE_CLIENT_IDS = prevIds;
+        clearMobileConfigCache();
+      }
+
+      // Forgot Password: no enumeration on send; verify → token; complete ends every session.
+      const sendKnown = await call(R.resetSend.POST, "POST", "/auth/password-reset/send", { installId: install(), body: { identifier: ident(userId) } });
+      const sendUnknown = await call(R.resetSend.POST, "POST", "/auth/password-reset/send", { installId: install(), body: { identifier: ident(`nobody-${RUN}@example.test`) } });
+      const strip = (b: Json) => JSON.stringify({ ...b, serverNow: undefined });
+      check("reset send: known and unknown account → identical 200 {sent:true} (no enumeration, no devCode)",
+        sendKnown.status === 200 && sendUnknown.status === 200 && sendKnown.body.sent === true && strip(sendKnown.body) === strip(sendUnknown.body) && !("devCode" in sendKnown.body), { sendKnown: sendKnown.body, sendUnknown: sendUnknown.body });
+      await prisma.otpRequest.updateMany({ where: { mobile: `+91${rDigits}`, purpose: "RESET_PASSWORD", consumedAt: null }, data: { consumedAt: new Date() } });
+      const resetCode = await regCode(rDigits, "RESET_PASSWORD");
+      const vWrong = await call(R.resetVerify.POST, "POST", "/auth/password-reset/verify", { installId: install(), body: { identifier: userId, code: "000000" } });
+      const vUnknown = await call(R.resetVerify.POST, "POST", "/auth/password-reset/verify", { installId: install(), body: { identifier: `nobody-${RUN}@example.test`, code: "123456" } });
+      check("reset verify: wrong code and unknown account → same 400 OTP_INVALID message", vWrong.status === 400 && vWrong.body.error?.code === "OTP_INVALID" && vUnknown.status === 400 && vUnknown.body.error?.message === vWrong.body.error?.message, { vWrong: vWrong.body, vUnknown: vUnknown.body });
+      // Two live sessions before the reset: this install + another device.
+      const insR2 = install();
+      const before1 = await pwLogin(rEmail, PW, insR);
+      const before2 = await pwLogin(userId, PW, insR2);
+      const vOk = await call(R.resetVerify.POST, "POST", "/auth/password-reset/verify", { installId: install(), body: { identifier: `+91${rDigits}`, code: resetCode } });
+      check("reset verify: right code (mobile identifier) → resetToken", vOk.status === 200 && typeof vOk.body.resetToken === "string" && vOk.body.resetToken.length > 20, vOk.body);
+      const NEWPW = `Verify-${RUN}-new2`;
+      const cMismatch = await call(R.resetComplete.POST, "POST", "/auth/password-reset/complete", { body: { resetToken: vOk.body.resetToken, newPassword: NEWPW, confirmPassword: `${NEWPW}x` } });
+      check("reset complete: passwords differ → 400 VALIDATION", cMismatch.status === 400 && cMismatch.body.error?.code === "VALIDATION", cMismatch.body);
+      const cShort = await call(R.resetComplete.POST, "POST", "/auth/password-reset/complete", { body: { resetToken: vOk.body.resetToken, newPassword: "short", confirmPassword: "short" } });
+      check("reset complete: < 8 chars → 400 VALIDATION", cShort.status === 400 && cShort.body.error?.code === "VALIDATION", cShort.body);
+      const cOk = await call(R.resetComplete.POST, "POST", "/auth/password-reset/complete", { body: { resetToken: vOk.body.resetToken, newPassword: NEWPW, confirmPassword: NEWPW } });
+      check("reset complete → 200 ok", cOk.status === 200 && cOk.body.ok === true, cOk.body);
+      const after1 = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: before1.body.tokens?.refreshToken, installId: insR } });
+      const after2 = await call(R.refresh.POST, "POST", "/auth/refresh", { body: { refreshToken: before2.body.tokens?.refreshToken, installId: insR2 } });
+      const afterMe = await call(R.me.GET as Handler, "GET", "/me", { token: before1.body.tokens?.accessToken, installId: insR });
+      check("reset complete: every mobile refresh token and access token ends (401)", before1.status === 200 && before2.status === 200 && after1.status === 401 && after2.status === 401 && afterMe.status === 401,
+        { after1: after1.body, after2: after2.body, afterMe: afterMe.body });
+      check("reset complete: no live session left for the student", (await prisma.studentSession.count({ where: { studentId: sid, revokedAt: null } })) === 0);
+      const reuse = await call(R.resetComplete.POST, "POST", "/auth/password-reset/complete", { body: { resetToken: vOk.body.resetToken, newPassword: NEWPW, confirmPassword: NEWPW } });
+      check("reset complete: token is single use → 400 OTP_EXPIRED", reuse.status === 400 && reuse.body.error?.code === "OTP_EXPIRED", reuse.body);
+      const oldPw = await pwLogin(userId, PW, insR);
+      const newPw = await pwLogin(userId, NEWPW, insR);
+      check("after reset: old password 401, new password 200", oldPw.status === 401 && newPw.status === 200 && newPw.body.student?.id === sid, { oldPw: oldPw.body, newPw: newPw.body });
+
+      // Toggles + Platform Controls, the website's answers.
+      const prevProv = await prisma.setting.findUnique({ where: { key: "auth.providers" } });
+      const { bumpProviderConfigEpoch } = await import("@/lib/auth-provider-config");
+      const pc = await import("@/lib/platform-controls");
+      try {
+        const off = { ...((prevProv?.value as Json) ?? {}), toggles: { ...(((prevProv?.value as Json) ?? {}).toggles ?? {}), passwordEnabled: false } };
+        await prisma.setting.upsert({ where: { key: "auth.providers" }, update: { value: off }, create: { key: "auth.providers", value: off } });
+        bumpProviderConfigEpoch();
+        const cOff = await call(R.config.GET, "GET", "/config");
+        const pOff = await pwLogin(userId, NEWPW, insR);
+        const rOff = await reg({ ...base, email: ident(`verify-off-${RUN}@example.test`) });
+        const sOff = await call(R.resetSend.POST, "POST", "/auth/password-reset/send", { installId: install(), body: { identifier: userId } });
+        check("passwordEnabled off: config passwordLogin=false; password/register/reset send → 403 FORBIDDEN",
+          cOff.body.features?.passwordLogin === false && pOff.status === 403 && rOff.status === 403 && sOff.status === 403 && [pOff, rOff, sOff].every((x) => x.body.error?.code === "FORBIDDEN"),
+          { c: cOff.body.features, p: pOff.body, r: rOff.body, s: sOff.body });
+      } finally {
+        if (prevProv) await prisma.setting.update({ where: { key: "auth.providers" }, data: { value: prevProv.value as object } });
+        else await prisma.setting.delete({ where: { key: "auth.providers" } }).catch(() => {});
+        bumpProviderConfigEpoch();
+      }
+      const prevPc = await prisma.setting.findUnique({ where: { key: pc.PLATFORM_CONTROLS_KEY } });
+      try {
+        const st = pc.defaultPlatformControls();
+        st.lockdown = { ...st.lockdown, on: true, until: null };
+        const value = JSON.parse(JSON.stringify(st));
+        await prisma.setting.upsert({ where: { key: pc.PLATFORM_CONTROLS_KEY }, update: { value }, create: { key: pc.PLATFORM_CONTROLS_KEY, value } });
+        pc.bumpPlatformControlsCache();
+        const pLock = await pwLogin(userId, NEWPW, insR);
+        const rLock = await reg({ ...base, email: ident(`verify-lock-${RUN}@example.test`) });
+        check("lockdown: password sign-in and registration → 503 NOT_AVAILABLE", pLock.status === 503 && rLock.status === 503 && pLock.body.error?.code === "NOT_AVAILABLE", { pLock: pLock.body, rLock: rLock.body });
+      } finally {
+        if (prevPc) await prisma.setting.update({ where: { key: pc.PLATFORM_CONTROLS_KEY }, data: { value: prevPc.value as object } });
+        else await prisma.setting.delete({ where: { key: pc.PLATFORM_CONTROLS_KEY } }).catch(() => {});
+        pc.bumpPlatformControlsCache();
+      }
     }
     setGoogleKeySetForTests(null);
 
@@ -1111,6 +1399,7 @@ async function main() {
     if (createdStudents.length) await prisma.student.deleteMany({ where: { id: { in: createdStudents } } }).catch((e) => console.log(`cleanup students failed: ${e}`));
     await prisma.otpRequest.deleteMany({ where: { mobile: { in: mobiles } } }).catch(() => {});
     await prisma.studentLoginAttempt.deleteMany({ where: { identifier: { in: [...mobiles, "unknown"] }, studentId: null } }).catch(() => {});
+    await prisma.studentLoginAttempt.deleteMany({ where: { identifier: { in: extraIdentifiers } } }).catch(() => {});
     await prisma.mobileRateEvent.deleteMany({}).catch(() => {});
     console.log(`\nverify-mobile-api: ${pass} PASS, ${failCount} FAIL (run ${RUN}, ${randomUUID().slice(0, 4)})`);
     await prisma.$disconnect().catch(() => {});

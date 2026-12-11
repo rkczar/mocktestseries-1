@@ -1,14 +1,12 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
-import argon2 from "argon2";
 import { prisma } from "@/lib/prisma";
 import { studentAuthConfig } from "@/lib/auth-student.config";
 import { getAuthProviderConfig, getGoogleCredentials } from "@/lib/auth-provider-config";
-import { GoogleLinkUnverifiedError, isStudentAuthEligible } from "@/lib/student-lifecycle";
-import { assertPlatformOpen, isPlatformOpen, PlatformPausedError } from "@/lib/platform-controls";
+import { GoogleLinkUnverifiedError } from "@/lib/student-lifecycle";
+import { isPlatformOpen, PlatformPausedError } from "@/lib/platform-controls";
 import { clientIpFromHeaders, getClientIp } from "@/lib/client-ip";
-import { assertStudentPasswordLoginAllowed } from "@/lib/auth-rate-limit";
 import {
   admitCurrentRequestSignIn,
   checkStudentToken,
@@ -16,12 +14,8 @@ import {
   revokeSessionBySecret,
   type AdmittedSignIn,
 } from "@/lib/student-devices";
-import { queueFirstLoginEmail } from "@/lib/email/events";
-import { parseIndianMobile, storedMobileVariants, INDIAN_MOBILE_ERROR } from "@/lib/indian-mobile";
-import { signInWithGoogle, signInWithOtp, StudentSignInError, type SignInResult } from "@/lib/student-signin";
-
-const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-const MAX_ATTEMPTS_IN_WINDOW = 8;
+import { parseIndianMobile, INDIAN_MOBILE_ERROR } from "@/lib/indian-mobile";
+import { signInWithGoogle, signInWithOtp, signInWithPassword, StudentSignInError, type SignInResult } from "@/lib/student-signin";
 
 /** Device/session claims the jwt callback copies into the token (see lib/auth-student.config.ts). */
 function deviceClaims(admitted: AdmittedSignIn) {
@@ -62,61 +56,15 @@ export const {
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials, request) {
-        const identifier = String(credentials?.identifier ?? "").trim().toLowerCase();
-        const password = String(credentials?.password ?? "");
-        const ipAddress = clientIpFromHeaders(request.headers);
-        if (!identifier || !password) return null;
-        if (!providerConfig.passwordEnabled) {
-          throw new Error("Password login is currently disabled.");
-        }
-        // Platform Controls → Student Login (also Lockdown / Maintenance).
-        // Refuses NEW sessions only; existing session cookies stay valid.
-        await assertPlatformOpen("login");
-
-        const windowStart = new Date(Date.now() - LOGIN_WINDOW_MS);
-        const recentAttempts = await prisma.studentLoginAttempt.count({
-          where: { identifier, ipAddress, createdAt: { gte: windowStart } },
+        // Shared with the mobile app: lib/student-signin.ts (null = wrong identifier/password).
+        const result = await signInWithPassword({
+          identifier: String(credentials?.identifier ?? ""),
+          password: String(credentials?.password ?? ""),
+          ip: clientIpFromHeaders(request.headers),
+          admit: admitCurrentRequestSignIn,
         });
-        if (recentAttempts >= MAX_ATTEMPTS_IN_WINDOW) {
-          throw new Error("Too many login attempts. Please try again later.");
-        }
-        await assertStudentPasswordLoginAllowed(identifier, ipAddress);
-
-        // The form is labelled "User ID or Email" — User IDs are stored upper-case (MTS-000123).
-        // A verified mobile is stored as +91XXXXXXXXXX: match the other spellings a student may type too.
-        const asMobile = parseIndianMobile(identifier);
-        const student = await prisma.student.findFirst({
-          where: {
-            OR: [
-              { email: identifier },
-              { mobile: identifier },
-              ...(asMobile ? [{ mobile: { in: storedMobileVariants(asMobile) } }] : []),
-              { studentId: identifier.toUpperCase() },
-            ],
-          },
-        });
-
-        let success = false;
-        if (student?.passwordHash && isStudentAuthEligible(student.status)) {
-          success = await argon2.verify(student.passwordHash, password).catch(() => false);
-        }
-
-        // Device limit, before any session exists. A blocked device records
-        // its own DEVICE_LIMIT attempt and throws the student-facing message.
-        const admitted = student && success ? await admitCurrentRequestSignIn(student.id, "PASSWORD", identifier) : null;
-
-        await prisma.studentLoginAttempt.create({
-          data: { identifier, ipAddress, success, method: "PASSWORD", studentId: student?.id },
-        });
-
-        if (!student || !success || !admitted) return null;
-
-        await prisma.student.update({ where: { id: student.id }, data: { lastLoginAt: new Date() } });
-        await prisma.studentActivity.create({
-          data: { studentId: student.id, activity: "LOGIN", metadata: { method: "password" } },
-        });
-        await queueFirstLoginEmail(student.id);
-
+        if (!result) return null;
+        const { student, admitted } = result;
         return {
           id: student.id,
           studentId: student.studentId,

@@ -9,7 +9,8 @@ import { getSiteUrl } from "@/lib/site-url";
  * Mobile app runtime config. Stored in Setting "mobile.app" (JSON, edited by
  * the owner/admin directly for now) with env fallbacks, cached 15 s per worker:
  *   { minSupportedVersion, latestVersion,
- *     googleClientIds: { android, ios, web },
+ *     googleClientIds: { android, ios, web },   // android: one id, "id1,id2" or ["id1","id2"]
+ *                                               // (EAS/Preview key + Play App Signing key; all accepted)
  *     storeProducts: { [productId]: { apple?: string, google?: string } } }
  * Env: MOBILE_MIN_VERSION, MOBILE_LATEST_VERSION, MOBILE_GOOGLE_CLIENT_IDS (same JSON
  * shape), MOBILE_STORE_PRODUCTS (JSON), MOBILE_STORE_PURCHASES_ENABLED=1, MOBILE_PUSH_ENABLED=1.
@@ -20,6 +21,8 @@ export interface MobileConfig {
   minSupportedVersion: string;
   latestVersion: string;
   googleClientIds: { android: string | null; ios: string | null; web: string | null };
+  /** Every Android OAuth client id (first = googleClientIds.android). */
+  googleAndroidClientIds: string[];
   storeProducts: Record<string, { apple: string | null; google: string | null }>;
 }
 
@@ -37,6 +40,9 @@ function json(raw: string | undefined): Record<string, unknown> {
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+/** "a, b" or ["a","b"] → ["a","b"] (blanks dropped). */
+const strList = (v: unknown): string[] =>
+  (Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : []).map(str).filter((x): x is string => !!x);
 
 export async function getMobileConfig(): Promise<MobileConfig> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.value;
@@ -50,10 +56,12 @@ export async function getMobileConfig(): Promise<MobileConfig> {
     const o = (v ?? {}) as Record<string, unknown>;
     storeProducts[productId] = { apple: str(o.apple), google: str(o.google) };
   }
+  const androidIds = strList(ids.android);
   const value: MobileConfig = {
     minSupportedVersion: str(stored.minSupportedVersion) ?? str(process.env.MOBILE_MIN_VERSION) ?? "1.0.0",
     latestVersion: str(stored.latestVersion) ?? str(process.env.MOBILE_LATEST_VERSION) ?? "1.0.0",
-    googleClientIds: { android: str(ids.android), ios: str(ids.ios), web: str(ids.web) },
+    googleClientIds: { android: androidIds[0] ?? null, ios: str(ids.ios), web: str(ids.web) },
+    googleAndroidClientIds: androidIds,
     storeProducts,
   };
   cache = { at: Date.now(), value };
@@ -85,7 +93,7 @@ export const pushEnabled = () => process.env.MOBILE_PUSH_ENABLED === "1";
 /** Google client ids an ID token may be issued for: the app clients + the website's own client. */
 export async function allowedGoogleAudiences(): Promise<string[]> {
   const [cfg, provider] = await Promise.all([getMobileConfig(), getAuthProviderConfig()]);
-  const ids = [cfg.googleClientIds.android, cfg.googleClientIds.ios, cfg.googleClientIds.web ?? (provider.google.clientId || null)];
+  const ids = [...cfg.googleAndroidClientIds, cfg.googleClientIds.ios, cfg.googleClientIds.web ?? (provider.google.clientId || null)];
   return [...new Set(ids.filter((x): x is string => !!x))];
 }
 
@@ -114,6 +122,7 @@ export async function buildConfigResponse(): Promise<ConfigResponse> {
       askAi: eff.aiOpen,
       storePurchases: storePurchasesEnabled() && eff.paymentsOpen,
       liveCbt: eff.testsOpen,
+      passwordLogin: provider.passwordEnabled,
     },
     googleClientIds: {
       android: cfg.googleClientIds.android,

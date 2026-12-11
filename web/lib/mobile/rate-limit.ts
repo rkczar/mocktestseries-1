@@ -15,6 +15,7 @@ export const MOBILE_LIMITS = {
   otp_verify_fail_install: [{ max: 10, windowMs: 15 * MIN }],
   otp_verify_fail_mobile: [{ max: 10, windowMs: 15 * MIN }],
   google_fail_install: [{ max: 20, windowMs: 15 * MIN }],
+  password_fail_install: [{ max: 10, windowMs: 15 * MIN }],
   refresh_fail_install: [{ max: 30, windowMs: 15 * MIN }],
 } as const;
 export type MobileBucket = keyof typeof MOBILE_LIMITS;

@@ -28,6 +28,11 @@ export type ApiErrorCode =
   | "MOBILE_VERIFICATION_REQUIRED"
   /** Attempt closed by an admin content correction: drop unsent answers, show "test was updated", start again. */
   | "RESET"
+  // Added for website-matching auth (additive):
+  /** Wrong identifier or password (same message for both: no account enumeration). */
+  | "INVALID_CREDENTIALS"
+  /** Registration: email or mobile already belongs to an account → sign in or Forgot Password. */
+  | "ACCOUNT_EXISTS"
   /** Practice Mode: this answer was already checked and can no longer be changed. */
   | "LOCKED";
 
@@ -41,7 +46,9 @@ export interface ConfigResponse {
   latestVersion: string;
   maintenance: { active: boolean; message: string | null };
   /** otpSignUp: Create Account by mobile OTP is open (website registerEnabled + registrations Platform Control). */
-  features: { googleLogin: boolean; otpLogin: boolean; otpSignUp: boolean; askAi: boolean; storePurchases: boolean; liveCbt: boolean };
+  features: { googleLogin: boolean; otpLogin: boolean; otpSignUp: boolean; askAi: boolean; storePurchases: boolean; liveCbt: boolean;
+    /** Website passwordEnabled: password login (User ID / email / mobile) + password registration + Forgot Password. Optional for old servers. */
+    passwordLogin?: boolean };
   googleClientIds: { android: string | null; ios: string | null; web: string | null };
   supportEmail: string | null;
   privacyUrl: string;
@@ -68,6 +75,35 @@ export interface AuthResponse { tokens: AuthTokens; student: StudentMe; isNewStu
  * Clients MUST serialise refreshes (one in flight; queue other requests behind it):
  * two parallel refreshes with the same token count as reuse and end the session.
  */
+/**
+ * POST /auth/password — same rules as the website "password" sign-in (web/lib/student-signin.ts signInWithPassword):
+ * identifier = User ID (MTS-000123) | email | mobile. Errors: INVALID_CREDENTIALS 401 (also for a blocked account or one without a password),
+ * RATE_LIMITED 429, DEVICE_LIMIT 403, FORBIDDEN 403 (password login switched off), NOT_AVAILABLE 503 (login paused), MAINTENANCE 503.
+ */
+export interface PasswordLoginRequest { identifier: string; password: string; device: DeviceInfo }
+/**
+ * POST /auth/register — one-form sign-up (owner decision 2026-12-11). First POST /auth/otp/send {purpose:"register"},
+ * then this verifies the OTP and creates ONE account with mobile (verified) + email + password. → AuthResponse (isNewStudent true).
+ * Website validation: name (lib/student-name.ts), Indian mobile, email, password ≥ 8, confirm equal, acceptTerms true.
+ * Errors: VALIDATION 400, OTP_INVALID 400, OTP_EXPIRED 400, ACCOUNT_EXISTS 409 (only after a correct code), RATE_LIMITED 429,
+ * DEVICE_LIMIT 403, FORBIDDEN 403 (sign-up or password switched off), NOT_AVAILABLE 503 (registrations paused), MAINTENANCE 503.
+ */
+export interface RegisterRequest {
+  name: string; mobile: string; code: string; email: string; password: string; confirmPassword: string;
+  acceptTerms: boolean; device: DeviceInfo;
+}
+/**
+ * Forgot Password — the website flow (web/lib/password-reset.ts), code to the account's registered mobile.
+ * POST /auth/password-reset/send {identifier, channel?} → always {sent:true} (no enumeration).
+ * POST /auth/password-reset/verify {identifier, code} → {resetToken} (10 min, single use).
+ * POST /auth/password-reset/complete {resetToken, newPassword, confirmPassword} → {ok:true}; all sessions on every platform end.
+ */
+export interface PasswordResetSendRequest { identifier: string; channel?: "SMS" | "WHATSAPP" }
+export interface PasswordResetSendResponse { sent: true; resendAfterSeconds: number }
+export interface PasswordResetVerifyRequest { identifier: string; code: string }
+export interface PasswordResetVerifyResponse { resetToken: string }
+export interface PasswordResetCompleteRequest { resetToken: string; newPassword: string; confirmPassword: string }
+export interface PasswordResetCompleteResponse { ok: true }
 export interface RefreshRequest { refreshToken: string; installId: string }
 export interface RefreshResponse { tokens: AuthTokens }
 /** POST /auth/logout */

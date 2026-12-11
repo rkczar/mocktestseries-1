@@ -4,7 +4,9 @@ import * as WebBrowser from 'expo-web-browser';
 import { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, View, type TextInputInstance } from 'react-native';
 
-import { AppText, Button, Icon, Screen, TextField, errorMessage } from '@/components/ui';
+import { AppText, Button, Icon, Screen, Segmented, TextField, errorMessage } from '@/components/ui';
+import { authErrorMessage } from '@/features/auth/auth-errors';
+import { PasswordField } from '@/features/auth/password-field';
 import { useAuth } from '@/features/auth/auth-context';
 import { googleAvailable, googleIdToken } from '@/features/auth/google';
 import { isFullName, normalizeIndianMobile } from '@/features/auth/otp';
@@ -18,7 +20,7 @@ export default function Login() {
   const { signIn } = useAuth();
   const config = useConfig();
   // verify.tsx sends a student with no account here as mode=register with the number filled in.
-  const params = useLocalSearchParams<{ mode?: string; mobile?: string }>();
+  const params = useLocalSearchParams<{ mode?: string; mobile?: string; notice?: string }>();
   const [mode, setMode] = useState<OtpPurpose>(params.mode === 'register' ? 'register' : 'login');
   const [name, setName] = useState('');
   const [mobile, setMobile] = useState(params.mobile?.replace(/^\+91/, '') ?? '');
@@ -27,12 +29,23 @@ export default function Login() {
   const [sending, setSending] = useState(false);
   const mobileInput = useRef<TextInputInstance>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [method, setMethod] = useState<'otp' | 'password'>('otp');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [notice, setNotice] = useState(params.notice);
+  const [pwBusy, setPwBusy] = useState(false);
+  const pwBusyRef = useRef(false); // keyboard submit bypasses the disabled button
+  const passwordInput = useRef<TextInputInstance>(null);
 
   const signUpOpen = config.data?.features.otpSignUp ?? true;
   const otpLoginOpen = config.data?.features.otpLogin ?? true;
   // Phone sign-in off but sign-up open: the OTP block shows Create account only (QA20-F1).
-  const register = signUpOpen && (mode === 'register' || !otpLoginOpen);
+  const passwordOn = config.data?.features.passwordLogin === true;
+  const register = signUpOpen && !passwordOn && (mode === 'register' || !otpLoginOpen);
   const otpEnabled = register || otpLoginOpen;
+  const usePassword = passwordOn && !register && (method === 'password' || !otpLoginOpen);
+  const showOtp = otpEnabled && !usePassword;
   const canSwitch = signUpOpen && otpLoginOpen;
   const showGoogle = googleAvailable(config.data);
 
@@ -41,6 +54,26 @@ export default function Login() {
     setError(null);
     setNameError(null);
   };
+
+  const passwordSignIn = async () => {
+    if (pwBusyRef.current) return;
+    if (!identifier.trim() || !password) return setPwError('Enter your User ID, email or mobile, and your password.');
+    setPwError(null);
+    pwBusyRef.current = true;
+    setPwBusy(true);
+    try {
+      const r = await apiFetch<AuthResponse>('/auth/password', { method: 'POST', body: { identifier: identifier.trim(), password, device: deviceInfo() }, auth: false });
+      await signIn(r);
+    } catch (e) {
+      setPwError(authErrorMessage(e));
+    } finally {
+      pwBusyRef.current = false;
+      setPwBusy(false);
+    }
+  };
+
+  // With password accounts on, Create account is the one-form screen; otherwise the old OTP-only toggle.
+  const createAccount = () => (passwordOn ? router.push('/register') : switchMode());
 
   const sendOtp = async () => {
     if (register && !isFullName(name)) return setNameError('Enter your full name (2–80 characters).');
@@ -53,7 +86,7 @@ export default function Login() {
     const fullName = register ? name.trim().replace(/\s+/g, ' ') : undefined;
     try {
       const r = await apiFetch<OtpSendResponse>('/auth/otp/send', { method: 'POST', body: { mobile: m, device: deviceInfo(), purpose, name: fullName }, auth: false });
-      router.push({ pathname: '/verify', params: { mobile: m, purpose, name: fullName ?? '', signUp: signUpOpen ? '1' : '0', resendAfter: String(r.resendAfterSeconds), channel: r.channel } });
+      router.push({ pathname: '/verify', params: { mobile: m, purpose, name: fullName ?? '', signUp: signUpOpen ? '1' : '0', ...(passwordOn ? { pw: '1' } : {}), resendAfter: String(r.resendAfterSeconds), channel: r.channel } });
     } catch (e) {
       // The server's name rule is stricter than isFullName (letters, hidden characters): show it under the name field.
       if (register && e instanceof ApiRequestError && e.code === 'VALIDATION' && /full name/i.test(e.message)) setNameError(e.message);
@@ -94,7 +127,53 @@ export default function Login() {
           </AppText>
         </View>
 
-        {otpEnabled && (
+        {notice ? (
+          <AppText variant="subhead" color="primary" accessibilityRole="alert" testID="login-notice" style={{ marginTop: t.spacing.md }}>
+            {notice}
+          </AppText>
+        ) : null}
+
+        {passwordOn && otpLoginOpen && !register && (
+          <View style={{ marginTop: t.spacing.lg }}>
+            <Segmented value={method} onChange={(m) => { setMethod(m); setError(null); setPwError(null); }} options={[{ value: 'otp', label: 'Mobile OTP' }, { value: 'password', label: 'Password' }]} />
+          </View>
+        )}
+
+        {usePassword && (
+          <View style={{ gap: t.spacing.sm, marginTop: t.spacing.lg }}>
+            <TextField
+              label="User ID, email or mobile"
+              value={identifier}
+              onChangeText={(v) => { setNotice(undefined); setIdentifier(v); if (pwError) setPwError(null); }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="username"
+              textContentType="username"
+              placeholder="MTS-000123, email or mobile"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordInput.current?.focus()}
+              testID="identifier-input"
+            />
+            <PasswordField
+              ref={passwordInput}
+              label="Password"
+              value={password}
+              onChangeText={(v) => { setPassword(v); if (pwError) setPwError(null); }}
+              autoComplete="current-password"
+              textContentType="password"
+              returnKeyType="go"
+              onSubmitEditing={passwordSignIn}
+              error={pwError}
+              testID="password-input"
+            />
+            <Button label="Sign in" size="lg" fullWidth loading={pwBusy} onPress={passwordSignIn} testID="password-signin" />
+            <Button label="Forgot password?" variant="ghost" onPress={() => router.push('/forgot-password')} style={{ borderWidth: 0 }} testID="forgot-link" />
+            {signUpOpen && <Button label="New here? Create account" variant="ghost" onPress={createAccount} style={{ borderWidth: 0 }} testID="create-account-link" />}
+          </View>
+        )}
+
+        {showOtp && (
           <View style={{ gap: t.spacing.md, marginTop: t.spacing.lg }}>
             {register && (
               <TextField
@@ -140,7 +219,7 @@ export default function Login() {
               <Button
                 label={register ? 'Already have an account? Sign in' : 'New here? Create an account'}
                 variant="ghost"
-                onPress={switchMode}
+                onPress={register ? switchMode : createAccount}
                 style={{ borderWidth: 0 }}
                 testID="switch-mode"
               />
@@ -160,7 +239,7 @@ export default function Login() {
             <Button label="Continue with Google" icon="logo-google" variant="ghost" size="lg" fullWidth loading={googleBusy} onPress={google} />
           </>
         )}
-        {!otpEnabled && error ? (
+        {!otpEnabled && !usePassword && error ? (
           <AppText variant="footnote" color="danger" accessibilityRole="alert">
             {error}
           </AppText>

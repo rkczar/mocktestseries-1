@@ -1,21 +1,23 @@
 import "server-only";
+import argon2 from "argon2";
+import { z } from "zod";
 import { OtpPurpose, Prisma, StudentAuthProvider, type Student } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { nextStudentId } from "@/lib/student-id";
 import { verifyOtp, OtpError } from "@/lib/otp";
 import { getAuthProviderConfig } from "@/lib/auth-provider-config";
 import { assertPlatformOpen } from "@/lib/platform-controls";
-import { assertOtpVerifyAllowed } from "@/lib/auth-rate-limit";
+import { assertOtpVerifyAllowed, assertStudentPasswordLoginAllowed, AuthRateLimitError } from "@/lib/auth-rate-limit";
 import { isStudentAuthEligible, resolveGoogleStudent } from "@/lib/student-lifecycle";
 import { ensureDefaultExamEnrollmentSafely } from "@/lib/default-enrollment";
 import { queueFirstLoginEmail, queueWelcomeEmail } from "@/lib/email/events";
 import { findOtpSignInStudent, findStudentsByMobile } from "@/lib/mobile-verification";
 import { normalizeStudentName } from "@/lib/student-name";
-import type { IndianMobile } from "@/lib/indian-mobile";
+import { INDIAN_MOBILE_ERROR, parseIndianMobile, storedMobileVariants, type IndianMobile } from "@/lib/indian-mobile";
 import type { SignInMethod } from "@/lib/student-devices";
 
 /**
- * SHARED STUDENT SIGN-IN — the one OTP and Google sign-in sequence used by the
+ * SHARED STUDENT SIGN-IN — the one password, OTP and Google sign-in sequence used by the
  * website (lib/auth-student.ts, Auth.js providers) and the mobile API
  * (lib/mobile/auth.ts). Adapters keep only what is platform-specific: input
  * parsing, extra rate limits, how a device is admitted (`admit`: web cookie
@@ -35,7 +37,9 @@ export type StudentSignInErrorCode =
   | "MOBILE_UNVERIFIED"
   | "NAME_INVALID"
   | "ACCOUNT_BLOCKED"
-  | "NO_EMAIL";
+  | "NO_EMAIL"
+  | "PASSWORD_DISABLED"
+  | "INVALID_INPUT";
 
 const MESSAGES: Record<StudentSignInErrorCode, string> = {
   OTP_DISABLED: "Mobile OTP login is currently disabled.",
@@ -47,11 +51,13 @@ const MESSAGES: Record<StudentSignInErrorCode, string> = {
   NAME_INVALID: "Enter your full name (2–80 characters).",
   ACCOUNT_BLOCKED: "This account is not active. Please contact support.",
   NO_EMAIL: "Your Google account did not share an email address.",
+  PASSWORD_DISABLED: "Password login is currently disabled.",
+  INVALID_INPUT: "Please check the form and try again.",
 };
 
 export class StudentSignInError extends Error {
-  constructor(readonly code: StudentSignInErrorCode) {
-    super(MESSAGES[code]);
+  constructor(readonly code: StudentSignInErrorCode, message?: string) {
+    super(message ?? MESSAGES[code]);
     this.name = "StudentSignInError";
   }
 }
@@ -65,7 +71,7 @@ export interface SignInResult<T> {
   admitted: T;
 }
 
-const activityMeta = (method: "otp" | "google", client?: "mobile") => (client ? { method, client } : { method });
+const activityMeta = (method: "otp" | "google" | "password", client?: "mobile") => (client ? { method, client } : { method });
 
 /** Existing student: last login, LOGIN activity, success attempt, first-login email (both OTP and Google). */
 async function recordReturningSignIn(student: Student, ip: string, attempt: { identifier: string; method: string }, activity: object) {
@@ -75,6 +81,198 @@ async function recordReturningSignIn(student: Student, ip: string, attempt: { id
     data: { identifier: attempt.identifier, ipAddress: ip, success: true, method: attempt.method, studentId: student.id },
   });
   await queueFirstLoginEmail(student.id);
+}
+
+// ─── Password ───────────────────────────────────────────────────────────────
+
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_ATTEMPTS_IN_WINDOW = 8;
+
+export interface PasswordSignInInput<T> {
+  /** User ID (MTS-000123), email or mobile (any Indian spelling). */
+  identifier: string;
+  password: string;
+  ip: string;
+  client?: "mobile";
+  admit: AdmitFn<T>;
+  /** Extra platform checks after the website's limits, before the password is checked (the app's per-install limit). */
+  beforeVerify?: () => Promise<void>;
+}
+
+/**
+ * The website "password" sign-in. Returns null for a wrong identifier or
+ * password (one answer for both: no account enumeration); throws for the
+ * toggle (PASSWORD_DISABLED), Platform Controls, rate limits and device limit.
+ */
+export async function signInWithPassword<T>(input: PasswordSignInInput<T>): Promise<SignInResult<T> | null> {
+  const identifier = input.identifier.trim().toLowerCase();
+  const { password, ip } = input;
+  if (!identifier || !password) return null;
+  const config = await getAuthProviderConfig();
+  if (!config.passwordEnabled) throw new StudentSignInError("PASSWORD_DISABLED");
+  // Platform Controls → Student Login (also Lockdown / Maintenance). Refuses NEW sessions only.
+  await assertPlatformOpen("login");
+
+  const recentAttempts = await prisma.studentLoginAttempt.count({
+    where: { identifier, ipAddress: ip, createdAt: { gte: new Date(Date.now() - LOGIN_WINDOW_MS) } },
+  });
+  if (recentAttempts >= MAX_ATTEMPTS_IN_WINDOW) throw new AuthRateLimitError("Too many login attempts. Please try again later.");
+  await assertStudentPasswordLoginAllowed(identifier, ip);
+  await input.beforeVerify?.();
+
+  // User IDs are stored upper-case (MTS-000123). A verified mobile is stored as
+  // +91XXXXXXXXXX: match the other spellings a student may type too.
+  const asMobile = parseIndianMobile(identifier);
+  const student = await prisma.student.findFirst({
+    where: {
+      OR: [
+        { email: identifier },
+        { mobile: identifier },
+        ...(asMobile ? [{ mobile: { in: storedMobileVariants(asMobile) } }] : []),
+        { studentId: identifier.toUpperCase() },
+      ],
+    },
+  });
+
+  let success = false;
+  if (student?.passwordHash && isStudentAuthEligible(student.status)) {
+    success = await argon2.verify(student.passwordHash, password).catch(() => false);
+  }
+
+  // Device limit, before any session exists. A blocked device records its own
+  // DEVICE_LIMIT attempt and throws the student-facing message.
+  const admitted = student && success ? await input.admit(student.id, "PASSWORD", identifier) : null;
+
+  await prisma.studentLoginAttempt.create({
+    data: { identifier, ipAddress: ip, success, method: "PASSWORD", studentId: student?.id },
+  });
+
+  if (!student || !success || admitted === null) return null;
+
+  await prisma.student.update({ where: { id: student.id }, data: { lastLoginAt: new Date() } });
+  await prisma.studentActivity.create({ data: { studentId: student.id, activity: "LOGIN", metadata: activityMeta("password", input.client) } });
+  await queueFirstLoginEmail(student.id);
+  return { student, created: false, admitted };
+}
+
+// ─── One-form registration: verified mobile + email + password ──────────────
+
+/** The website registerSchema (app/login/actions.ts) rules and messages; the mobile is Indian-only (OTP-verified). */
+const registerFormSchema = z
+  .object({
+    name: z
+      .string()
+      .max(200)
+      .refine((v) => normalizeStudentName(v) !== null, "Enter your full name (2–80 characters).")
+      .transform((v) => normalizeStudentName(v)!),
+    email: z.string().trim().toLowerCase().email("Enter a valid email address."),
+    mobile: z.string().transform((v, ctx) => {
+      const parsed = parseIndianMobile(v);
+      if (!parsed) {
+        ctx.addIssue({ code: "custom", message: INDIAN_MOBILE_ERROR });
+        return z.NEVER;
+      }
+      return parsed;
+    }),
+    password: z.string().min(8, "Password must be at least 8 characters."),
+    confirmPassword: z.string(),
+    acceptTerms: z.boolean(),
+  })
+  .refine((d) => d.password === d.confirmPassword, { message: "Passwords do not match.", path: ["confirmPassword"] })
+  .refine((d) => d.acceptTerms === true, { message: "You must accept the Terms & Conditions.", path: ["acceptTerms"] });
+
+export interface RegisterWithOtpInput<T> {
+  name: string;
+  mobile: string;
+  email: string;
+  password: string;
+  confirmPassword: string;
+  acceptTerms: boolean;
+  /** The REGISTER code sent to `mobile` (lib/otp.ts requestOtp, purpose REGISTER). */
+  code: string;
+  ip: string;
+  client?: "mobile";
+  admit: AdmitFn<T>;
+  beforeVerify?: () => Promise<void>;
+  onVerifyFailed?: () => Promise<void>;
+}
+
+const ACCOUNT_EXISTS_EMAIL_OR_MOBILE = "An account with this email or mobile number already exists. Please sign in instead.";
+
+/**
+ * Create Account in one form: proves the mobile with its REGISTER OTP (the
+ * register-mode checks of signInWithOtp), then creates ONE student with the
+ * verified mobile, email and password, with the website registration's
+ * side-effects (profile, REGISTERED, default exam, welcome email).
+ */
+export async function registerWithOtpAndPassword<T>(input: RegisterWithOtpInput<T>): Promise<SignInResult<T>> {
+  const { ip } = input;
+  const config = await getAuthProviderConfig();
+  if (!config.registerEnabled) throw new StudentSignInError("REGISTER_DISABLED");
+  if (!config.passwordEnabled) throw new StudentSignInError("PASSWORD_DISABLED");
+  await assertPlatformOpen("registrations");
+  await assertOtpVerifyAllowed(ip);
+  await input.beforeVerify?.();
+
+  const parsed = registerFormSchema.safeParse(input);
+  if (!parsed.success) throw new StudentSignInError("INVALID_INPUT", parsed.error.issues[0]?.message);
+  const { name, email, password } = parsed.data;
+  const mobile = parsed.data.mobile.e164;
+
+  const failedAttempt = (studentId?: string) =>
+    prisma.studentLoginAttempt.create({ data: { identifier: mobile, ipAddress: ip, success: false, method: "CREATE_ACCOUNT", studentId } });
+  // Email OR any spelling of the number on any account. Answered only after the
+  // OTP is proven (as signInWithOtp does), so it can't be used to look up accounts.
+  const refuseIfTaken = async () => {
+    const taken = await prisma.student.findFirst({
+      where: { OR: [{ email }, { mobile: { in: storedMobileVariants(parsed.data.mobile) } }] },
+      select: { id: true },
+    });
+    if (!taken) return;
+    await failedAttempt(taken.id);
+    await input.onVerifyFailed?.();
+    throw new StudentSignInError("ACCOUNT_EXISTS", ACCOUNT_EXISTS_EMAIL_OR_MOBILE);
+  };
+  try {
+    await verifyOtp(mobile, OtpPurpose.REGISTER, input.code);
+  } catch (error) {
+    await failedAttempt();
+    await input.onVerifyFailed?.();
+    throw error instanceof OtpError ? error : new OtpError("Verification failed. Please try again.");
+  }
+  await refuseIfTaken();
+
+  const passwordHash = await argon2.hash(password);
+  let student: Student;
+  try {
+    student = await prisma.student.create({
+      data: {
+        studentId: await nextStudentId(),
+        name,
+        email,
+        mobile,
+        mobileVerifiedAt: new Date(),
+        passwordHash,
+        authProvider: StudentAuthProvider.CREDENTIALS,
+      },
+    });
+  } catch (error) {
+    // Unique(email | mobile): a parallel sign-up won the race.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new StudentSignInError("ACCOUNT_EXISTS", ACCOUNT_EXISTS_EMAIL_OR_MOBILE);
+    }
+    throw error;
+  }
+  await prisma.studentProfile.create({ data: { studentId: student.id } });
+  await prisma.studentActivity.create({ data: { studentId: student.id, activity: "REGISTERED", metadata: activityMeta("password", input.client) } });
+  await ensureDefaultExamEnrollmentSafely(student.id);
+  const admitted = await input.admit(student.id, "CREATE_ACCOUNT", mobile);
+  await prisma.studentLoginAttempt.create({
+    data: { identifier: mobile, ipAddress: ip, success: true, method: "CREATE_ACCOUNT", studentId: student.id },
+  });
+  await queueWelcomeEmail(student.id);
+  await queueFirstLoginEmail(student.id);
+  return { student, created: true, admitted };
 }
 
 // ─── Mobile OTP ─────────────────────────────────────────────────────────────

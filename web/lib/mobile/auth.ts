@@ -12,13 +12,14 @@ import {
   type RequestSignals,
   type SignInMethod,
 } from "@/lib/student-devices";
-import { getAuthProviderConfig } from "@/lib/auth-provider-config";
+import { getAuthProviderConfig, isWhatsAppOtpAvailable } from "@/lib/auth-provider-config";
 import { assertPlatformOpen } from "@/lib/platform-controls";
-import { requestOtp } from "@/lib/otp";
+import { OtpError, requestOtp, WHATSAPP_UNAVAILABLE } from "@/lib/otp";
 import { INDIAN_MOBILE_ERROR, parseIndianMobile } from "@/lib/indian-mobile";
 import { isMobileVerificationRequired } from "@/lib/mobile-verification";
 import { GoogleLinkUnverifiedError, isStudentAuthEligible } from "@/lib/student-lifecycle";
-import { signInWithGoogle, signInWithOtp, StudentSignInError } from "@/lib/student-signin";
+import { registerWithOtpAndPassword, signInWithGoogle, signInWithOtp, signInWithPassword, StudentSignInError } from "@/lib/student-signin";
+import { PasswordResetError, requestPasswordReset, requestPasswordResetOnWhatsApp, resetPasswordWithToken, verifyPasswordResetCode } from "@/lib/password-reset";
 import { normalizeStudentName } from "@/lib/student-name";
 import { MobileApiError } from "@/lib/mobile/http";
 import { signAccessToken, verifyAccessToken } from "@/lib/mobile/tokens";
@@ -370,7 +371,7 @@ function toMobileError(error: unknown): unknown {
   if (!(error instanceof StudentSignInError)) return error;
   switch (error.code) {
     case "ACCOUNT_EXISTS":
-      return new MobileApiError("FORBIDDEN", error.message, 409);
+      return new MobileApiError("ACCOUNT_EXISTS", error.message, 409);
     case "MOBILE_UNVERIFIED":
       return new MobileApiError(
         "FORBIDDEN",
@@ -381,6 +382,7 @@ function toMobileError(error: unknown): unknown {
       return new MobileApiError("ACCOUNT_BLOCKED", error.message, 403);
     case "NO_EMAIL":
     case "NAME_INVALID":
+    case "INVALID_INPUT":
       return new MobileApiError("VALIDATION", error.message, 400);
     case "NO_ACCOUNT":
       // The app offers "Create account" on this code (only after the OTP proved the number).
@@ -473,4 +475,119 @@ export async function googleLogin(request: Request, idToken: string, device: Dev
     }
     throw toMobileError(error);
   }
+}
+
+// ─── Password (website "password" sign-in, one-form sign-up, Forgot Password) ─
+
+const INVALID_CREDENTIALS = "Invalid User ID, email, mobile or password.";
+
+/** Website password sign-in (lib/student-signin.ts) + the app's per-install failure limit. */
+export async function passwordLogin(request: Request, body: { identifier: string; password: string; device: DeviceInfo }): Promise<AuthResponse> {
+  const installId = body.device.installId;
+  try {
+    const r = await signInWithPassword({
+      identifier: body.identifier,
+      password: body.password,
+      ip: requestIp(request),
+      client: "mobile",
+      admit: admitFor(request, body.device),
+      beforeVerify: () => assertMobileLimit("password_fail_install", installId),
+    });
+    if (!r) {
+      await recordMobileEvent("password_fail_install", installId);
+      throw new MobileApiError("INVALID_CREDENTIALS", INVALID_CREDENTIALS, 401);
+    }
+    return authResponse(r.student.id, r.admitted, false, false);
+  } catch (error) {
+    throw toMobileError(error);
+  }
+}
+
+/** One-form Create Account: REGISTER OTP (sent by /auth/otp/send purpose register) + email + password. */
+export async function registerAccount(
+  request: Request,
+  body: { name: string; mobile: string; code: string; email: string; password: string; confirmPassword: string; acceptTerms: boolean; device: DeviceInfo }
+): Promise<AuthResponse> {
+  const parsed = parseIndianMobile(body.mobile);
+  if (!parsed) throw new MobileApiError("VALIDATION", INDIAN_MOBILE_ERROR, 400);
+  const installId = body.device.installId;
+  try {
+    const r = await registerWithOtpAndPassword({
+      ...body,
+      ip: requestIp(request),
+      client: "mobile",
+      admit: admitFor(request, body.device),
+      beforeVerify: async () => {
+        await assertMobileLimit("otp_verify_fail_install", installId);
+        await assertMobileLimit("otp_verify_fail_mobile", parsed.e164);
+      },
+      onVerifyFailed: async () => {
+        await recordMobileEvent("otp_verify_fail_install", installId);
+        await recordMobileEvent("otp_verify_fail_mobile", parsed.e164);
+      },
+    });
+    return authResponse(r.student.id, r.admitted, true, false);
+  } catch (error) {
+    throw toMobileError(error);
+  }
+}
+
+/** Forgot Password has no device body: the per-install limits use X-Install-Id when present (the website's per-IP caps always apply). */
+const headerInstallId = (request: Request) => {
+  const r = installIdSchema.safeParse(request.headers.get("x-install-id") ?? "");
+  return r.success ? r.data : null;
+};
+
+/** PasswordResetError carries the website's message; only the code differs per case. */
+function resetError(error: unknown): unknown {
+  if (!(error instanceof PasswordResetError)) return error;
+  const m = error.message;
+  if (/too many/i.test(m)) return new MobileApiError("RATE_LIMITED", m, 429, true);
+  if (/disabled/i.test(m)) return new MobileApiError("FORBIDDEN", m, 403);
+  if (/expired/i.test(m) && /link/i.test(m)) return new MobileApiError("OTP_EXPIRED", m, 400);
+  if (/incorrect or expired/i.test(m)) return new MobileApiError("OTP_INVALID", m, 400);
+  return new MobileApiError("VALIDATION", m, 400);
+}
+
+/** Forgot Password step 1: always {sent:true} unless the failure is account-independent (toggle, caps, WhatsApp off). */
+export async function sendPasswordReset(request: Request, body: { identifier: string; channel?: "SMS" | "WHATSAPP" }) {
+  const installId = headerInstallId(request);
+  if (installId) await assertMobileLimit("otp_send_install", installId);
+  try {
+    if (body.channel === "WHATSAPP") await requestPasswordResetOnWhatsApp(body.identifier, requestIp(request));
+    else await requestPasswordReset(body.identifier, requestIp(request)); // devCode (dev only) is never returned
+  } catch (error) {
+    // A delivery failure happens only for a real account: answering it would reveal the account.
+    // Only "WhatsApp is off" (checked before any account lookup) is account-independent;
+    // the same message for a real account (MSG91 credentials missing) must read as sent too.
+    const unavailable = error instanceof OtpError && error.message === WHATSAPP_UNAVAILABLE && !(await isWhatsAppOtpAvailable());
+    if (error instanceof OtpError && !unavailable) {
+      console.warn(`[mobile-auth] ${JSON.stringify({ event: "reset-send-failed" })}`);
+    } else throw resetError(error);
+  }
+  if (installId) await recordMobileEvent("otp_send_install", installId);
+  return { sent: true as const, resendAfterSeconds: OTP_RESEND_SECONDS };
+}
+
+/** Forgot Password step 2: code → single-use reset token (10 min). */
+export async function verifyPasswordReset(request: Request, body: { identifier: string; code: string }) {
+  const installId = headerInstallId(request);
+  if (installId) await assertMobileLimit("otp_verify_fail_install", installId);
+  try {
+    return { resetToken: await verifyPasswordResetCode(body.identifier, body.code, requestIp(request)) };
+  } catch (error) {
+    if (error instanceof PasswordResetError && installId) await recordMobileEvent("otp_verify_fail_install", installId);
+    throw resetError(error);
+  }
+}
+
+/** Forgot Password step 3: new password; every session on every platform ends (logoutAllStudentSessions revokes MOBILE sessions too). */
+export async function completePasswordReset(body: { resetToken: string; newPassword: string; confirmPassword: string }) {
+  if (body.newPassword !== body.confirmPassword) throw new MobileApiError("VALIDATION", "Passwords do not match.", 400);
+  try {
+    await resetPasswordWithToken(body.resetToken, body.newPassword);
+  } catch (error) {
+    throw resetError(error);
+  }
+  return { ok: true as const };
 }
