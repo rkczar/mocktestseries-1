@@ -31,9 +31,7 @@ export default function Premium() {
         'Restore purchases',
         r.data?.hasFullAccess
           ? 'Your premium access is active on this account.'
-          : Platform.OS === 'ios'
-            ? 'No active plan was found on this account.'
-            : 'Plans bought on mocktestseries.in unlock automatically when you sign in with the same account. In-app store purchases are coming soon.',
+          : 'No active plan was found on this account.',
       );
       return;
     }
@@ -154,8 +152,8 @@ export default function Premium() {
       </ListGroup>
       <Button label="Restore purchases" icon="refresh" variant="ghost" fullWidth onPress={restore} loading={ent.isRefetching || billing.restoring} />
       <AppText variant="footnote" color="textMuted" align="center">
-        {/* iOS (App Store 3.1.1): no mention of buying elsewhere. */}
-        {Platform.OS === 'ios' ? 'Plans on your account unlock here automatically.' : 'Bought a plan on mocktestseries.in? It unlocks here automatically on the same account.'}
+        {/* App Store 3.1.1 + Google Play payments policy: never point to buying outside the store. */}
+        Plans on your account unlock here automatically.
       </AppText>
     </Screen>
   );

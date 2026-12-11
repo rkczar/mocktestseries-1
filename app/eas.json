@@ -31,7 +31,8 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://mocktestseries.in"
+        "EXPO_PUBLIC_API_BASE_URL": "https://mocktestseries.in",
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       }
     }
   },

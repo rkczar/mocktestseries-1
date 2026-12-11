@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import TabsLayout from '@/app/(tabs)/_layout';
@@ -78,7 +78,8 @@ describe('Tests screen tabs (admin-controlled)', () => {
     navigation = { testTabs: ['PYQ', 'RESULTS', 'MOCK'], bottomTabs: [] };
     await renderWithProviders(<Tests />);
     await screen.findByText('Results');
-    expect(screen.queryByText('Subject Tests')).toBeNull();
+    // Default tabs (incl. Results) render before the admin config arrives: wait for the config to apply.
+    await waitFor(() => expect(screen.queryByText('Subject Tests')).toBeNull());
     expect(screen.queryByText('Live CBT')).toBeNull();
     const order = screen.getAllByText(/^(PYQ|Results|Full Mocks)$/).map((n) => n.props.children);
     expect(order).toEqual(['PYQ', 'Results', 'Full Mocks']);
@@ -92,7 +93,7 @@ describe('Tests screen tabs (admin-controlled)', () => {
     await renderWithProviders(<Tests />);
     await screen.findByText('Subject Tests', {}, { timeout: 5000 });
     expect(api).toHaveBeenCalledWith('/config', expect.anything());
-    expect(screen.queryByText('Live CBT')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('Live CBT')).toBeNull());
   });
 });
 

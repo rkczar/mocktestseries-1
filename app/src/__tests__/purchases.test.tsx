@@ -49,6 +49,7 @@ test('flag off: no store connection, no buy button', async () => {
   serve();
   await renderWithProviders(<Premium />);
   expect((await screen.findAllByText('In-app purchase coming soon')).length).toBe(2);
+  expect(screen.queryByText(/mocktestseries\.in/)).toBeNull(); // store payment policies: no pointer to buying outside
   expect(mockIap.initConnection).not.toHaveBeenCalled();
 });
 
