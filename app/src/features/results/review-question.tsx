@@ -52,7 +52,7 @@ export const ReviewQuestionCard = memo(function ReviewQuestionCard({ q, attemptI
   const explanation = q.explanationRich ? renderedText(explBody) : q.explanation;
   const correct = new Set(q.correctLabels ?? [q.correctLabel]);
   const chosen = new Set(q.selectedLabels ?? (q.selected ? [q.selected] : []));
-  // `askAi` = the server's AI-open switch (old servers' only one); new servers also send the app-only switches (missing = on).
+  // `askAi` = the server's AI-open switch (old servers' only one); new servers also send aiExplanation / aiVariants from website settings (missing = on).
   const features = useConfig().data?.features;
   const showExplain = askAi && features?.aiExplanation !== false;
   const showVariants = features?.aiVariants ?? askAi;

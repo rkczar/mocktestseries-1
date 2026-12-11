@@ -17,6 +17,7 @@ import {
 } from "@/lib/student-data";
 import { AI_UNSUPPORTED_TYPE_MESSAGE } from "@/lib/question-types";
 import { AI_LOCKED_MESSAGES as LOCKED_MESSAGES } from "@/lib/ai-lock-messages";
+import { EXPLANATION_VARIANTS } from "@/lib/ai-explanation-variants-catalog";
 
 /**
  * The student Ask AI core (explanation + AI Question Variants), shared by the
@@ -149,6 +150,52 @@ export async function explainForStudent(studentId: string, questionId: string, o
     if (error instanceof AiNotConfiguredError) return { ok: false as const, error: error.message, reason: "NOT_CONFIGURED" as const };
     if (error instanceof AiGenerationInProgressError) return { ok: false as const, error: error.message, retry: true as const, reason: "IN_PROGRESS" as const };
     return { ok: false as const, error: error instanceof Error ? error.message : "Something went wrong generating the explanation.", reason: "FAILED" as const };
+  }
+}
+
+/**
+ * "Explain it:" alternate-tone explanation (Simpler, Exam Trick, Step-by-Step — lib/ai-explanation-variants-catalog.ts).
+ * Moved verbatim from app/student/ai-actions.ts#getExplanationVariantAction: same gates, quota, rate limit, cache key
+ * and engine; only the cache/generation target differs from explainForStudent (keyed by question+variant).
+ */
+export async function explanationVariantForStudent(studentId: string, questionId: string, variantId: string, opts: AiCoreOptions = {}) {
+  if (!EXPLANATION_VARIANTS.some((v) => v.id === variantId)) {
+    return { ok: false as const, error: "Unknown AI variant.", reason: "UNAVAILABLE" as const };
+  }
+
+  const lock = await answerLockStatus(studentId, questionId, opts.reviewAttemptId);
+  if (lock) return { ok: false as const, error: LOCKED_MESSAGES[lock], reason: lockReason(lock) };
+  const unsupported = await aiUnsupportedTypeMessage(questionId);
+  if (unsupported) return { ok: false as const, error: unsupported, reason: "UNAVAILABLE" as const };
+
+  const quota = await checkAiAccessQuota(studentId, questionId);
+  if (!quota.allowed) {
+    return { ok: false as const, error: "Daily AI limit reached.", limitReached: true as const, reason: "LIMIT" as const };
+  }
+
+  const outLang = await aiLanguageFor(questionId, opts.lang);
+  const cached = await getStoredAiExplanationVariant(questionId, outLang === "hi" ? hindiVariantKey(variantId) : variantId);
+  const isNewGeneration = cached?.status !== "COMPLETED";
+
+  if (isNewGeneration && (await isAiGenerationRateLimited(studentId))) {
+    return { ok: false as const, error: "You've requested a lot of new AI explanations recently — please wait a bit and try again.", reason: "RATE" as const };
+  }
+
+  try {
+    const variant = await getOrCreateExplanationVariant(questionId, variantId, outLang);
+    if (isNewGeneration) await logActivity(studentId, "AI_EXPLANATION_GENERATED", { questionId, variantId, ...(outLang === "hi" ? { lang: "hi" } : {}), ...(opts.client ? { client: opts.client } : {}) });
+    await logAiAccess(studentId, questionId, { cacheHit: !isNewGeneration, provider: variant.provider, model: variant.model, feature: `EXPLANATION_VARIANT:${variantId}${outLang === "hi" ? ":hi" : ""}` });
+
+    return {
+      ok: true as const,
+      content: variant.content as unknown as ExplanationContent,
+      remainingToday: quota.remainingToday,
+      isStale: variant.isStale,
+    };
+  } catch (error) {
+    if (error instanceof AiNotConfiguredError) return { ok: false as const, error: error.message, reason: "NOT_CONFIGURED" as const };
+    if (error instanceof AiGenerationInProgressError) return { ok: false as const, error: error.message, retry: true as const, reason: "IN_PROGRESS" as const };
+    return { ok: false as const, error: error instanceof Error ? error.message : "Something went wrong generating this variant.", reason: "FAILED" as const };
   }
 }
 

@@ -13,7 +13,7 @@ const avg = (n: number | null) => (n == null ? '—' : n.toFixed(1));
 export default function Analytics() {
   const t = useTheme();
   const q = useAnalytics(useActiveExamId());
-  const savedOn = useConfig().data?.features?.savedQuestions !== false; // admin app switch; missing = on
+  const savedOn = useConfig().data?.features?.savedQuestions !== false; // website setting via /config; missing = on
 
   if (q.isPending)
     return (

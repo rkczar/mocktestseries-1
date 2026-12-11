@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { AppText, Button, Icon, errorMessage } from '@/components/ui';
+import { AppText, Button, Chip, Icon, errorMessage } from '@/components/ui';
 import { ApiRequestError, apiFetch } from '@/lib/api';
 import { useTheme } from '@/theme';
 
@@ -84,11 +84,19 @@ export function AskAi({ attemptId, questionId, lang, explanation, variants }: { 
   const vKey = aiVariantsKey(questionId, lang);
   // A remounted card reopens whatever this question already has.
   const [view, setView] = useState<View_ | null>(() => (qc.getQueryData(eKey) ? 'explanation' : qc.getQueryData(vKey) ? 'variants' : null));
+  // Website "Explain it:" styles: null = Default; each style is cached per question+lang+style like the website.
+  const [style, setStyle] = useState<string | null>(null);
   const ask = useQuery({
     ...common,
     queryKey: eKey,
     enabled: explanation && view === 'explanation',
     queryFn: ({ signal }) => apiFetch<AskAiResponse>('/ai/explain', { method: 'POST', body: { attemptId, questionId, lang } satisfies AiExplainRequest, signal }),
+  });
+  const styled = useQuery({
+    ...common,
+    queryKey: [...eKey, style] as const,
+    enabled: explanation && view === 'explanation' && style !== null,
+    queryFn: ({ signal }) => apiFetch<AskAiResponse>('/ai/explain', { method: 'POST', body: { attemptId, questionId, lang, variantId: style! } satisfies AiExplainRequest, signal }),
   });
   const vars = useQuery({
     ...common,
@@ -99,13 +107,39 @@ export function AskAi({ attemptId, questionId, lang, explanation, variants }: { 
   if (!explanation && !variants) return null;
 
   const toggle = (v: View_) => setView((cur) => (cur === v ? null : v));
-  const remaining = view === 'variants' ? vars.data?.remainingToday : ask.data?.remainingToday;
+  const remaining = view === 'variants' ? vars.data?.remainingToday : (style ? styled.data?.remainingToday : undefined) ?? ask.data?.remainingToday;
 
   let panel: ReactNode = null;
   if (view === 'explanation' && explanation) {
     panel = (
       <Panel title="AI Explanation">
-        {ask.data?.content ? (
+        {ask.data?.content && ask.data.styles?.length ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.spacing.xs }} testID="explain-styles">
+            <AppText variant="caption" color="textMuted">
+              Explain it:
+            </AppText>
+            <Chip label="Default" selected={style === null} disabled={styled.isFetching && style !== null} onPress={() => setStyle(null)} testID="explain-style-default" />
+            {ask.data.styles.map((s) => (
+              <Chip key={s.id} label={styled.isFetching && style === s.id ? `${s.label}…` : s.label} selected={style === s.id} disabled={styled.isFetching && style !== null} onPress={() => setStyle(s.id)} testID={`explain-style-${s.id}`} />
+            ))}
+          </View>
+        ) : null}
+        {style !== null && ask.data?.content ? (
+          styled.data?.content ? (
+            <>
+              {styled.data.isStale ? (
+                <AppText variant="footnote" color="warning">
+                  This question was updated after this explanation was generated — it may be outdated.
+                </AppText>
+              ) : null}
+              <ExplanationView content={styled.data.content} />
+            </>
+          ) : styled.isError && !styled.isFetching ? (
+            <ErrorBox error={styled.error} onRetry={() => styled.refetch()} />
+          ) : (
+            <Pending label="Generating AI explanation…" />
+          )
+        ) : ask.data?.content ? (
           <>
             {ask.data.isStale ? (
               <AppText variant="footnote" color="warning">

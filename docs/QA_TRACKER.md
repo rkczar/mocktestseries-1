@@ -102,3 +102,15 @@ Reports: `/root/mts-evidence/mobile-dev/qa*/`. Status: OPEN, FIXED (awaiting ind
 | QA25-F5 | P3 | Staging deploy script, seed guard change, docs/staging uncommitted (live release has the old seed guard) | OPEN — commit with owner approval |
 | QA25-F6/F7/F8 | P4 | Seed guard checks DB name only; deploy URL guard ignored query params; doc nginx conf was pre-certbot | F7 FIXED (`u.search === ""`), F8 FIXED (doc = live conf), F6 OPEN |
 | AI-PAUSE-MOBILE | P3 | Mobile `/ai/explain` runs reveal/premium/quota gates before the AI pause, so a paused AI may answer 403 instead of 503 NOT_AVAILABLE. No spend possible: `lib/ai-provider.ts:33` refuses every provider call while `ai` is paused | OPEN (message order only) |
+| PARITY-EXPLAIN-STYLES | P2 | Website "Explain it:" styles (Simpler / Exam Trick / Step-by-Step) missing in the app | FIXED 2026-12-11 (uncommitted): core `explanationVariantForStudent` in lib/ai-student-access.ts (website action = forWeb wrapper), `/ai/explain` `variantId` + `styles`, app chip row; verify-mobile-ai 23/0, verify-p0-answer-reveal 0 FAIL, verify-ai-hindi 14/0, app jest 467 |
+| QA26-P3-1 | P3 | Code comments in app files and contracts `index.ts:54` still mention "app switches" (switches removed in 268f155) | FIXED (uncommitted) |
+| QA26-P3-2 | P3 | Admin version placeholder can show a stored value labelled "env default" right after the field is cleared | OPEN |
+| QA26-P3-3 | P3 | `/config` does not tie `whatsappOtp`/`passwordLogin` to the website login pause: buttons show, server refuses | OPEN |
+| QA26-P3-4 | P3 | `OTP_RESEND_SECONDS` in lib/mobile/auth.ts duplicates the lib/otp.ts cooldown (one-platform rule: read it from lib/otp) | FIXED (uncommitted): derived from lib/otp.ts RESEND_COOLDOWN_MS |
+| QA26-P3-5 | P4 | Old Setting "mobile.app" rows may keep an unused `features` object (prod has no row — checked 2026-12-11) | OPEN (harmless) |
+| QA25W3-P3-3/4/5 | P3 | Mobile App admin nav shown to non-master admins; 15 s per-worker config cache; eas.json dev/preview → staging + expo-iap dep | OWNER DECISION |
+| PAY-RZP-TESTMODE | P2 | Real Razorpay TEST-mode smoke (scripts/smoke-razorpay-test.ts) not run: needs owner `rzp_test_` keys in a scratch/staging admin | OPEN — owner |
+| QA27-P3-1 | P3 | App Default chip stayed tappable while a style generated (website blocks all chips) | FIXED (uncommitted) + test |
+| QA27-P3-2 | P3 | Usage line keeps the Default count when a style hits the daily limit | WON'T FIX — same as website panel |
+| QA27-P3-3 | P3 | App test lacked pending/disabled + error/Retry cases | FIXED: explain-styles.test.tsx case 3 |
+| QA27-P3-4 | P3 | Nothing checked the website AI actions stay thin wrappers over the core | FIXED: verify-p0-answer-reveal +3 checks |

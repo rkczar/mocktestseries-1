@@ -21,13 +21,13 @@ Gate 4 is counted only where a QA report covers that area. Gate 4 counts only a 
 | C. Test series, free/premium visibility, instructions | ✓ | ✓ | ✓ | ✓ (QA11) | ✗ | 80 % |
 | D. CBT engine (save, timer, resume, submit, multi-device, maintenance) | ✓ | ✓ | ✓ (engine, sleep, palette tests) | ✓ (QA1–QA7) | ✗ | 80 % |
 | E. Results, review, explanations, leaderboard | ✓ (KaTeX formulas via WebView) | ✓ (scores equal web) | ✓ | ✓ (QA11, QA13, QA15) | ✗ | 80 % |
-| F. Premium: show central entitlements; store purchases | partial (display only; IAP off) | partial | ✗ | partial | ✗ | 20 % |
-| G. Ask AI via central OpenRouter engine | ✓ | partial (success path not run, to avoid AI spend) | ✓ (gates, limits) | ✓ (QA10) | ✗ | 70 % |
+| F. Premium: show central entitlements; store purchases | ✓ (IAP built, off by default) | partial (stores mocked; no real store/Razorpay test keys) | ✓ (verify-payments 107, verify-mobile-purchases 33) | ✓ (QA25, QA26) | ✗ | 70 % |
+| G. Ask AI via central OpenRouter engine (explanation, Explain-it styles, variants = website core) | ✓ | partial (success path not run, to avoid AI spend) | ✓ (gates, limits) | ✓ (QA10) | ✗ | 70 % |
 | H. Push: device registration, preferences, sending | ✓ (off by default) | partial (Expo endpoint stubbed; no FCM/APNs) | ✓ | ✓ (QA14, QA16) | ✗ | 70 % |
 | OTA updates (channels, exam-safe, gated script) | ✓ | n/a (counted ✓) | ✓ | ✓ (QA3, QA4, QA5) | ✗ | 80 % |
 | Stitch design, 4 themes, contrast | ✓ | n/a (counted ✓) | ✓ (theme, palette tests) | ✓ (QA3) | ✗ | 80 % |
 
-**Overall: 69 %** (760 ÷ 11 areas; 9 of 11 areas QA-approved) (average of the 11 rows above). Production-ready: 0 %.
+**Overall: 74 %** (810 ÷ 11 areas; 10 of 11 areas QA-approved; 2026-12-11) (average of the 11 rows above). Production-ready: 0 %.
 
 2026-12-10 AUTH-SHARED committed 92b4c41: website and app OTP/Google sign-in run one shared sequence, `web/lib/student-signin.ts`.
 
@@ -54,3 +54,28 @@ Totals: 11 milestones. Done 7 (M0–M4c), remaining 4 (M5–M8, all blocked on t
 - **Android (APK/AAB):** app config and EAS profiles are ready; jest, tsc and lint pass. Not buildable yet: needs EXPO_TOKEN + `eas init`, and Play Console for an AAB. The VPS cannot build locally (no SDK).
 - **iOS:** same, plus an Apple Developer account and the App Store id (placeholder in `blocking-screens.tsx`).
 - **API host:** `api.mocktestseries.in` DNS + nginx not set (owner).
+
+## Master Directive queue (received 2026-12-11) — what already exists vs to do
+Status words: DONE = implemented + automated tests + independent QA; PARTIAL; TODO. None is production-released or real-device verified yet.
+
+| # | Item | Existing state (evidence) | Remaining work |
+|---|---|---|---|
+| Q1 | One DB / identity / shared logic | DONE in code: /api/mobile/v1 calls website libs; app-only switches removed (268f155) | Production deploy of /api/mobile/v1 (M7, owner approval) |
+| Q2 | Four themes Day/Evening/Night/Eye-Saving | PARTIAL: app has light/dark/midnight/mono; website has light/dark/eyesaver (web/lib/theme.ts) — no Evening anywhere | Map app to website tokens; add Eye-Saving; Evening needs owner decision |
+| Q3 | Header theme + text-size controls | TODO in app (website has text-size xs–xl, web/lib/text-size.ts) | Home header controls, persisted, app-wide font scale |
+| Q4 | MTS branding (icon/header) | TODO: app icons are template assets | Use website MTS logo for icon/adaptive/splash/header (needs new build) |
+| Q5 | Review Prev/Next, Q n of N, grid, status | DONE (wave 3 review-nav.tsx, QA25) | Real-device safe-area check |
+| Q6 | AI explanation structured parity | DONE (7 sections, QA25/QA26) | Device check; real AI success path (spend approval) |
+| Q7 | AI Question Variants | DONE (shared core, QA25) | Real generation not run (spend approval) |
+| Q7b | "Explain it" styles | DONE, UNCOMMITTED (QA27) | Owner commit approval |
+| Q8 | Admin Website/Mobile App selector | DONE (dashboard-view-switch.tsx) | — |
+| Q9 | Mobile overview (Android/iOS status, versions, health) | PARTIAL (mobile-app/page.tsx: versions, devices, push, maintenance status) | Build numbers per platform, recent app errors (Sentry), last sync |
+| Q10 | App ops: maintenance, min version/force update, announcements | PARTIAL: min/latest version form; maintenance + announcements reuse website Platform Controls/Announcements | App-only maintenance message? (owner rule: reuse website) |
+| Q11 | Push notifications admin composer | PARTIAL: backend + device registration + announcement hook (OFF); no admin composer/targeting/delivery log UI | Composer, audience (exam enrollment), delivery log; stays OFF until creds + approval |
+| Q12 | Parity matrix | PARTIAL: /root/mts-evidence/mobile-dev/parity/02-FEATURE-MATRIX.md | Refresh into Website/Android/iOS/Required-work table |
+| Q13 | Tests tabs admin order/visibility + Results tab | TODO (tabs hardcoded in app/(tabs)/tests.tsx) | Setting in mobile.app, admin section, app reads /config |
+| Q14 | Bottom nav admin management | TODO (NativeTabs hardcoded) | Same config; essential items locked on |
+| Q15 | Home header bell + badge; remove Alerts tab | TODO (notifications is a bottom tab) | Header bell → existing Alerts screen |
+| Q16 | Android preview APK | DONE once (5cf7ec83, staging API) | New build after native/asset changes (Q4) |
+| Q17 | iOS build readiness | TODO (no Apple account/creds) | Owner: Apple Developer account |
+| Q18 | Evidence QA report per feature | ongoing (QA25–27) | Consolidated per-feature status table |

@@ -87,7 +87,7 @@ export function ReportButton({ questionId, attemptId }: { questionId: string; at
 /** Difficulty pill + Save + Report row, shown on every question like the web player header. */
 export function QuestionActions({ questionId, attemptId, saved, difficulty }: { questionId: string; attemptId?: string; saved?: boolean; difficulty?: string }) {
   const t = useTheme();
-  const savedOn = useConfig().data?.features?.savedQuestions !== false; // admin app switch; missing = on
+  const savedOn = useConfig().data?.features?.savedQuestions !== false; // website setting via /config; missing = on
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.spacing.sm }}>
       {difficulty ? (

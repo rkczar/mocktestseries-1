@@ -2,7 +2,8 @@
 import type { AskAiRequest } from './index';
 
 /** POST /ai/explain — `lang: "hi"` asks for the Hindi explanation like the website (the server makes the final call). */
-export interface AiExplainRequest extends AskAiRequest { lang?: 'en' | 'hi' }
+/** variantId = a website "Explain it:" style id from AskAiResponse.styles (omit for the default explanation). */
+export interface AiExplainRequest extends AskAiRequest { lang?: 'en' | 'hi'; variantId?: string }
 
 /** One AI Question Variant (web lib/ai-variant.ts VariantView). Text only, like the website. */
 export interface AiQuestionVariant {

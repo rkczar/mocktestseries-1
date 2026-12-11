@@ -179,10 +179,24 @@ async function main() {
       okE.status === 200 && webE.ok && JSON.stringify(okE.body.content) === JSON.stringify(webE.content) && typeof okE.body.isStale === "boolean" && typeof okE.body.answer === "string",
       { okE: okE.body, webE }
     );
+    check("explain: response lists the website \"Explain it:\" styles (catalog ids + labels, in order)",
+      JSON.stringify(okE.body.styles) === JSON.stringify((await import("@/lib/ai-explanation-variants-catalog")).EXPLANATION_VARIANTS.map((v) => ({ id: v.id, label: v.label }))), okE.body.styles);
+    // "Explain it:" style (cached) — the website action and the app get the same stored variant.
+    await prisma.aIExplanationVariant.create({ data: { questionId: qA, variantId: "simpler", content: { concept: `S ${RUN}`, optionAnalysis: {}, pointsToRemember: ["sp"], memoryTrick: "", examinerTraps: [], trapWords: [], examinerVariation: "" }, model: "verify-cache", provider: "verify", status: "COMPLETED", generatedAt: new Date() } });
+    const okS = await E(qA, { lang: "en", variantId: "simpler" });
+    const webS = core.forWeb(await core.explanationVariantForStudent(A.id, qA, "simpler", { reviewAttemptId: attemptId }));
+    check("explain style: mobile content = website getExplanationVariantAction content", okS.status === 200 && webS.ok && JSON.stringify(okS.body.content) === JSON.stringify(webS.content) && okS.body.content?.concept === `S ${RUN}`, { okS: okS.body, webS });
+    const badS = await E(qA, { variantId: "nope" });
+    check("explain style: unknown style → 409 NOT_AVAILABLE (website: 'Unknown AI variant.')", badS.status === 409 && badS.body.error?.code === "NOT_AVAILABLE" && badS.body.error?.message === "Unknown AI variant.", badS.body);
+    const lockS = await call(R.explain.POST as Handler, "POST", "/ai/explain", { ...B.as, body: { attemptId, questionId: qA, variantId: "simpler" } });
+    check("explain style: another student's attempt → 403 (same lock as the website)", lockS.status === 403, lockS.body);
+    const noKeyS = await E(qB, { variantId: "simpler" });
+    check("explain style: no cache + AI not configured → 503 retryable", noKeyS.status === 503 && noKeyS.body.error?.retryable === true, noKeyS.body);
     const noKey = await E(qB);
     check("explain: no cache + AI not configured → 503 NOT_AVAILABLE retryable", noKey.status === 503 && noKey.body.error?.retryable === true, noKey.body);
   } finally {
     await prisma.aIExplanation.deleteMany({ where: { questionId: { in: [...variantIds, ...explanationQs] }, provider: "verify" } }).catch(() => {});
+    await prisma.aIExplanationVariant.deleteMany({ where: { provider: "verify", model: "verify-cache" } }).catch(() => {});
     await prisma.question.deleteMany({ where: { id: { in: variantIds } } }).catch((e) => console.log(`cleanup failed: ${e}`));
     if (created.length) await prisma.student.deleteMany({ where: { id: { in: created } } }).catch((e) => console.log(`cleanup failed: ${e}`));
     await prisma.otpRequest.deleteMany({ where: { mobile: { in: mobiles } } }).catch(() => {});

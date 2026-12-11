@@ -51,7 +51,7 @@ export interface ConfigResponse {
     passwordLogin?: boolean;
     /** Website "Get OTP on WhatsApp" (MSG91 on + WhatsApp retry switch + Widget). Optional for old servers. */
     whatsappOtp?: boolean;
-    /** Admin Panel > Mobile App switches, ANDed with the website's own controls. Optional for old servers (treat missing as on). */
+    /** Derived from the website's own settings (no app-only switches). Optional for old servers (treat missing as on). */
     aiExplanation?: boolean; aiVariants?: boolean; savedQuestions?: boolean; analytics?: boolean; leaderboard?: boolean };
   googleClientIds: { android: string | null; ios: string | null; web: string | null };
   supportEmail: string | null;
@@ -300,6 +300,8 @@ export interface AskAiResponse {
   /** The structured explanation the web shows (answer = a plain-text rendering of it). */
   content?: { concept: string; optionAnalysis: Record<string, string>; pointsToRemember: string[]; memoryTrick: string; examinerTraps: string[]; trapWords: string[]; examinerVariation: string };
   isStale?: boolean;
+  /** The website's "Explain it:" styles (lib/ai-explanation-variants-catalog.ts), in its order. */
+  styles?: { id: string; label: string }[];
 }
 
 // ─── Store webhooks (server-to-server, not called by the app) ──────────────

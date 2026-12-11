@@ -5,7 +5,8 @@ import { createDeletionRequest } from "@/lib/student-lifecycle";
 import { confirmMobileVerificationOtp, sendMobileVerificationOtp } from "@/lib/mobile-verification";
 import type { ExplanationContent } from "@/lib/ai-explanation";
 import type { AiLang } from "@/lib/ai-language";
-import { explainForStudent, questionVariantsForStudent, type AiFailReason } from "@/lib/ai-student-access";
+import { explainForStudent, explanationVariantForStudent, questionVariantsForStudent, type AiFailReason } from "@/lib/ai-student-access";
+import { EXPLANATION_VARIANTS } from "@/lib/ai-explanation-variants-catalog";
 import { logActivity } from "@/lib/student-data";
 import { MobileApiError } from "@/lib/mobile/http";
 import { loadStudentMe, requestIp, type MobileStudent } from "@/lib/mobile/auth";
@@ -71,10 +72,14 @@ function refuse(r: { error: string; reason: AiFailReason }): never {
 const mobileOpts = (attemptId: string, lang: AiLang | undefined) => ({ reviewAttemptId: attemptId, lang, client: "mobile" });
 
 /** The web "Ask AI" explanation (app/student/ai-actions.ts#getExplanationAction) — same function, same gates and engine. */
-export async function askAi(student: MobileStudent, attemptId: string, questionId: string, lang?: AiLang): Promise<AskAiResponse> {
-  const r = await explainForStudent(student.id, questionId, mobileOpts(attemptId, lang));
+export async function askAi(student: MobileStudent, attemptId: string, questionId: string, lang?: AiLang, variantId?: string): Promise<AskAiResponse> {
+  // variantId = the website's "Explain it:" style (getExplanationVariantAction) — same core, same catalog.
+  const r = variantId
+    ? await explanationVariantForStudent(student.id, questionId, variantId, mobileOpts(attemptId, lang))
+    : await explainForStudent(student.id, questionId, mobileOpts(attemptId, lang));
   if (!r.ok) refuse(r);
-  return { answer: plain(r.content), remainingToday: r.remainingToday, content: r.content, isStale: r.isStale };
+  const styles = EXPLANATION_VARIANTS.map((v) => ({ id: v.id, label: v.label }));
+  return { answer: plain(r.content), remainingToday: r.remainingToday, content: r.content, isStale: r.isStale, styles };
 }
 
 /** The web "AI Question Variant" button (app/student/ai-actions.ts#getQuestionVariantsAction) — same function. */

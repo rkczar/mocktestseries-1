@@ -235,7 +235,7 @@ describe('Review', () => {
     expect(screen.queryByText('AI Question Variant')).toBeNull();
   });
 
-  it('app switch aiExplanation off hides Ask AI only', async () => {
+  it('config aiExplanation off hides Ask AI only', async () => {
     route({ features: { aiExplanation: false, aiVariants: true } });
     await renderWithProviders(<Review />);
     await screen.findByText('Question q1');
@@ -243,7 +243,7 @@ describe('Review', () => {
     expect(screen.getByText('AI Question Variant')).toBeTruthy();
   });
 
-  it('app switch aiVariants off hides AI Question Variant only', async () => {
+  it('config aiVariants off hides AI Question Variant only', async () => {
     route({ features: { aiExplanation: true, aiVariants: false } });
     await renderWithProviders(<Review />);
     await screen.findByText('Question q1');

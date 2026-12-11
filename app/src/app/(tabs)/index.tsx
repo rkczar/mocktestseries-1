@@ -32,7 +32,7 @@ function Block({ id, d, inProgress, telegramUrl }: { id: RenderableBlock; d: Das
   const t = useTheme();
   const full = { width: '100%' as const, gap: t.spacing.md };
   const tile = SERIES.find((x) => x.block === id);
-  const f = useConfig().data?.features; // admin app switches; missing = on
+  const f = useConfig().data?.features; // website settings via /config; missing = on
   if (tile) {
     return (
       <Card onPress={() => router.push({ pathname: '/tests', params: { kind: tile.kind } })} accessibilityLabel={`${tile.label}, ${tile.hint}`} style={{ flexGrow: 1, flexBasis: '45%', gap: t.spacing.sm }}>

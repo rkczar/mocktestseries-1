@@ -148,18 +148,26 @@ async function main() {
   check("held result -> RESULT_HELD", (await getAnswerRevealStatus(a.id, q1.id)) === "RESULT_HELD");
   check("never-attempted draft id -> NO_ACCESS", (await getAnswerRevealStatus(a.id, qDraft.id)) === "NO_ACCESS");
   check("unknown id -> NO_ACCESS", (await getAnswerRevealStatus(a.id, "does-not-exist")) === "NO_ACCESS");
-  const aiSource = readFileSync("app/student/ai-actions.ts", "utf8");
-  const actions = ["getExplanationAction", "getExplanationVariantAction", "getQuestionVariantsAction"];
+  // The website actions are thin wrappers over the shared Ask AI core (also used by the mobile API).
+  const aiSource = readFileSync("lib/ai-student-access.ts", "utf8");
+  const actions = ["explainForStudent", "explanationVariantForStudent", "questionVariantsForStudent"];
   for (const name of actions) {
     const body = aiSource.slice(aiSource.indexOf(`export async function ${name}`));
     // Prefix match: the gate also takes the optional reviewAttemptId (5c342c2).
-    const gateAt = body.indexOf("answerLockMessage(student.id, questionId");
+    const gateAt = body.indexOf("answerLockStatus(studentId, questionId");
     const firstAiCall = Math.min(
       ...["getStoredAiExplanation", "getOrCreateExplanation", "getStoredAiExplanationVariant", "getActiveVariants", "checkAiAccessQuota"]
         .map((f) => body.indexOf(`${f}(`))
         .filter((i) => i >= 0)
     );
     check(`${name}: canonical gate runs before any cache/quota/provider call`, gateAt > 0 && gateAt < firstAiCall);
+  }
+  // …and the website actions stay thin wrappers over that core (no copied gate/AI logic).
+  const webSource = readFileSync("app/student/ai-actions.ts", "utf8");
+  for (const [action, core] of [["getExplanationAction", "explainForStudent"], ["getExplanationVariantAction", "explanationVariantForStudent"], ["getQuestionVariantsAction", "questionVariantsForStudent"]]) {
+    const start = webSource.indexOf(`export async function ${action}`);
+    const body = webSource.slice(start, webSource.indexOf("\n}\n", start));
+    check(`${action}: website action wraps the shared core (${core}) and makes no AI/cache call itself`, start >= 0 && body.includes(`${core}(`) && !/getOrCreate|getStoredAi|checkAiAccessQuota|isAiGenerationRateLimited/.test(body));
   }
   check("old per-surface helpers no longer used by Ask AI", !/hasInProgressAttemptForQuestion|hasUnreleasedResultForQuestion/.test(aiSource));
 

@@ -14,7 +14,7 @@ import {
 } from "@/lib/student-devices";
 import { getAuthProviderConfig, isWhatsAppOtpAvailable } from "@/lib/auth-provider-config";
 import { assertPlatformOpen } from "@/lib/platform-controls";
-import { OtpError, requestOtp, requestOtpOnWhatsApp, WHATSAPP_UNAVAILABLE } from "@/lib/otp";
+import { OtpError, RESEND_COOLDOWN_MS, requestOtp, requestOtpOnWhatsApp, WHATSAPP_UNAVAILABLE } from "@/lib/otp";
 import { INDIAN_MOBILE_ERROR, parseIndianMobile } from "@/lib/indian-mobile";
 import { isMobileVerificationRequired } from "@/lib/mobile-verification";
 import { GoogleLinkUnverifiedError, isStudentAuthEligible } from "@/lib/student-lifecycle";
@@ -343,7 +343,7 @@ export async function logoutByRefreshToken(refreshToken: string): Promise<void> 
 
 // ─── OTP ────────────────────────────────────────────────────────────────────
 
-export const OTP_RESEND_SECONDS = 60;
+export const OTP_RESEND_SECONDS = RESEND_COOLDOWN_MS / 1000; // the website cooldown (lib/otp.ts), not a copy
 
 /**
  * Sends a LOGIN (sign in) or REGISTER (create account) code — the website's two

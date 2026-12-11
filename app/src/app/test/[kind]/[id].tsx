@@ -21,7 +21,7 @@ export default function TestDetail() {
   const q = useTestDetail(kind, id);
   const examId = useActiveExamId();
   const enroll = useEnrollLiveTest(id);
-  const leaderboardOn = useConfig().data?.features?.leaderboard !== false; // admin app switch; missing = on
+  const leaderboardOn = useConfig().data?.features?.leaderboard !== false; // website setting via /config; missing = on
   const [setupDraft, setSetup] = useState<SetupState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
