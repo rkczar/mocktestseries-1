@@ -20,8 +20,8 @@ never trigger each other.
   - `updates.url = https://u.expo.dev/<EAS_PROJECT_ID>`, enabled only when `EAS_PROJECT_ID` is set.
   - `checkAutomatically: 'NEVER'`, `fallbackToCacheTimeout: 0` — the native layer never blocks launch on a
     download; the app checks itself at safe points.
-- Channels (`app/eas.json` build profiles): `development` (dev client), `staging` (profile `preview`,
-  internal APK), `production` (store builds). EAS server environments: `development`, `preview`, `production`.
+- Channels (`app/eas.json` build profiles): `development` (dev client), `production` (profile `preview`
+  internal APK and store builds; both use the live API). No staging channel or server (owner 2026-12-11). EAS server environments: `development`, `preview`, `production`.
 - Client (`app/src/features/app/ota-updates.tsx`, policy `app/src/lib/ota-policy.ts`):
   - checks on launch and when the app returns to the foreground, at most every 30 min;
   - **never during an exam**: not while `/attempt/*` is open and not while an attempt on the device is
@@ -44,49 +44,42 @@ npx eas-cli@^28 login                        # or export EXPO_TOKEN=<token>   (n
 npx eas-cli@^28 init                         # creates the EAS project; note the project id
 export EAS_PROJECT_ID=<project id>           # also set it as an EAS env var for build + update
 npx eas-cli@^28 build -p all --profile production   # first store builds now carry expo-updates
-npx eas-cli@^28 build -p android --profile preview  # staging test build (APK)
+npx eas-cli@^28 build -p android --profile preview  # live-API test build (APK)
 ```
 Builds made before this setup do not contain `expo-updates` and can never receive OTA updates.
 
 ## Normal OTA release
 All commands run in `app/` from a clean, committed tree with `EAS_PROJECT_ID` set (the script refuses
-otherwise). **Every publishing step — staging included — needs the owner's approval** and runs only with
-`CONFIRM_PRODUCTION=I_APPROVE`.
+otherwise). **Every publishing step needs the owner's approval** and runs only with
+`CONFIRM_PRODUCTION=I_APPROVE`. There is no staging: a release starts as a partial production rollout.
 
-**Environment values:** `eas update --environment preview` reads `EXPO_PUBLIC_*` from the EAS server
-environment, not from `eas.json`, and `promote` republishes that same staging bundle to production. So the
-`preview` and `production` EAS environments must hold identical `EXPO_PUBLIC_API_BASE_URL` and
-`EXPO_PUBLIC_SENTRY_DSN` values (the app's default API URL is `https://mocktestseries.in`).
+**Environment values:** `eas update --environment production` reads `EXPO_PUBLIC_*` from the EAS server
+environment, not from `eas.json`, so the `production` EAS environment must hold `EXPO_PUBLIC_API_BASE_URL`
+(`https://mocktestseries.in`) and `EXPO_PUBLIC_SENTRY_DSN`.
 
-1. **Check** — lint, types, jest, runtime per platform:
+1. **Check**: lint, types, jest, runtime per platform:
    ```bash
    scripts/ota-release.sh check
    ```
    Compare the printed runtimes with the live store builds (`npx eas-cli@^28 build:list --limit 5`). Different
    runtime ⇒ native change ⇒ store build, not OTA.
-2. **Publish to staging**:
+2. **Publish** (owner approval). It starts at 10 % by default:
    ```bash
-   CONFIRM_PRODUCTION=I_APPROVE scripts/ota-release.sh staging "Dashboard layout fixes"
-   # = npx eas-cli@^28 update --channel staging --environment preview -m "<message> (<sha>)" --non-interactive
+   CONFIRM_PRODUCTION=I_APPROVE scripts/ota-release.sh publish "Dashboard layout fixes" 10
+   # = npx eas-cli@^28 update --channel production --environment production --rollout-percentage 10 -m "<message> (<sha>)" --non-interactive
    ```
-   Note the **update group id** it prints (`scripts/ota-release.sh list staging` shows it again).
-3. **Verify staging** on a staging (preview) build: cold-start twice (download, then apply), log in, open
-   tests, take and submit a full CBT attempt, open result/review, check that an open exam never shows the
-   update banner.
-4. **Promote to production** (owner approval) — republishes the exact tested group, staged at 10 % by default:
+   Note the **update group id** it prints (`scripts/ota-release.sh list production` shows it again).
+3. **Verify** on a preview APK (same channel): cold-start twice (download, then apply), log in, open
+   tests, take and submit a full CBT attempt, open result/review, and check that an open exam never shows the
+   update banner. If the device is outside the rollout, widen it first or roll back.
+4. **Monitor** for 24 h: Sentry errors for the new update id, emergency-launch events, EAS dashboard
+   (Updates → the group → installs/failed launches). Then widen. A rollout can only be widened; to undo it, roll back:
    ```bash
-   CONFIRM_PRODUCTION=I_APPROVE scripts/ota-release.sh promote <groupId> 10
-   # = npx eas-cli@^28 update:republish --group <groupId> --destination-channel production --rollout-percentage 10 …
+   CONFIRM_PRODUCTION=I_APPROVE scripts/ota-release.sh rollout <groupId> 50
+   CONFIRM_PRODUCTION=I_APPROVE scripts/ota-release.sh rollout <groupId> 100
    ```
-5. **Monitor** for 24 h: Sentry errors for the new update id, emergency-launch events, EAS dashboard
-   (Updates → the group → installs/failed launches). Then widen (a rollout can only be widened; to undo, roll back):
-   ```bash
-   CONFIRM_PRODUCTION=I_APPROVE scripts/ota-release.sh rollout <productionGroupId> 50
-   CONFIRM_PRODUCTION=I_APPROVE scripts/ota-release.sh rollout <productionGroupId> 100
-   ```
-   `scripts/ota-release.sh list production` shows the production group ids.
 
-There is deliberately no command that publishes source straight to production.
+Every publish starts as a partial rollout; there is no direct 100 % publish.
 
 ## Rollback
 ```bash

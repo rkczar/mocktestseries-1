@@ -3,17 +3,15 @@
 # Guide: ../docs/MOBILE_OTA_UPDATE_GUIDE.md
 #
 #   scripts/ota-release.sh check                       lint + types + tests + runtime (fingerprint) per platform
-#   scripts/ota-release.sh staging "<message>"         check, then publish the current commit to channel "staging"
-#   scripts/ota-release.sh promote <groupId> [pct]     republish a TESTED staging group to "production" (default 10 %)
+#   scripts/ota-release.sh publish "<message>" [pct]   check, then publish the current commit to "production" (default 10 %)
 #   scripts/ota-release.sh rollout <groupId> <pct>     widen a production rollout (1–100)
 #   scripts/ota-release.sh rollback <groupId>          production: republish the group before <groupId>
 #   scripts/ota-release.sh rollback-embedded           production: everyone back to the code in their store build
 #   scripts/ota-release.sh list [channel]              recent update groups (default: production)
 #
-# Every publishing command (staging/promote/rollout/rollback*) refuses to run unless CONFIRM_PRODUCTION=I_APPROVE
-# is set: the owner's explicit approval, every time (a staging publish is a deploy to testers too).
-# There is no command that publishes source straight to production; promote only republishes a group
-# taken from `list staging`.
+# Every publishing command (publish/rollout/rollback*) refuses to run unless CONFIRM_PRODUCTION=I_APPROVE
+# is set: the owner's explicit approval, every time. There is no staging channel (owner 2026-12-11):
+# publish starts as a partial rollout; test on a preview APK (same channel), then widen with rollout.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -38,18 +36,13 @@ check() {
 cmd="${1:-}"; shift || true
 case "$cmd" in
   check) check ;;
-  staging)
-    msg="${1:-}"; [[ -n "$msg" ]] || die 'usage: staging "<message>"'
-    need_approval
-    check
-    "${EAS[@]}" update --channel staging --environment preview -m "$msg ($(git rev-parse --short HEAD))" --non-interactive
-    echo "Install/open a staging (preview) build, verify login, tests, a full CBT attempt and submit, then promote the group id above."
-    ;;
-  promote)
-    group="${1:-}"; pct="${2:-10}"; [[ -n "$group" ]] || die "usage: promote <groupId> [pct]"
+  publish)
+    msg="${1:-}"; pct="${2:-10}"; [[ -n "$msg" ]] || die 'usage: publish "<message>" [pct]'
     need_pct "$pct"; need_approval
-    "${EAS[@]}" update:republish --group "$group" --destination-channel production --rollout-percentage "$pct" \
-      -m "Promoted from staging group $group" --non-interactive
+    check
+    "${EAS[@]}" update --channel production --environment production --rollout-percentage "$pct" \
+      -m "$msg ($(git rev-parse --short HEAD))" --non-interactive
+    echo "Open a preview APK, verify login, tests, a full CBT attempt and submit, then widen with: rollout <groupId> 100"
     ;;
   rollout)
     group="${1:-}"; pct="${2:-}"; [[ -n "$group" ]] || die "usage: rollout <groupId> <pct>"
@@ -72,5 +65,5 @@ case "$cmd" in
     done
     ;;
   list) "${EAS[@]}" update:list --branch "${1:-production}" --limit 10 --non-interactive ;;
-  *) sed -n '2,16p' "$0"; exit 1 ;;
+  *) sed -n '2,13p' "$0"; exit 1 ;;
 esac

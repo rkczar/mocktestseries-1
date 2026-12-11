@@ -1,3 +1,5 @@
+> **SUPERSEDED 2026-12-11 (owner):** no staging in the app workflow. All app builds and OTA use the live API (`https://mocktestseries.in`). The staging server below is still running but no build uses it (PM2 `mts-staging`, DB `mts_staging`, `/var/www/mts-staging-*`); tearing it down needs separate approvals.
+
 # Staging environment for mobile testing: staging.mocktestseries.in (PLAN ONLY)
 
 Status: **plan, not executed.** Every step below needs a separate owner approval of these exact commands.
