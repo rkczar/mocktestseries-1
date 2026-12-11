@@ -3,7 +3,7 @@ import { useColorScheme } from 'react-native';
 
 import { storage } from '@/lib/storage';
 
-import { elevation, isDarkTheme, layout, palettes, radius, scaleTypography, spacing, TEXT_SIZE_SCALE, TEXT_SIZES, type TextSize, type ThemeName, type ThemePreference } from './tokens';
+import { elevation, isDarkTheme, layout, palettes, radius, readPreference, scaleTypography, spacing, TEXT_SIZE_SCALE, TEXT_SIZES, type TextSize, type ThemeName, type ThemePreference } from './tokens';
 
 export * from './tokens';
 
@@ -31,7 +31,7 @@ const ThemeContext = createContext<Ctx | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const scheme = useColorScheme();
-  const [preference, setPref] = useState<ThemePreference>(() => (storage.getString(PREF_KEY) as ThemePreference) || 'system');
+  const [preference, setPref] = useState<ThemePreference>(() => readPreference(storage.getString(PREF_KEY)));
   const [textSize, setSize] = useState<TextSize>(() => {
     const v = storage.getString(TEXT_KEY);
     return (TEXT_SIZES as readonly string[]).includes(v ?? '') ? (v as TextSize) : 'md';

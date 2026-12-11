@@ -7,6 +7,7 @@ import { getEffectivePlatformControls, getPlatformControls } from "@/lib/platfor
 import { MOBILE_SETTING_KEY, getMobileConfig, pushEnabled, storePurchasesEnabled } from "@/lib/mobile/config";
 import { BOTTOM_TABS, normalizeNavigation } from "@/lib/mobile/navigation";
 import { getMobileAppOverview } from "@/lib/mobile/admin";
+import { getAppStatusOverview } from "@/lib/mobile/overview";
 import { RestrictedCard } from "@/components/admin/restricted-card";
 import { DashboardViewSwitch } from "@/components/admin/dashboard-view-switch";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -40,8 +41,9 @@ export default async function MobileAppAdminPage({ searchParams }: { searchParam
   if (!session?.user?.permissions?.includes(PERMISSIONS.SETTINGS_MANAGE)) return <RestrictedCard title="Mobile App" />;
 
   const sp = await searchParams;
-  const [overview, cfg, row, provider, eff, platform, audit] = await Promise.all([
+  const [overview, appStatusOv, cfg, row, provider, eff, platform, audit] = await Promise.all([
     getMobileAppOverview(),
+    getAppStatusOverview(),
     getMobileConfig(),
     prisma.setting.findUnique({ where: { key: MOBILE_SETTING_KEY } }),
     getAuthProviderConfig(),
@@ -83,6 +85,7 @@ export default async function MobileAppAdminPage({ searchParams }: { searchParam
             {sp.error === "forbidden" ? "Forbidden — you need Settings permission." : sp.error === "failed" ? "Something went wrong. Nothing was changed." : sp.error}
           </p>
         ) : null}
+        <Link href="/admin/mobile-app/notifications" className="text-sm text-[var(--color-primary)] hover:underline">Push notifications (Master Admin) →</Link>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -143,7 +146,7 @@ export default async function MobileAppAdminPage({ searchParams }: { searchParam
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="versions">
           <CardHeader>
             <CardTitle>Versions and Google client ids</CardTitle>
             <CardDescription>Stored in Setting “mobile.app”. Empty = use the server env fallback.</CardDescription>
@@ -176,6 +179,44 @@ export default async function MobileAppAdminPage({ searchParams }: { searchParam
           </CardContent>
         </Card>
       </div>
+
+      <Card id="app-status">
+        <CardHeader>
+          <CardTitle>App status</CardTitle>
+          <CardDescription>
+            Read-only. App devices from sign-in records (active = device slot held and seen in 30 days). Minimum {appStatusOv.minSupportedVersion} · latest{" "}
+            {appStatusOv.latestVersion} —{" "}
+            <a href="#versions" className="text-[var(--color-primary)] hover:underline">edit versions / force update</a> ·{" "}
+            <a href="#navigation" className="text-[var(--color-primary)] hover:underline">Navigation Management</a>.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-6 lg:grid-cols-2">
+          {(["android", "ios"] as const).map((k) => {
+            const s = appStatusOv[k];
+            return (
+              <div key={k} className="text-sm" data-testid={`app-status-${k}`}>
+                <p className="font-medium">{k === "ios" ? "iOS" : "Android"}</p>
+                <Row label="Installs (all time) / active 30 d">{`${s.installs} / ${s.active30d}`}</Row>
+                <Row label="Last seen (last sync)">{fmt(s.lastSeenAt)}</Row>
+                <Row label={`Active devices below minimum ${appStatusOv.minSupportedVersion}`}>
+                  <Badge variant={s.belowMin ? "warning" : "neutral"}>{s.belowMin}</Badge>
+                </Row>
+                {s.versions.length === 0 ? (
+                  <Row label="Versions">No build seen yet</Row>
+                ) : (
+                  s.versions.map(([v, active, installs]) => (
+                    <Row key={v} label={`Version ${v}`}>{`${active} active · ${installs} installs`}</Row>
+                  ))
+                )}
+                <Row label="Build number">Not collected yet</Row>
+              </div>
+            );
+          })}
+          <div className="text-sm lg:col-span-2">
+            <Row label="Recent app errors">Not collected yet — the app does not report client errors to the server.</Row>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card id="navigation">
         <CardHeader>

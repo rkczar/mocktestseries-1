@@ -117,7 +117,7 @@ describe('Home header controls', () => {
     expect(Number(screen.getByTestId('probe').props.children.split('|')[2])).toBe(Math.round(base * 1.125));
     expect(storage.getString('pref.textSize')).toBe('lg');
     await act(async () => fireEvent.press(screen.getByTestId('header-theme')));
-    await act(async () => fireEvent.press(screen.getByText('Dark')));
+    await act(async () => fireEvent.press(screen.getByText('Night')));
     expect(screen.getByTestId('probe').props.children).toMatch(/^dark\|/);
     expect(storage.getString('pref.theme')).toBe('dark');
   });

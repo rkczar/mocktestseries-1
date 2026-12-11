@@ -1,5 +1,5 @@
 import { contrastRatio } from '@/theme/contrast';
-import { palettes, type ThemeName } from '@/theme/tokens';
+import { palettes, readPreference, themeLabels, type ThemeName } from '@/theme/tokens';
 
 const names = Object.keys(palettes) as ThemeName[];
 
@@ -34,4 +34,18 @@ describe.each(names)('%s theme input boundary', (name) => {
   it.each(['card', 'background', 'surface'] as const)('inputBorder on %s >= 3', (bg) => {
     expect(contrastRatio(c.inputBorder, c[bg])).toBeGreaterThanOrEqual(3);
   });
+});
+
+it('app themes match the website: System, Day, Night, Eye-Saving', () => {
+  expect(themeLabels).toEqual({ system: 'System', light: 'Day', dark: 'Night', eyesaver: 'Eye-Saving' });
+  expect(palettes.dark.background).toBe('#000000');
+  expect(palettes.eyesaver.text).toBe('#FFFFFF');
+});
+
+it('migrates removed stored themes to Night and rejects unknown values', () => {
+  expect(readPreference('midnight')).toBe('dark');
+  expect(readPreference('mono')).toBe('dark');
+  expect(readPreference('eyesaver')).toBe('eyesaver');
+  expect(readPreference('bogus')).toBe('system');
+  expect(readPreference(undefined)).toBe('system');
 });

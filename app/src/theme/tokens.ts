@@ -3,7 +3,8 @@
  * Brand primary: #008209 (medical green). All text/background pairs used by components
  * are checked for WCAG AA contrast in __tests__/theme.test.ts.
  */
-export type ThemeName = 'light' | 'dark' | 'midnight' | 'mono';
+/** Same three themes as the website (web/app/globals.css :root[data-theme=...]). */
+export type ThemeName = 'light' | 'dark' | 'eyesaver';
 export type ThemePreference = 'system' | ThemeName;
 
 export interface ColorTokens {
@@ -35,17 +36,18 @@ export interface ColorTokens {
   skeleton: string;
 }
 
+/** Day = website light: neutral backgrounds/text from globals.css; brand green only as the action accent. */
 const light: ColorTokens = {
-  background: '#F6F7F6',
+  background: '#FBFBFC',
   surface: '#FFFFFF',
   card: '#FFFFFF',
-  elevated: '#EEF0EE',
-  text: '#101412',
-  textMuted: '#555C58',
-  textSubtle: '#8A918D',
-  border: '#E2E5E3',
-  borderStrong: '#C9CECB',
-  inputBorder: '#858C88',
+  elevated: '#F0F1F3',
+  text: '#16171A',
+  textMuted: '#61646B',
+  textSubtle: '#8A8D93',
+  border: '#E6E7EA',
+  borderStrong: '#C9CBD0',
+  inputBorder: '#868990',
   primary: '#008209',
   onPrimary: '#FFFFFF',
   primarySoft: '#E5F3E6',
@@ -60,21 +62,22 @@ const light: ColorTokens = {
   infoSoft: '#E6EEFB',
   premium: '#8A6100',
   premiumSoft: '#FBF1D9',
-  overlay: 'rgba(8,12,10,0.48)',
-  skeleton: '#E6E9E7',
+  overlay: 'rgba(8,10,12,0.48)',
+  skeleton: '#E9EAED',
 };
 
+/** Night = website dark: true-black neutral greys (border = rgba(255,255,255,0.12) on #171717); green only as accent. */
 const dark: ColorTokens = {
-  background: '#0B0F0D',
-  surface: '#121815',
-  card: '#151C18',
-  elevated: '#1D2621',
-  text: '#ECF1EE',
-  textMuted: '#A5AEA9',
-  textSubtle: '#6F7873',
-  border: '#24302A',
-  borderStrong: '#34423A',
-  inputBorder: '#6B7A72',
+  background: '#000000',
+  surface: '#141414',
+  card: '#171717',
+  elevated: '#262626',
+  text: '#F5F5F5',
+  textMuted: '#A3A3A3',
+  textSubtle: '#737373',
+  border: '#333333',
+  borderStrong: '#404040',
+  inputBorder: '#737373',
   primary: '#3FC24A',
   onPrimary: '#04210A',
   primarySoft: '#123A1A',
@@ -90,32 +93,32 @@ const dark: ColorTokens = {
   premium: '#E8C15A',
   premiumSoft: '#352A0F',
   overlay: 'rgba(0,0,0,0.6)',
-  skeleton: '#1C2420',
+  skeleton: '#1F1F1F',
 };
 
-/** Midnight Monochrome: OLED black, greyscale UI; semantic states stay faintly tinted for meaning. */
-const midnight: ColorTokens = {
+/** Eye-Saving = website eyesaver: pure black, white ink, greyscale UI; states keep the website's muted tints. */
+const eyesaver: ColorTokens = {
   background: '#000000',
-  surface: '#0A0A0A',
-  card: '#101010',
+  surface: '#050505',
+  card: '#0A0A0A',
   elevated: '#1A1A1A',
   text: '#FFFFFF',
-  textMuted: '#B8B8B8',
+  textMuted: '#C4C4C4',
   textSubtle: '#7A7A7A',
-  border: '#262626',
-  borderStrong: '#3D3D3D',
+  border: '#4A4A4A',
+  borderStrong: '#5C5C5C',
   inputBorder: '#6E6E6E',
   primary: '#FFFFFF',
   onPrimary: '#000000',
   primarySoft: '#1F1F1F',
   onPrimarySoft: '#FFFFFF',
-  success: '#9ED3AE',
+  success: '#8CC4A0',
   successSoft: '#142019',
-  danger: '#F0A8A8',
+  danger: '#E0A0A0',
   dangerSoft: '#241515',
-  warning: '#E3C98F',
-  warningSoft: '#231D10',
-  info: '#B5C8EA',
+  warning: '#A3A3A3',
+  warningSoft: '#1C1C1C',
+  info: '#D4D4D4',
   infoSoft: '#151A24',
   premium: '#E5D3A1',
   premiumSoft: '#211D12',
@@ -123,45 +126,20 @@ const midnight: ColorTokens = {
   skeleton: '#161616',
 };
 
-/** Clean Monochrome: paper white, ink black, no brand colour. */
-const mono: ColorTokens = {
-  background: '#FFFFFF',
-  surface: '#FAFAFA',
-  card: '#FFFFFF',
-  elevated: '#F0F0F0',
-  text: '#0A0A0A',
-  textMuted: '#525252',
-  textSubtle: '#8F8F8F',
-  border: '#E5E5E5',
-  borderStrong: '#C7C7C7',
-  inputBorder: '#858585',
-  primary: '#111111',
-  onPrimary: '#FFFFFF',
-  primarySoft: '#EFEFEF',
-  onPrimarySoft: '#111111',
-  success: '#1E6B3A',
-  successSoft: '#EEF5F0',
-  danger: '#A32222',
-  dangerSoft: '#F8ECEC',
-  warning: '#7A5300',
-  warningSoft: '#F7F1E4',
-  info: '#2B4C80',
-  infoSoft: '#EDF1F7',
-  premium: '#6E5200',
-  premiumSoft: '#F6F1E3',
-  overlay: 'rgba(0,0,0,0.45)',
-  skeleton: '#EDEDED',
+export const palettes: Record<ThemeName, ColorTokens> = { light, dark, eyesaver };
+export const isDarkTheme: Record<ThemeName, boolean> = { light: false, dark: true, eyesaver: true };
+export const themeLabels: Record<ThemePreference, string> = {
+  system: 'System',
+  light: 'Day',
+  dark: 'Night',
+  eyesaver: 'Eye-Saving',
 };
 
-export const palettes: Record<ThemeName, ColorTokens> = { light, dark, midnight, mono };
-export const isDarkTheme: Record<ThemeName, boolean> = { light: false, dark: true, midnight: true, mono: false };
-export const themeLabels: Record<ThemePreference, string> = {
-  system: 'System (Light / Dark)',
-  light: 'Light',
-  dark: 'Dark',
-  midnight: 'Midnight Monochrome',
-  mono: 'Clean Monochrome',
-};
+/** Old app themes 'midnight'/'mono' were removed (website has light/dark/eyesaver only) → Night. */
+export function readPreference(v: string | undefined): ThemePreference {
+  if (v === 'midnight' || v === 'mono') return 'dark';
+  return v === 'light' || v === 'dark' || v === 'eyesaver' ? v : 'system';
+}
 
 /** 4-pt grid. */
 export const spacing = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 } as const;

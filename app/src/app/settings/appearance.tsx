@@ -3,7 +3,7 @@ import { AccessibilityInfo, View } from 'react-native';
 import { AppText, Icon, ListGroup, ListItem, Screen } from '@/components/ui';
 import { palettes, TEXT_SIZE_LABELS, TEXT_SIZES, themeLabels, useTheme, useThemePreference, type ThemePreference } from '@/theme';
 
-const ORDER: ThemePreference[] = ['system', 'light', 'dark', 'midnight', 'mono'];
+const ORDER: ThemePreference[] = ['system', 'light', 'dark', 'eyesaver'];
 
 function Swatch({ pref }: { pref: ThemePreference }) {
   const t = useTheme();
@@ -34,7 +34,7 @@ export default function Appearance() {
         ))}
       </ListGroup>
       <AppText variant="footnote" color="textMuted">
-        Midnight Monochrome uses true black to save battery on OLED screens. Text size uses the website&apos;s sizes and also follows your phone&apos;s font size setting.
+        Night and Eye-Saving use true black to save battery on OLED screens; Eye-Saving is greyscale with high-contrast white text. Text size uses the website&apos;s sizes and also follows your phone&apos;s font size setting.
       </AppText>
     </Screen>
   );

@@ -200,6 +200,26 @@ async function main() {
     const ov = await getMobileAppOverview();
     check("overview: DB + /config self-check OK, counts numeric", ov.health.db.ok && ov.health.config.ok && typeof ov.usage.sessions24h === "number" && ov.usage.sessions24h >= 1, ov.usage);
     check("overview: sees this android app device (1.0.0)", ov.usage.devices30d.android >= 1 && ov.usage.versions.some(([k]) => k === "Android 1.0.0"), ov.usage.versions);
+    // ── App status overview (lib/mobile/overview.ts): synthetic iOS devices on A, removed with A ──
+    const { getAppStatusOverview } = await import("@/lib/mobile/overview");
+    const before = await getAppStatusOverview();
+    const ua = (v: string) => `MockTestSeriesApp/${v} (iOS 17; Verify)`;
+    await prisma.studentDevice.createMany({
+      data: [
+        { studentId: A.id, deviceHash: `verify_${RUN}_ios_old`, displayName: "V", deviceType: "MOBILE", browser: "MockTestSeries app", userAgent: ua("0.9.0") },
+        { studentId: A.id, deviceHash: `verify_${RUN}_ios_new`, displayName: "V", deviceType: "MOBILE", browser: "MockTestSeries app", userAgent: ua("9.9.9") },
+        { studentId: A.id, deviceHash: `verify_${RUN}_ios_gone`, displayName: "V", deviceType: "MOBILE", browser: "MockTestSeries app", userAgent: ua("9.9.9"), active: false },
+      ],
+    });
+    const st = await getAppStatusOverview();
+    check("app status: min version from config (1.0.0)", st.minSupportedVersion === "1.0.0", st.minSupportedVersion);
+    check("app status: iOS installs +3, active +2", st.ios.installs - before.ios.installs === 3 && st.ios.active30d - before.ios.active30d === 2, { before: before.ios, st: st.ios });
+    check("app status: 0.9.0 counted below minimum (+1), revoked device not counted", st.ios.belowMin - before.ios.belowMin === 1, st.ios);
+    const v999 = st.ios.versions.find(([v]) => v === "9.9.9");
+    check("app status: per-version active/installs (9.9.9 = 1/2), newest first", !!v999 && v999[1] - (before.ios.versions.find(([v]) => v === "9.9.9")?.[1] ?? 0) === 1 && v999[2] - (before.ios.versions.find(([v]) => v === "9.9.9")?.[2] ?? 0) === 2 && st.ios.versions[0][0] === "9.9.9", st.ios.versions);
+    check("app status: android unaffected, sees A's 1.0.0 device, lastSeen set", st.android.installs === before.android.installs && st.android.versions.some(([v]) => v === "1.0.0") && !!st.android.lastSeenAt && !!st.ios.lastSeenAt, st.android);
+    check("app status: build number + client errors reported as not collected; no ids", !st.buildNumberCollected && !st.clientErrorsCollected && !JSON.stringify(st).includes(A.id));
+    await prisma.studentDevice.deleteMany({ where: { deviceHash: { startsWith: `verify_${RUN}_ios_` } } });
     check("overview: no ids / names in the payload", !JSON.stringify(ov.usage).includes(A.id) && !JSON.stringify(ov.usage).includes("Verify"));
   } finally {
     if (original) await prisma.setting.update({ where: { key: MOBILE_SETTING_KEY }, data: { value: original.value as object } });

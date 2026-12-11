@@ -120,3 +120,8 @@ Reports: `/root/mts-evidence/mobile-dev/qa*/`. Status: OPEN, FIXED (awaiting ind
 | QA28-P2-4 | P2 | Dynamic bottom tabs not device-tested; launch tab could follow admin order | PARTIAL: `unstable_settings.initialRouteName='index'`; device test DEV-NAV pending |
 | QA28-P3 | P3 | `/history` deep link (removed route); malformed nav payload; Appearance lacked text size | FIXED (/history dropped, guarded + deduped payload, Appearance text-size list) |
 | QA28-P3-FONT | P3 | App text size × system font scale can stack (≤ ~2×); CBT zoom may stack too | OPEN — check on device |
+| QA29-P1-1 | P1 | Admin Mobile App page 500 when a device sent a blank/odd appVersion (NULL → isVersionSupported crash) | FIXED: odd versions bucketed as "unknown" (counted below-min); list capped at newest 20 |
+| QA29-P2-1 | P2 | Admin push re-submit could send twice (random eventKey) | FIXED: eventKey = UTC day + hash(message, audience); unique key absorbs re-submits; verified |
+| QA29-P2-2 | P2 | Admin push sends not audited | FIXED: AuditLog MOBILE_PUSH_SENT (actor, audience, counts, title) |
+| QA29-P3 | P3 | Bulk gate counts devices not students; `?sent=0` reads as success; confirm optional in sendBlockedReason; appVersion schema loose; App status gated by SETTINGS not MASTER_ADMIN | OPEN (push stays OFF; tighten before enabling) |
+| QA29-ACCENT | Owner | Website accent is blue #3b82f6; app uses brand green #008209 for buttons | OWNER DECISION |
