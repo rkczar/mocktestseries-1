@@ -95,7 +95,11 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
         </CardContent>
       </Card>
 
-      {!deleted ? <DeviceAccessSection studentId={student.id} canManage={canCorrectName} /> : null}
+      {!deleted ? <DeviceAccessSection
+          studentId={student.id}
+          canManage={canCorrectName}
+          canExempt={Boolean(session?.user?.permissions?.includes(PERMISSIONS.SETTINGS_MANAGE))}
+        /> : null}
 
       {latestDeletionRequest ? (
         <Card>

@@ -10,6 +10,7 @@ import {
   resetStudentDeviceLimit,
   revokeStudentDevice,
   revokeStudentSession,
+  setDeviceLimitExemption,
 } from "@/lib/student-devices";
 
 /**
@@ -131,4 +132,30 @@ export async function adminResetDeviceLimitAction(
     if (error instanceof DeviceActionError) return { error: error.message };
     throw error;
   }
+}
+
+/**
+ * Per-account device-limit exemption. SETTINGS_MANAGE (Master Admin level), not
+ * STUDENTS_MANAGE: it lifts a security control. Audited inside setDeviceLimitExemption.
+ */
+export async function adminSetDeviceLimitExemptionAction(
+  studentId: string,
+  exempt: boolean,
+): Promise<AdminDeviceActionResult> {
+  const session = await requirePermission(PERMISSIONS.SETTINGS_MANAGE);
+  if (!session.user.id) throw new UnauthorizedError("Not signed in");
+  // Server Actions are public POST endpoints: a forged "false" string must not grant.
+  if (typeof studentId !== "string" || typeof exempt !== "boolean") return { error: "Invalid request." };
+  let changed: boolean;
+  try {
+    ({ changed } = await setDeviceLimitExemption(studentId, exempt, session.user.id));
+  } catch (error) {
+    if (error instanceof DeviceActionError) return { error: error.message };
+    throw error;
+  }
+  revalidatePath(`/admin/students/${studentId}`);
+  if (!changed) return { success: exempt ? "Already exempt." : "Already on the normal device limit." };
+  return {
+    success: exempt ? "Device limit exemption granted." : "Device limit exemption removed.",
+  };
 }

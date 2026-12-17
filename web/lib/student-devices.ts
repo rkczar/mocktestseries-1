@@ -253,7 +253,10 @@ async function admitDevice(
     } else {
       if (opts.legacy && existing && !existing.active) return { blocked: false as const, skipped: true as const };
       const activeCount = await tx.studentDevice.count({ where: { studentId, active: true } });
-      const overLimit = settings.enabled && activeCount >= settings.maxDevices;
+      const atLimit = settings.enabled && activeCount >= settings.maxDevices;
+      // Looked up only at the limit, so ordinary sign-ins pay no extra query.
+      const limitExempt = atLimit && (await isDeviceLimitExempt(studentId, tx));
+      const overLimit = atLimit && !limitExempt;
       if (overLimit && (opts.legacy || settings.blockNewDevice)) {
         if (opts.legacy) return { blocked: false as const, skipped: true as const };
         return { blocked: true as const, activeCount, limit: settings.maxDevices };
@@ -282,6 +285,7 @@ async function admitDevice(
           slot: activeCount + 1,
           limit: settings.maxDevices,
           ...(overLimit ? { overLimit: true } : {}),
+          ...(limitExempt ? { limitExempt: true } : {}),
           ...(existing ? { reRegistered: true } : {}),
         },
       });
@@ -611,6 +615,56 @@ export async function logoutAllStudentSessions(
   });
 }
 
+// ---------------------------------------------------------------------------
+// Per-account device-limit exemption (e.g. the Google Play reviewer account).
+// Stored as a student-id list in Setting `security.device_limit_exempt`; the
+// global limit and every other student are unaffected. Only the device-slot
+// limit is skipped: sign-in, OTP, sessions and the one-test-device rule stay.
+// ---------------------------------------------------------------------------
+
+export const DEVICE_LIMIT_EXEMPT_KEY = "security.device_limit_exempt";
+
+function exemptIdsOf(value: unknown): string[] {
+  const ids = (value as { studentIds?: unknown } | null)?.studentIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+}
+
+export async function isDeviceLimitExempt(studentId: string, db: Db = prisma): Promise<boolean> {
+  const row = await db.setting.findUnique({ where: { key: DEVICE_LIMIT_EXEMPT_KEY } });
+  return exemptIdsOf(row?.value).includes(studentId);
+}
+
+/** Adds/removes one student from the exemption list, audited with the acting admin. */
+export async function setDeviceLimitExemption(studentId: string, exempt: boolean, adminId: string) {
+  return prisma.$transaction(async (tx) => {
+    const student = await tx.student.findUnique({ where: { id: studentId }, select: { id: true } });
+    if (!student) throw new DeviceActionError("Student not found.");
+    await tx.setting.upsert({
+      where: { key: DEVICE_LIMIT_EXEMPT_KEY },
+      create: { key: DEVICE_LIMIT_EXEMPT_KEY, value: { studentIds: [] } },
+      update: {},
+    });
+    // Row lock: two admins toggling different students can't drop each other's change.
+    await tx.$queryRaw`SELECT 1 FROM "Setting" WHERE "key" = ${DEVICE_LIMIT_EXEMPT_KEY} FOR UPDATE`;
+    const row = await tx.setting.findUniqueOrThrow({ where: { key: DEVICE_LIMIT_EXEMPT_KEY } });
+    const before = exemptIdsOf(row.value);
+    const was = before.includes(studentId);
+    if (was === exempt) return { changed: false };
+    const after = exempt ? [...before, studentId] : before.filter((id) => id !== studentId);
+    await tx.setting.update({ where: { key: DEVICE_LIMIT_EXEMPT_KEY }, data: { value: { studentIds: after } } });
+    await tx.auditLog.create({
+      data: {
+        actorId: adminId,
+        action: exempt ? "STUDENT_DEVICE_LIMIT_EXEMPTED" : "STUDENT_DEVICE_LIMIT_EXEMPTION_REMOVED",
+        entityType: "Student",
+        entityId: studentId,
+        metadata: { exempt, exemptCount: after.length },
+      },
+    });
+    return { changed: true };
+  });
+}
+
 /**
  * Admin "Reset Device Limit": revokes every registered device and session,
  * clears the consumed slots so the student can register new devices
@@ -707,7 +761,7 @@ function futureOrNull(date: Date | null, now: Date): Date | null {
 
 export async function getStudentDeviceOverview(studentId: string) {
   const now = new Date();
-  const [settings, student, devices, lastBlock, lastSuspicious, events, leases] = await Promise.all([
+  const [settings, student, devices, lastBlock, lastSuspicious, events, leases, limitExempt] = await Promise.all([
     getStudentDeviceSettings(),
     prisma.student.findUnique({ where: { id: studentId }, select: { deviceLimitResetAt: true, lastLoginAt: true } }),
     prisma.studentDevice.findMany({
@@ -742,6 +796,7 @@ export async function getStudentDeviceOverview(studentId: string) {
       where: { studentId, status: "IN_PROGRESS", activeDeviceId: { not: null } },
       select: { activeDeviceId: true, activeSeenAt: true },
     }),
+    isDeviceLimitExempt(studentId),
   ]);
   const registered = devices.filter((d) => d.active).length;
   const activeSessions = devices.reduce((n, d) => n + (d.active ? d.sessions.length : 0), 0);
@@ -749,6 +804,7 @@ export async function getStudentDeviceOverview(studentId: string) {
   return {
     settings,
     limit: settings.maxDevices,
+    limitExempt,
     registered,
     activeSessions,
     lastLoginAt: student?.lastLoginAt ?? null,

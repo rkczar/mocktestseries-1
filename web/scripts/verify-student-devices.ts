@@ -27,6 +27,9 @@ import {
   revokeStudentDevice,
   revokeStudentSession,
   studentRemoveOwnDevice,
+  setDeviceLimitExemption,
+  isDeviceLimitExempt,
+  DEVICE_LIMIT_EXEMPT_KEY,
   maskIp,
   type AdmittedSignIn,
   type RequestSignals,
@@ -385,6 +388,75 @@ async function main() {
     await saveStudentDeviceSettings(DEFAULT_STUDENT_DEVICE_SETTINGS);
     await prisma.testAttempt.update({ where: { id: att.id }, data: { status: "SUBMITTED", submittedAt: new Date() } });
     check("18. submitted attempt -> lease not required (engine reports state)", (await claimAttemptLease(att.id, st.id, devA.deviceId)).ok);
+  }
+
+  console.log("\n19. Per-account device-limit exemption (store reviewer)");
+  {
+    const rev = await mkStudent("reviewer");
+    const normal = await mkStudent("normal");
+    const before = await prisma.setting.findUnique({ where: { key: DEVICE_LIMIT_EXEMPT_KEY } });
+    check("19. not exempt by default", !(await isDeviceLimitExempt(rev.id)));
+    await setDeviceLimitExemption(rev.id, true, admin.id);
+    check("19. exempt after grant", await isDeviceLimitExempt(rev.id));
+    check("19. grant audited with acting admin", (await prisma.auditLog.count({ where: { entityId: rev.id, action: "STUDENT_DEVICE_LIMIT_EXEMPTED", actorId: admin.id } })) === 1);
+    check("19. granting twice is a no-op (no 2nd audit row)", !(await setDeviceLimitExemption(rev.id, true, admin.id)).changed && (await prisma.auditLog.count({ where: { entityId: rev.id, action: "STUDENT_DEVICE_LIMIT_EXEMPTED" } })) === 1);
+    check("19. global limit unchanged", (await getStudentDeviceOverview(rev.id)).limit === DEFAULT_STUDENT_DEVICE_SETTINGS.maxDevices);
+
+    // Exempt account: 6 fresh installs (> limit 2), mixed methods, all admitted with live sessions.
+    const uas = [UA.androidChrome, UA.windowsChrome, UA.iphoneSafari, UA.macFirefox, UA.linuxEdge, UA.ipadSafari];
+    const methods = ["PASSWORD", "OTP", "GOOGLE", "PASSWORD", "PASSWORD", "OTP"] as const;
+    const revSessions: AdmittedSignIn[] = [];
+    const revDeviceRaw: string[] = [];
+    let revBlocked = false;
+    for (let i = 0; i < uas.length; i++) {
+      revDeviceRaw.push(await newBrowser());
+      try {
+        revSessions.push(await admitStudentSignIn(rev.id, methods[i], { deviceIdRaw: revDeviceRaw[i], signals: sig(uas[i]), identifier: rev.email! }));
+      } catch (e) {
+        if (e instanceof DeviceLimitError) revBlocked = true;
+        else throw e;
+      }
+    }
+    check("19. exempt account: 6 new devices, none blocked", !revBlocked && revSessions.length === 6 && revSessions.every((x) => x.newlyRegistered));
+    check("19. exempt account: 6 active devices", (await prisma.studentDevice.count({ where: { studentId: rev.id, active: true } })) === 6);
+    check("19. exempt account: every session still valid", (await Promise.all(revSessions.map((x) => checkStudentToken(claimsOf(rev.id, x))))).every((r) => r.ok));
+    check("19. exempt account: no DEVICE_LIMIT_REACHED event", (await events(rev.id, E.DEVICE_LIMIT_REACHED)) === 0);
+    check("19. over-limit registrations tagged limitExempt", (await prisma.deviceSecurityEvent.count({ where: { studentId: rev.id, eventType: E.DEVICE_REGISTERED, metadata: { path: ["limitExempt"], equals: true } } })) === 4);
+    const ov = await getStudentDeviceOverview(rev.id);
+    check("19. admin overview shows exempt", ov.limitExempt === true && ov.registered === 6);
+
+    // Normal student, same moment, same settings: still blocked on device 3.
+    await admitStudentSignIn(normal.id, "PASSWORD", { deviceIdRaw: await newBrowser(), signals: sig(UA.androidChrome), identifier: normal.email! });
+    await admitStudentSignIn(normal.id, "PASSWORD", { deviceIdRaw: await newBrowser(), signals: sig(UA.windowsChrome), identifier: normal.email! });
+    const normalThird = await newBrowser();
+    check(
+      "19. normal student: 3rd device still BLOCKED",
+      await rejectsWith(() => admitStudentSignIn(normal.id, "PASSWORD", { deviceIdRaw: normalThird, signals: sig(UA.iphoneSafari), identifier: normal.email! }), DeviceLimitError)
+    );
+    check("19. normal student: overview not exempt", (await getStudentDeviceOverview(normal.id)).limitExempt === false);
+
+    // Legacy-token path (pre-device-security JWT) also registers past the limit when exempt.
+    const legacyTok = await checkStudentToken({ studentDbId: rev.id, iat: Math.floor(Date.now() / 1000) }, async () => "e".repeat(32), async () => sig(UA.androidReduced));
+    check("19. exempt legacy token: 7th device registered", legacyTok.ok && !!legacyTok.deviceId);
+
+    // Remove: back to the normal rule; existing devices keep their slots, new ones blocked.
+    await setDeviceLimitExemption(rev.id, false, admin.id);
+    check("19. removal audited", (await prisma.auditLog.count({ where: { entityId: rev.id, action: "STUDENT_DEVICE_LIMIT_EXEMPTION_REMOVED", actorId: admin.id } })) === 1);
+    check("19. after removal: existing device signs in again", !(await admitStudentSignIn(rev.id, "PASSWORD", { deviceIdRaw: revDeviceRaw[0], signals: sig(UA.androidChrome), identifier: rev.email! })).newlyRegistered);
+    const afterRemoval = await newBrowser();
+    check(
+      "19. after removal: new device BLOCKED",
+      await rejectsWith(() => admitStudentSignIn(rev.id, "PASSWORD", { deviceIdRaw: afterRemoval, signals: sig(UA.iphoneSafari), identifier: rev.email! }), DeviceLimitError)
+    );
+    // Two exempt ids: removing one keeps the other (list edit, not overwrite).
+    await setDeviceLimitExemption(normal.id, true, admin.id);
+    await setDeviceLimitExemption(rev.id, true, admin.id);
+    await setDeviceLimitExemption(rev.id, false, admin.id);
+    check("19. removing one exemption keeps the other", (await isDeviceLimitExempt(normal.id)) && !(await isDeviceLimitExempt(rev.id)));
+    check("19. unknown student cannot be exempted", await rejectsWith(() => setDeviceLimitExemption("no-such-student", true, admin.id), DeviceActionError));
+
+    if (before) await prisma.setting.update({ where: { key: DEVICE_LIMIT_EXEMPT_KEY }, data: { value: before.value as object } });
+    else await prisma.setting.delete({ where: { key: DEVICE_LIMIT_EXEMPT_KEY } });
   }
 
   console.log("\nDeleted accounts");

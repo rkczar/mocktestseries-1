@@ -1,4 +1,4 @@
-import { LogOut, RotateCcw, ShieldOff } from "lucide-react";
+import { LogOut, RotateCcw, ShieldCheck, ShieldOff } from "lucide-react";
 import type { DeviceSecurityEventType } from "@prisma/client";
 import { getStudentDeviceOverview, type DeviceSecurityStatus } from "@/lib/student-devices";
 import { formatIst } from "@/lib/ist-time";
@@ -10,6 +10,7 @@ import {
   adminLogoutSessionAction,
   adminResetDeviceLimitAction,
   adminRevokeDeviceAction,
+  adminSetDeviceLimitExemptionAction,
 } from "./device-actions";
 
 export const STATUS_BADGE: Record<DeviceSecurityStatus, { label: string; variant: "success" | "warning" | "error" }> = {
@@ -53,10 +54,18 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
 }
 
 /** Admin → Students → Student: DEVICE ACCESS (lib/student-devices.ts). */
-export async function DeviceAccessSection({ studentId, canManage }: { studentId: string; canManage: boolean }) {
+export async function DeviceAccessSection({
+  studentId,
+  canManage,
+  canExempt,
+}: {
+  studentId: string;
+  canManage: boolean;
+  canExempt: boolean;
+}) {
   const o = await getStudentDeviceOverview(studentId);
   const status = STATUS_BADGE[o.status];
-  const full = o.registered >= o.limit;
+  const full = !o.limitExempt && o.registered >= o.limit;
 
   return (
     <Card>
@@ -111,11 +120,46 @@ export async function DeviceAccessSection({ studentId, canManage }: { studentId:
               ) : null}
             </div>
           ) : null}
+          {canExempt ? (
+            <ConfirmActionDialog
+              triggerVariant={o.limitExempt ? "danger" : undefined}
+              trigger={
+                <>
+                  <ShieldCheck className="h-4 w-4" aria-hidden />{" "}
+                  {o.limitExempt ? "Remove Device Limit Exemption" : "Exempt From Device Limit"}
+                </>
+              }
+              title={o.limitExempt ? "Remove device limit exemption?" : "Exempt this student from the device limit?"}
+              description={
+                o.limitExempt ? (
+                  <p>
+                    This student goes back to the normal limit of {o.limit} device(s). Devices already registered keep
+                    their slots; new devices are blocked once the limit is reached.
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      This student can sign in on any number of devices. Use it only for store-reviewer or test
+                      accounts. Every other student keeps the normal limit of {o.limit} device(s).
+                    </p>
+                    <p>
+                      Sign-in checks, OTP, sessions and the one-device-per-test rule are not changed. This is recorded
+                      in the audit log with your name.
+                    </p>
+                  </>
+                )
+              }
+              confirmLabel={o.limitExempt ? "Remove exemption" : "Grant exemption"}
+              onConfirm={adminSetDeviceLimitExemptionAction.bind(null, studentId, !o.limitExempt)}
+            />
+          ) : null}
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-          <Stat label="Device Limit">{o.limit}</Stat>
+          <Stat label="Device Limit">
+            {o.limitExempt ? <Badge variant="success">Exempt (no limit)</Badge> : o.limit}
+          </Stat>
           <Stat label="Registered">
             <span className="inline-flex items-center gap-2">
               {o.registered}
