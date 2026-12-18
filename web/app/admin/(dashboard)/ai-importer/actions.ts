@@ -166,11 +166,13 @@ export interface JobFormInput {
   expectedQuestions?: number | string | null;
   /** Independent verification: "risk" (default) or "all" pages. */
   verifyMode?: string | null;
+  /** Optional paper source (see lib/ai-import/paper-source.ts); invalid values are ignored. */
+  sourceType?: string | null;
 }
 
 export async function createJobAction(input: JobFormInput): Promise<ImporterResult<{ jobId: string }>> {
   return run(await requireUse(), async (actorId) => ({
-    jobId: await createJob({ actorId, title: input.title, examId: input.examId, paperType: paperType(input.paperType), subjectId: input.subjectId || null, year: yearOf(input.year), paperCode: input.paperCode, previousYearPaperId: input.previousYearPaperId || null, clientKey: input.clientKey ?? null, expectedQuestions: countOf(input.expectedQuestions) }),
+    jobId: await createJob({ actorId, title: input.title, examId: input.examId, paperType: paperType(input.paperType), subjectId: input.subjectId || null, year: yearOf(input.year), paperCode: input.paperCode, previousYearPaperId: input.previousYearPaperId || null, clientKey: input.clientKey ?? null, expectedQuestions: countOf(input.expectedQuestions), sourceType: input.sourceType ?? null }),
   }));
 }
 

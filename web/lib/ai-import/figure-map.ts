@@ -150,3 +150,46 @@ export function overlappingRegions(qs: ExtractedQuestion[]): string[] {
     }
   return out;
 }
+
+/**
+ * Attach picture regions found on a scanned page (ocr-layout.ts imageRegions) to the page's questions, as STEM figures,
+ * before checkFigureMapping. Nothing is dropped and nothing is placed silently:
+ *   - inside one question's part of the page → that question (checkFigureMapping then confirms it, 0.9; a sparse
+ *     line-art area is flagged instead, 0.3);
+ *   - between questions → the nearer one in the same column, flagged with both candidates named (0.4);
+ *   - no question region to compare with → the only question of the page, flagged (0.4).
+ * Returns the regions no question could take (a page without questions): the caller records them for review.
+ */
+export function attachImageRegions(qs: ExtractedQuestion[], regions: (NBox & { sparse?: boolean; edge?: boolean })[]): NBox[] {
+  const left: NBox[] = [];
+  const placed = qs.filter((q) => q.region);
+  const add = (q: ExtractedQuestion, box: NBox, confidence: number, reason: string) =>
+    q.figures.push({ owner: "STEM", box, confidence, description: "Picture found on the scanned page (an area with no text) — check it is this question's image.", mappingReason: reason });
+  for (const { sparse, edge, ...r } of regions) {
+    // Already given by the reader (a figure box over the same area): not added twice.
+    if (qs.some((q) => q.figures.some((f) => f.box && iou(f.box, r) >= 0.5))) continue;
+    const ranked = placed.map((q) => ({ q, s: inside(r, q.region!) })).sort((a, b) => b.s - a.s);
+    const best = ranked[0];
+    if (best && best.s >= 0.5) {
+      const also = ranked[1] && ranked[1].s >= 0.2 ? ranked[1].q : null;
+      if (also) add(best.q, r, 0.4, `The picture overlaps both ${qLabel(best.q)}'s and ${qLabel(also)}'s parts of the page; attached to ${qLabel(best.q)} — confirm or move it.`);
+      else if (edge) add(best.q, r, 0.3, `Dark area at the page edge in ${qLabel(best.q)}'s part of the page — a scan mark or a cut-off picture; keep it only if it is the question's image.`);
+      else if (sparse) add(best.q, r, 0.3, `Thin line drawing or border found in ${qLabel(best.q)}'s part of the page — it may be a diagram, a table border or marks; keep it only if it is the question's image.`);
+      else add(best.q, r, MAPPING_UNCONFIRMED, "");
+      continue;
+    }
+    const sameColumn = placed.filter((q) => overlap({ ...q.region!, y: 0, h: 1 }, { ...r, y: 0, h: 1 }) > 0);
+    const above = sameColumn.filter((q) => q.region!.y + q.region!.h <= r.y + 0.01).sort((a, b) => b.region!.y + b.region!.h - (a.region!.y + a.region!.h))[0];
+    const below = sameColumn.filter((q) => q.region!.y >= r.y + r.h - 0.01).sort((a, b) => a.region!.y - b.region!.y)[0];
+    if (above || below) {
+      const gapAbove = above ? r.y - (above.region!.y + above.region!.h) : Infinity;
+      const gapBelow = below ? below.region!.y - (r.y + r.h) : Infinity;
+      const q = gapAbove <= gapBelow ? above! : below!;
+      const other = q === above ? below : above;
+      add(q, r, edge ? 0.3 : 0.4, `The picture lies between questions${other ? ` (${qLabel(q)} and ${qLabel(other)})` : ""}; attached to the nearer one, ${qLabel(q)} — confirm or move it.`);
+    } else if (qs.length === 1) {
+      add(qs[0], r, 0.4, `The page's only question, ${qLabel(qs[0])}, has no located text area to compare the picture with — confirm it.`);
+    } else left.push(r);
+  }
+  return left;
+}

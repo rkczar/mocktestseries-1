@@ -434,6 +434,10 @@ export const ISSUE_DEFS: Record<string, { label: string; blocking: boolean; publ
   DUPLICATE_EXISTING: { label: "Duplicate of an existing question", blocking: true, publishBlocking: true },
   DUPLICATE_NEAR: { label: "Near-duplicate of an existing question", blocking: false, publishBlocking: true },
   DUPLICATE_IN_BATCH: { label: "Duplicate within this batch", blocking: true, publishBlocking: true },
+  /** Same text as a question of this exam but a different picture: a different image question until an admin says otherwise. */
+  DUPLICATE_IMAGE_DIFFERS: { label: "Same text, different image", blocking: false, publishBlocking: true },
+  /** A match in another exam that shares subjects (NEET PG / INI-CET / FMGE / CMS …): information for review, never a rejection. */
+  DUPLICATE_OTHER_EXAM: { label: "Also in another exam", blocking: false, publishBlocking: false },
   /**
    * A warning only (owner decision 2026-11-05, pre-deployment): the verified official key is the source of truth; an AI
    * opinion never overwrites it and never blocks Ready. A key that is missing, ambiguous, wrongly mapped, for another paper

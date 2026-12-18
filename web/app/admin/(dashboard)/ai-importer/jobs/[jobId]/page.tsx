@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { paperSourceOf } from "@/lib/ai-import/paper-source";
 import { RestrictedCard } from "@/components/admin/restricted-card";
 import { hasPermission } from "@/lib/rbac";
 import { PERMISSIONS } from "@/lib/permissions";
@@ -86,6 +87,7 @@ export default async function AiImportJobPage({ params }: { params: Promise<{ jo
     status: job.status,
     examId: job.examId,
     examName: exam?.name ?? "—",
+    sourceType: paperSourceOf(job.config),
     paperType: job.paperType,
     subjectId: job.subjectId,
     year: job.year,

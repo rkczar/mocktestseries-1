@@ -109,7 +109,7 @@ export function sourceMayHoldImage(detected: unknown, pages: number[]): boolean 
 export interface V2Resolution { by: string; at: string; reason: string; v2At: string; v2Status: string; v2Model: string | null; v2Detail: string }
 export const v2Resolutions = (data: unknown): V2Resolution[] => ((data as { v2Resolutions?: V2Resolution[] } | null)?.v2Resolutions ?? []).filter((r) => r && typeof r.v2At === "string");
 
-export const REVIEWABLE = ["OCR_UNCERTAIN", "SOURCE_TEXT_MISMATCH", "EXTRACTION_UNCERTAIN", "UNREADABLE_TEXT", "FORMULA_ISSUE", "FORMULA_NEEDS_MANUAL_VERIFICATION", "DUPLICATE_NEAR", "NUMBERING_GAP", "AI_OPINION_DIFFERS", "TOPIC_UNCERTAIN", "VERIFY_DISAGREES", "REFERENCE_CONFLICT", "SUBJECT_MISMATCH", "FORMAT_DEVIATION", "TAXONOMY_DISAGREES", "IMAGE_REFERENCE_UNCERTAIN", "OPTION_FORMULA_IMAGE_DIFFERS"];
+export const REVIEWABLE = ["DUPLICATE_IMAGE_DIFFERS", "DUPLICATE_OTHER_EXAM", "OCR_UNCERTAIN", "SOURCE_TEXT_MISMATCH", "EXTRACTION_UNCERTAIN", "UNREADABLE_TEXT", "FORMULA_ISSUE", "FORMULA_NEEDS_MANUAL_VERIFICATION", "DUPLICATE_NEAR", "NUMBERING_GAP", "AI_OPINION_DIFFERS", "TOPIC_UNCERTAIN", "VERIFY_DISAGREES", "REFERENCE_CONFLICT", "SUBJECT_MISMATCH", "FORMAT_DEVIATION", "TAXONOMY_DISAGREES", "IMAGE_REFERENCE_UNCERTAIN", "OPTION_FORMULA_IMAGE_DIFFERS"];
 
 interface Check {
   stage: number;
@@ -153,6 +153,22 @@ export function jaccard(a: Set<string>, b: Set<string>): number {
 /** Near-duplicate score 0..1: the mean of word-set and word-pair similarity. Only byte-level equality counts as "exact". */
 export function similarity(a: { words: Set<string>; pairs: Set<string> }, b: { words: Set<string>; pairs: Set<string> }): number {
   return (jaccard(a.words, b.words) + jaccard(a.pairs, b.pairs)) / 2;
+}
+
+type QImages = { shas: Set<string>; any: boolean };
+const imagesOf = (x: { imageUrl: string | null; assets: { sha256: string }[] }): QImages => ({ shas: new Set(x.assets.map((a) => a.sha256)), any: !!x.imageUrl || x.assets.length > 0 });
+/**
+ * Why two questions with the same words may still be different questions: their pictures. Null when neither has one,
+ * or they share an identical image file. Only byte-identical images count as the same (a re-crop of one picture is
+ * reported as different and left to the administrator, never merged).
+ */
+export function imageDifference(mine: Set<string>, theirs: QImages): string | null {
+  if (!mine.size && !theirs.any) return null;
+  if (!mine.size) return "the existing question has an image and this one has none";
+  if (!theirs.any) return "this question has an image and the existing one has none";
+  if (!theirs.shas.size) return null; // an older question's image has no checksum: unknown, so the normal duplicate rule stands
+  if ([...mine].some((h) => theirs.shas.has(h))) return null;
+  return "their images are not the same file";
 }
 
 function dupText(q: Pick<ExtractedQuestion, "stem" | "options">): string {
@@ -361,10 +377,26 @@ export async function runPostProcessing(ctx: StepContext, only?: Set<string>): P
   const subTopicById = new Map(taxonomy.flatMap((s) => s.topics.flatMap((t) => t.subTopics.map((u) => [u.id, u] as const))));
 
   // ---- Existing questions for duplicate detection (this exam only) ----
-  const existing = await prisma.question.findMany({ where: { examId: job.examId, status: { not: "ARCHIVED" } }, select: { id: true, code: true, text: true, options: { select: { text: true }, orderBy: { order: "asc" } } } });
-  const existingNorm = existing.map((x) => ({ id: x.id, code: x.code, norm: normalizeForDup(`${x.text} ${x.options.map((o) => o.text).join(" ")}`) }));
+  const existing = await prisma.question.findMany({ where: { examId: job.examId, status: { not: "ARCHIVED" } }, select: { id: true, code: true, text: true, imageUrl: true, assets: { select: { sha256: true } }, options: { select: { text: true }, orderBy: { order: "asc" } } } });
+  const existingNorm = existing.map((x) => ({ id: x.id, code: x.code, norm: normalizeForDup(`${x.text} ${x.options.map((o) => o.text).join(" ")}`), images: imagesOf(x) }));
   const exactIndex = new Map(existingNorm.map((x) => [x.norm, x]));
   const existingShingles = existingNorm.map((x) => ({ ...x, sh: shingles(x.norm) }));
+  // ---- Other exams sharing a subject with this one (NEET PG / INI-CET / FMGE / CMS / state MO papers repeat questions):
+  // a match there is only a flag for review (DUPLICATE_OTHER_EXAM) — each exam keeps its own question; nothing is rejected.
+  // Loaded on the first question that needs it (a re-check where every question already matches this exam loads nothing).
+  type OtherQ = { id: string; code: string; norm: string; sh: ReturnType<typeof shingles>; images: QImages };
+  let otherExamLoad: Promise<{ rows: OtherQ[]; exact: Map<string, OtherQ> }> | null = null;
+  const otherExamQuestions = () => (otherExamLoad ??= loadOtherExam());
+  const loadOtherExam = async () => {
+  const otherExamIds = (await prisma.examSubject.findMany({ where: { examId: { not: job.examId }, isActive: true, subjectId: { in: (await prisma.examSubject.findMany({ where: { examId: job.examId, isActive: true }, select: { subjectId: true } })).map((x) => x.subjectId) } }, select: { examId: true }, distinct: ["examId"] })).map((x) => x.examId);
+  const otherExam = otherExamIds.length
+    ? (await prisma.question.findMany({ where: { examId: { in: otherExamIds }, status: { not: "ARCHIVED" } }, select: { id: true, code: true, text: true, imageUrl: true, assets: { select: { sha256: true } }, exam: { select: { name: true } }, options: { select: { text: true }, orderBy: { order: "asc" } } } })).map((x) => {
+        const norm = normalizeForDup(`${x.text} ${x.options.map((o) => o.text).join(" ")}`);
+        return { id: x.id, code: `${x.code} (${x.exam.name})`, norm, sh: shingles(norm), images: imagesOf(x) };
+      })
+    : [];
+  return { rows: otherExam, exact: new Map(otherExam.map((x) => [x.norm, x])) };
+  };
   const seenInBatch = new Map<string, string>();
 
   // ---- Optional AI: independent answers + classification (only for questions that need them) ----
@@ -1022,7 +1054,12 @@ export async function runPostProcessing(ctx: StepContext, only?: Set<string>): P
     let dupKind: string | null = null;
     let dupScore: number | null = null;
     const norm = dupText(e);
-    const exact = exactIndex.get(norm);
+    const mine = new Set(figs.flatMap((f) => [f.mediaSha256, f.originalSha256].filter((x): x is string => !!x)));
+    const exactHit = exactIndex.get(norm);
+    const imageNote = exactHit ? imageDifference(mine, exactHit.images) : null;
+    // Same words, different picture (two ECG / X-ray questions with one stem): not a duplicate — a review flag.
+    const exact = imageNote ? undefined : exactHit;
+    if (imageNote) add("DUPLICATE_IMAGE_DIFFERS", `Same text as existing question ${exactHit!.code}, but ${imageNote} — probably a different image question; compare the images before deciding.`);
     if (exact) {
       duplicateOf = exact.id;
       dupKind = "EXACT";
@@ -1035,11 +1072,29 @@ export async function runPostProcessing(ctx: StepContext, only?: Set<string>): P
         const s = similarity(sh, x.sh);
         if (s >= settings.verification.nearDuplicateAt && (!best || s > best.s)) best = { id: x.id, code: x.code, s };
       }
-      if (best) {
+      if (best && !imageNote) {
         duplicateOf = best.id;
         dupKind = "NEAR";
         dupScore = best.s;
-        add("DUPLICATE_NEAR", `${Math.round(best.s * 100)}% similar to existing question ${best.code}.`);
+        const differs = imageDifference(mine, existingShingles.find((x) => x.id === best!.id)!.images);
+        add("DUPLICATE_NEAR", `${Math.round(best.s * 100)}% similar to existing question ${best.code}${differs ? ` (${differs})` : ""}.`);
+      }
+    }
+    const other$ = !duplicateOf && !imageNote ? await otherExamQuestions() : null;
+    const otherExam = other$?.rows ?? [];
+    if (otherExam.length) {
+      const hit = other$!.exact.get(norm);
+      let other: { code: string; s: number; images: QImages } | null = hit ? { code: hit.code, s: 1, images: hit.images } : null;
+      if (!other) {
+        const sh = shingles(norm);
+        for (const x of otherExam) {
+          const s2 = similarity(sh, x.sh);
+          if (s2 >= settings.verification.nearDuplicateAt && (!other || s2 > other.s)) other = { code: x.code, s: s2, images: x.images };
+        }
+      }
+      if (other) {
+        const differs = imageDifference(mine, other.images);
+        add("DUPLICATE_OTHER_EXAM", `${other.s === 1 ? "Same text as" : `${Math.round(other.s * 100)}% similar to`} ${other.code}${differs ? `; ${differs}` : ""}. Kept for this exam — check it is the same question.`);
       }
     }
     const batchTwin = seenInBatch.get(norm);
@@ -1121,6 +1176,7 @@ export async function runPostProcessing(ctx: StepContext, only?: Set<string>): P
       issues.delete("DUPLICATE_EXISTING");
       issues.delete("DUPLICATE_NEAR");
       issues.delete("DUPLICATE_IN_BATCH");
+      issues.delete("DUPLICATE_IMAGE_DIFFERS");
     }
     checks.push({ stage: 4, name: "Duplicates", passed: !duplicateOf && !batchTwin, severity: dupKind === "EXACT" || batchTwin ? "ERROR" : dupKind ? "WARNING" : "INFO", method: "DETERMINISTIC", detail: dupKind ? `${dupKind === "EXACT" ? "Exact" : "Near"} duplicate (${Math.round((dupScore ?? 0) * 100)}%)${q.allowDuplicate ? " — admin chose to import anyway" : ""}` : batchTwin ? "Duplicate within this import." : "No duplicate found." });
 

@@ -11,7 +11,7 @@ import { decodeMarkdown, parseMarkdown, pickPaper } from "@/lib/ai-import/markdo
 import { blockToQuestion, candidateInstruction, cleanStem, formatStem, splitQuestions, type NumberingState } from "@/lib/ai-import/local-parse";
 import { jobMemoryBrief } from "@/lib/ai-import/taxonomy-memory";
 import { cropFromRender, cropFromScan, iou, storeOriginalFigure, visionImage, FigureError, MIN_CROP_SIDE } from "@/lib/ai-import/figures";
-import { checkFigureMapping, overlappingRegions } from "@/lib/ai-import/figure-map";
+import { attachImageRegions, checkFigureMapping, overlappingRegions } from "@/lib/ai-import/figure-map";
 import { formulaDiff, sourceDiffSummary, sourceTextDiff } from "@/lib/ai-import/fidelity";
 import { importerAiCallChecked, parseModelJson, ImporterAiFailure, ImporterAiSwitchedOff, ImporterAiUnavailable, ImporterJobStopped, ImporterRateLimited } from "@/lib/ai-import/ai";
 import { failureMessage } from "@/lib/ai-import/failure";
@@ -23,7 +23,7 @@ import { sourceKeyOf, type ExtractedQuestion, type NBox, type PageExtraction } f
 import { pixelRect, toPageBox, type ViewPart } from "@/lib/ai-import/rescan-target";
 import { ocrAvailable, readImageOcr, readPdfPageOcr } from "@/lib/ai-import/ocr";
 import { EXPLAINED_OUTCOMES, type OcrPageResult, type PageOutcome } from "@/lib/ai-import/ocr-page";
-import { BLANK_INK_BELOW, type OcrPage } from "@/lib/ai-import/ocr-layout";
+import { BLANK_INK_BELOW, imageRegions, type OcrPage } from "@/lib/ai-import/ocr-layout";
 import type { ImporterSettings, VerifyMode } from "@/lib/ai-import/config";
 import { figureRows, manuallyCorrected, recordVersion, snapshotFigures, type FigureSnapshot } from "@/lib/ai-import/versions";
 import { mkdir } from "node:fs/promises";
@@ -352,6 +352,21 @@ async function localPdfPass(ctx: StepContext, file: AiImportFile): Promise<void>
           ocr = { raw, result };
           Object.assign(state, st);
           local = result.extraction;
+          // Never fails the page: a picture search that cannot run is logged and the page goes on without it.
+          if (local) {
+            const pictures = local;
+            // A picture that cannot be searched for or placed makes the page unreliable: re-read by the AI vision path when
+            // it is available, otherwise NEEDS_REVIEW — it is never only a log line.
+            const problem = await placeScanImages(ctx.job.id, file.originalName, full, p, raw, pictures.questions).catch(async (e) => {
+              const why = `picture search failed (${e instanceof Error ? e.message.slice(0, 200) : "error"}) — check the page for images`;
+              await logEvent(ctx.job.id, "PAGE_IMAGE_SEARCH_FAILED", `${file.originalName} page ${p}: ${why}.`, { page: p });
+              return why;
+            });
+            if (problem) {
+              pictures.reliable = false;
+              pictures.reasons.push(`Page ${p}: ${problem}`);
+            }
+          }
         }
       } catch (e) {
         if (scanned) {
@@ -394,8 +409,19 @@ async function localPdfPass(ctx: StepContext, file: AiImportFile): Promise<void>
     if (orphan) await saveQuestion(ctx, file, orphan, order++, async () => null, p);
     const noQuestions = !local.questions.length;
     const needsAi = !local.reliable || noQuestions;
+    // Pictures found on a scanned page are cut from the ORIGINAL scan at its own resolution (pageFigureBytes); the page
+    // render is made only when a question on the page has one.
+    let scanFigures: FigureBytes | null = null;
+    const scanCrop: FigureBytes = async (f) => {
+      if (!f.box) return null;
+      if (!scanFigures) {
+        const render = await ensureRender(ctx.job, file, p, ctx.settings.limits.renderDpi);
+        scanFigures = pageFigureBytes(render, (await sharp(render).metadata()).width ?? 0, layout);
+      }
+      return scanFigures(f);
+    };
     for (const q of local.questions) {
-      await saveQuestion(ctx, file, q, order++, async (f) => (!ocr && f.embeddedIndex !== null && f.embeddedIndex !== undefined && layout!.images[f.embeddedIndex] ? { bytes: layout!.images[f.embeddedIndex].bytes, ext: layout!.images[f.embeddedIndex].ext, source: "EMBEDDED" } : null), p);
+      await saveQuestion(ctx, file, q, order++, async (f) => (ocr ? scanCrop(f) : f.embeddedIndex !== null && f.embeddedIndex !== undefined && layout!.images[f.embeddedIndex] ? { bytes: layout!.images[f.embeddedIndex].bytes, ext: layout!.images[f.embeddedIndex].ext, source: "EMBEDDED" } : null), p);
     }
     if (local.questions.length) previous = local.questions[local.questions.length - 1];
     const status = needsAi && aiUsable(ctx.settings) ? AiImportPageStatus.PENDING : AiImportPageStatus.DONE;
@@ -411,6 +437,25 @@ async function localPdfPass(ctx: StepContext, file: AiImportFile): Promise<void>
     const rawOutput = { startState, endState: { ...state }, local: { reliable: local.reliable, reasons: local.reasons }, ...(layer ? { ocrLayer: { chars: layer.chars, numbers: layer.numbers, notRead: layerOnly } } : {}), ...(ocr ? { ocr: { skew: ocr.result.layout.skew, gutter: ocr.result.layout.gutter, furniture: ocr.result.layout.furniture.slice(0, 40), seconds: ocr.raw.seconds, rereads: ocr.raw.rereads } } : {}) } as Prisma.InputJsonValue;
     await record(p, { status, kind: pageKind, textChars, textLayer, imageCount: layout.images.length, ...ocrFields, outcome, outcomeReason, rawOutput, processedAt: status === AiImportPageStatus.DONE ? new Date() : null, model: status === AiImportPageStatus.DONE ? (ocr ? ocr.raw.engine : "local") : null });
   }
+}
+
+/**
+ * Pictures on a scanned page (ECG, X-ray, histology, photos, diagrams) carry no OCR text, so the local reader would
+ * save their questions without them. Their areas are found by ink (ocr-layout.ts imageRegions) and attached by page
+ * position (figure-map.ts attachImageRegions), then checked like any figure; an area no question can take is logged.
+ */
+async function placeScanImages(jobId: string, fileName: string, full: string, p: number, raw: OcrPage, qs: ExtractedQuestion[]): Promise<string | null> {
+  const png = await renderPage(full, p, 72);
+  const { data, info } = await sharp(png).greyscale().removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  if (info.channels !== 1 || !raw.width || !raw.height) return "the page image could not be read for a picture search — check the page for images";
+  const text = raw.lines.map((l) => ({ x: l.box[0] / raw.width, y: l.box[1] / raw.height, w: (l.box[2] - l.box[0]) / raw.width, h: (l.box[3] - l.box[1]) / raw.height }));
+  const regions = imageRegions({ data, width: info.width, height: info.height }, text);
+  if (!regions.length) return null;
+  const left = attachImageRegions(qs, regions);
+  checkFigureMapping(qs);
+  if (!left.length) return null;
+  await logEvent(jobId, "PAGE_IMAGE_UNPLACED", `${fileName} page ${p}: ${left.length} picture area(s) found with no question on the page to attach them to — check the page.`, { page: p, boxes: left });
+  return `${left.length} picture area(s) could not be attached to a question`;
 }
 
 /** Share of dark pixels of a page rendered at low resolution (blank detection when local OCR is unavailable). */

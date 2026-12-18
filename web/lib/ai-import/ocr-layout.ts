@@ -295,3 +295,84 @@ export function layoutOcrPage(page: OcrPage): PageLayoutResult {
     text: ordered.map((l) => l.text).join("\n"),
   };
 }
+
+/**
+ * Picture regions of a scanned page that OCR found no text in (ECG strips, X-rays, histology, clinical photos, diagrams),
+ * as page boxes 0..1. `gray` is the page rendered at low resolution; `text` are the OCR line boxes (0..1, raw page space).
+ * Pure. The page is split into ~1% cells; a cell is ink when many of its pixels are clearly darker than the paper (the
+ * page's own median, so a grey scan background is not an image); cells under OCR text are masked out; ink cells closer than
+ * two cells are one region. Rules, stray marks and header/footer bands are dropped by size; sparse areas are marked.
+ * shortcut: grid heuristic, finds pictures ≥ ~8% × 5% of the page; a small inline symbol is not found — upgrade to a
+ * layout model's figure class if one is adopted.
+ */
+export function imageRegions(gray: { data: Uint8Array; width: number; height: number }, text: NBox[]): (NBox & { sparse: boolean; edge?: boolean })[] {
+  const { data, width: W, height: H } = gray;
+  if (!W || !H || data.length < W * H) return [];
+  const hist = new Array<number>(256).fill(0);
+  for (let i = 0; i < W * H; i += 7) hist[data[i]]++;
+  let seen = 0;
+  const total = hist.reduce((a, b) => a + b, 0);
+  let paper = 255;
+  for (let v = 0; v < 256; v++) if ((seen += hist[v]) >= total / 2) { paper = v; break; }
+  const dark = Math.max(0, paper - 30); // ECG grid lines print light: counted
+  const cols = 100;
+  const rows = Math.max(1, Math.round((cols * H) / W));
+  const cw = W / cols;
+  const ch = H / rows;
+  const masked = new Uint8Array(cols * rows);
+  const pad = 0.004;
+  // OCR "reads" a letter or two inside a picture (an ECG spike as "I"): a box far taller than a text line is not text.
+  const lineH = median(text.map((t) => t.h));
+  for (const t of text) {
+    if (lineH && t.h > 2.5 * lineH) continue;
+    const c0 = Math.max(0, Math.floor((t.x - pad) * cols)), c1 = Math.min(cols - 1, Math.floor((t.x + t.w + pad) * cols));
+    const r0 = Math.max(0, Math.floor((t.y - pad) * rows)), r1 = Math.min(rows - 1, Math.floor((t.y + t.h + pad) * rows));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) masked[r * cols + c] = 1;
+  }
+  const ink = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (masked[r * cols + c]) continue;
+      let n = 0, d = 0;
+      for (let y = Math.floor(r * ch); y < Math.floor((r + 1) * ch); y++) for (let x = Math.floor(c * cw); x < Math.floor((c + 1) * cw); x++, n++) if (data[y * W + x] < dark) d++;
+      if (n && d / n >= 0.12) ink[r * cols + c] = 1;
+    }
+  }
+  const seenCell = new Uint8Array(cols * rows);
+  const out: (NBox & { sparse: boolean; edge?: boolean })[] = [];
+  for (let start = 0; start < ink.length; start++) {
+    if (!ink[start] || seenCell[start]) continue;
+    const stack = [start];
+    seenCell[start] = 1;
+    let n = 0, c0 = cols, c1 = 0, r0 = rows, r1 = 0;
+    const cellsOf: number[] = [];
+    while (stack.length) {
+      const k = stack.pop()!;
+      cellsOf.push(k);
+      const r = Math.floor(k / cols), c = k % cols;
+      n++; c0 = Math.min(c0, c); c1 = Math.max(c1, c); r0 = Math.min(r0, r); r1 = Math.max(r1, r);
+      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+        const rr = r + dr, cc = c + dc;
+        if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue;
+        const j = rr * cols + cc;
+        if (ink[j] && !seenCell[j]) { seenCell[j] = 1; stack.push(j); }
+      }
+    }
+    const box = { x: c0 / cols, y: r0 / rows, w: (c1 - c0 + 1) / cols, h: (r1 - r0 + 1) / rows };
+    const fill = n / ((c1 - c0 + 1) * (r1 - r0 + 1));
+    // Header / footer furniture (repeats on every page) is dropped. An area touching the top / bottom edge of a scan is
+    // usually a stamp or scanner shadow (CMS 2013 P I) but could be a picture cut by the page: kept, and always flagged.
+    const band = box.y + box.h <= 0.05 || box.y >= 0.95;
+    const edge = (box.y < 0.02 && box.y + box.h <= 0.08) || (box.y + box.h > 0.98 && box.y >= 0.92);
+    // Dense = a photo, X-ray, gridded ECG, histology; sparse = line art (a diagram) or only a table border / marks:
+    // kept as well, so a thin drawing is never lost, and always sent to review (figure-map.ts attachImageRegions).
+    const sparse = fill < 0.3 || n < 60;
+    // A sparse area made of full-width / full-height rules is a table or box border, not a picture.
+    const rowN = new Map<number, number>(), colN = new Map<number, number>();
+    for (const k of cellsOf) { rowN.set(Math.floor(k / cols), (rowN.get(Math.floor(k / cols)) ?? 0) + 1); colN.set(k % cols, (colN.get(k % cols) ?? 0) + 1); }
+    const ruled = cellsOf.filter((k) => (rowN.get(Math.floor(k / cols)) ?? 0) >= 0.6 * (c1 - c0 + 1) || (colN.get(k % cols) ?? 0) >= 0.6 * (r1 - r0 + 1)).length;
+    if (sparse && cellsOf.length && ruled / cellsOf.length >= 0.7) continue;
+    if (box.w >= 0.08 && box.h >= 0.05 && n >= 25 && !band) out.push({ ...box, sparse, ...(edge ? { edge } : {}) });
+  }
+  return out.sort((a, b) => a.y - b.y || a.x - b.x);
+}

@@ -24,7 +24,8 @@ import path from "node:path";
 import { cleanStem, markersOf, splitQuestions, type Line } from "@/lib/ai-import/local-parse";
 import { joinPreamble, orphanQuestion } from "@/lib/ai-import/pdf-local";
 import { sourceDiffSummary, sourceTextDiff } from "@/lib/ai-import/fidelity";
-import { anchorTableLabels, findGutter, isFurniture, layoutOcrPage, nonQuestionPage, skewDegrees, type LayoutLine, type OcrPage } from "@/lib/ai-import/ocr-layout";
+import { anchorTableLabels, findGutter, imageRegions, isFurniture, layoutOcrPage, nonQuestionPage, skewDegrees, type LayoutLine, type OcrPage } from "@/lib/ai-import/ocr-layout";
+import { attachImageRegions, checkFigureMapping } from "@/lib/ai-import/figure-map";
 import { EXPLAINED_OUTCOMES, keepPrimaryReading, ocrFallbackReason, readOcrPage, reconcileReadings, textAgreement } from "@/lib/ai-import/ocr-page";
 import { lowCountPages, missingNumbers, qualityReport, unexplainedPages, type QualityInput, type QualityQuestion } from "@/lib/ai-import/quality";
 import type { ExtractedQuestion } from "@/lib/ai-import/types";
@@ -171,6 +172,48 @@ function partA() {
   check("hybrid: an unnumbered block no number explains is not dropped (no merge)", reconcileReadings(reading([mq(6, "a"), mq(null, "b")], 6), reading([mq(6, "a"), mq(null, "b")], 6), s5) === null);
   check("hybrid: options stay with their own stem (Q7's options come from the same engine as Q7's stem)", (() => { const a = reconcileReadings(reading([mq(6, "s6"), mq(7, "s7", ["w", "x"])], 7), reading([mq(6, "s6"), mq(7, "s7")], 7), s5); const q7 = a?.result.extraction!.questions[1]; return q7?.options.length === 4 && q7.options[0].text === "Iron"; })());
   check("hybrid: textAgreement is 1 for the same text and low for unrelated text", textAgreement("Mycobacterium tuberculosis", "Mycobacterium  tuberculosis!") === 1 && textAgreement("Insulin", "Pancreas") < 0.5);
+
+  // G1: pictures on a scanned page (ocr-layout.ts imageRegions + figure-map.ts attachImageRegions).
+  const W = 600, H = 800;
+  const px = new Uint8Array(W * H).fill(235);
+  const paint = (b: { x: number; y: number; w: number; h: number }, v: (x: number, y: number) => number) => { for (let y = Math.floor(b.y * H); y < (b.y + b.h) * H; y++) for (let x = Math.floor(b.x * W); x < (b.x + b.w) * W; x++) px[y * W + x] = v(x, y); };
+  const textLines = [0.1, 0.14, 0.42, 0.46, 0.6, 0.64].map((y) => ({ x: 0.08, y, w: 0.8, h: 0.02 }));
+  for (const t of textLines) paint(t, (x) => (x % 4 < 2 ? 30 : 235)); // glyph-like strokes
+  paint({ x: 0.1, y: 0.2, w: 0.5, h: 0.2 }, (x, y) => 60 + ((x * 7 + y * 13) % 100)); // an X-ray-like photo
+  paint({ x: 0.05, y: 0.55, w: 0.9, h: 0.003 }, () => 20); // a horizontal rule
+  paint({ x: 0.4, y: 0.01, w: 0.2, h: 0.03 }, () => 40); // a header logo
+  const found = imageRegions({ data: px, width: W, height: H }, textLines);
+  check("G1: one picture found on a scanned page; text, a rule and the header logo are not pictures", found.length === 1 && !found[0].sparse && Math.abs(found[0].x - 0.1) < 0.02 && Math.abs(found[0].y - 0.2) < 0.02 && Math.abs(found[0].w - 0.5) < 0.03 && Math.abs(found[0].h - 0.2) < 0.03, found);
+  const grey = new Uint8Array(W * H).fill(150); // a grey scan background with nothing on it
+  check("G1: a grey scan background is paper, not a picture", imageRegions({ data: grey, width: W, height: H }, []).length === 0);
+  const g1 = () => [{ ...mq(1, "Identify the lesion"), region: { x: 0.08, y: 0.1, w: 0.8, h: 0.38 } }, { ...mq(2, "Next question"), region: { x: 0.08, y: 0.6, w: 0.8, h: 0.06 } }] as ExtractedQuestion[];
+  const inQ1 = g1();
+  const left1 = attachImageRegions(inQ1, found);
+  checkFigureMapping(inQ1);
+  check("G1: a picture inside Q1's part of the page is attached to Q1 and confirmed (no review needed)", left1.length === 0 && inQ1[0].figures.length === 1 && inQ1[0].figures[0].confidence >= 0.8 && inQ1[1].figures.length === 0, inQ1[0].figures);
+  const between = g1();
+  attachImageRegions(between, [{ x: 0.1, y: 0.52, w: 0.5, h: 0.06 }]);
+  checkFigureMapping(between);
+  const bf = [...between[0].figures, ...between[1].figures];
+  check("G1: a picture between Q1 and Q2 is attached to the nearer one and flagged with both named (never silent)", bf.length === 1 && bf[0].confidence < 0.8 && /Q1 and Q2|Q2 and Q1/.test(bf[0].mappingReason ?? ""), bf);
+  check("G1: a picture on a page with no question is returned (logged), not dropped", attachImageRegions([], found).length === 1);
+  const twice = g1();
+  twice[0].figures.push({ owner: "STEM", box: found[0], confidence: 0.9 });
+  attachImageRegions(twice, found);
+  check("G1: a picture the reader already gave is not added twice", twice[0].figures.length === 1);
+  const edgePx = new Uint8Array(W * H).fill(235);
+  for (let y = 0; y < 0.07 * H; y++) for (let x = Math.floor(0.7 * W); x < 0.95 * W; x++) edgePx[y * W + x] = 50;
+  const edgeFound = imageRegions({ data: edgePx, width: W, height: H }, []);
+  check("G1: a dark area at the top edge of a scan is kept (not dropped) and marked as edge", edgeFound.length === 1 && !!edgeFound[0].edge, edgeFound);
+  const edgeQ = [{ ...mq(1, "q"), region: { x: 0.05, y: 0, w: 0.9, h: 0.3 } }] as ExtractedQuestion[];
+  attachImageRegions(edgeQ, edgeFound);
+  checkFigureMapping(edgeQ);
+  check("G1: an edge area is attached only as a review flag (never confirmed)", edgeQ[0].figures.length === 1 && edgeQ[0].figures[0].confidence < 0.8);
+  const twoQ = [{ ...mq(1, "a"), region: { x: 0.05, y: 0.1, w: 0.9, h: 0.3 } }, { ...mq(2, "b"), region: { x: 0.05, y: 0.32, w: 0.9, h: 0.3 } }] as ExtractedQuestion[];
+  attachImageRegions(twoQ, [{ x: 0.1, y: 0.2, w: 0.5, h: 0.2 }]);
+  checkFigureMapping(twoQ);
+  const tf = [...twoQ[0].figures, ...twoQ[1].figures];
+  check("G1: a picture overlapping two questions' parts of the page is flagged with both named", tf.length === 1 && tf[0].confidence < 0.8 && /Q1.*Q2/.test(tf[0].mappingReason ?? ""), tf);
 }
 
 // ---------------------------------------------------------------------------------------------------- B

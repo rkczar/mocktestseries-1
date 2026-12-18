@@ -1,5 +1,6 @@
 "use client";
 
+import { PAPER_SOURCE_LABEL, type PaperSource } from "@/lib/ai-import/paper-source";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -30,6 +31,7 @@ export interface JobView {
   status: string;
   examId: string;
   examName: string;
+  sourceType?: string | null;
   paperType: string;
   subjectId: string | null;
   year: number | null;
@@ -472,7 +474,7 @@ export function JobWorkspace({ job, exams, canUse, canPublish }: { job: JobView;
         <div>
           <h1 className="text-xl font-semibold text-[var(--color-foreground)]">{job.title}</h1>
           <p className="text-sm text-[var(--color-muted-foreground)]">
-            {job.examName} · {job.paperType.replace(/_/g, " ").toLowerCase()} · created {job.createdAt}
+            {job.examName} · {job.paperType.replace(/_/g, " ").toLowerCase()}{job.sourceType && job.sourceType in PAPER_SOURCE_LABEL ? ` · Source: ${PAPER_SOURCE_LABEL[job.sourceType as PaperSource]}` : ""} · created {job.createdAt}
           </p>
         </div>
         <Badge variant={statusVariant(job.status)} data-testid="job-status">

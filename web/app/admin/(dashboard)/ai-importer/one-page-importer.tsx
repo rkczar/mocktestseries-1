@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PAPER_SOURCES, PAPER_SOURCE_LABEL } from "@/lib/ai-import/paper-source";
 import { SelectNative } from "@/components/ui/select-native";
 import { JobControls } from "@/components/admin/ai-importer/job-controls";
 import type { JobCard } from "@/lib/ai-import/job-view";
@@ -226,7 +227,7 @@ function AiConfiguration({ ai, importerModels, canManage, override, setOverride,
  */
 function UploadCard({ exams, defaultExamId, limits, ai, importerModels, canManage }: { exams: ExamOption[]; defaultExamId: string; limits: { maxFileMb: number; maxPagesPerFile: number }; ai: AiConfigView; importerModels: string[]; canManage: boolean }) {
   const router = useRouter();
-  const [ctx, setCtx] = useState({ examId: defaultExamId, paperType: "FULL_PAPER", subjectId: "", year: "", paperCode: "", previousYearPaperId: "" });
+  const [ctx, setCtx] = useState({ examId: defaultExamId, paperType: "FULL_PAPER", subjectId: "", year: "", paperCode: "", previousYearPaperId: "", sourceType: "" });
   const [expected, setExpected] = useState("");
   const [slots, setSlots] = useState<Record<Slot, SlotState>>({ paper: EMPTY, key: EMPTY, reference: EMPTY });
   const [override, setOverride] = useState("");
@@ -277,7 +278,7 @@ function UploadCard({ exams, defaultExamId, limits, ai, importerModels, canManag
         clientKey.current ??= `up_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
         setProgress("Creating the import…");
         const paper = slots.paper.file!;
-        const created = await callImporter(() => createJobAction({ title: paper.name.replace(/\.[^.]+$/, "").slice(0, 160) || "Untitled import", ...ctx, year: pyq ? null : ctx.year || null, paperCode: pyq ? null : ctx.paperCode || null, subjectId: ctx.subjectId || null, previousYearPaperId: ctx.previousYearPaperId || null, clientKey: clientKey.current, expectedQuestions: expected }));
+        const created = await callImporter(() => createJobAction({ title: paper.name.replace(/\.[^.]+$/, "").slice(0, 160) || "Untitled import", ...ctx, year: pyq ? null : ctx.year || null, paperCode: pyq ? null : ctx.paperCode || null, subjectId: ctx.subjectId || null, previousYearPaperId: ctx.previousYearPaperId || null, clientKey: clientKey.current, expectedQuestions: expected, sourceType: ctx.sourceType || null }));
         if (!created.ok) throw Object.assign(new Error(created.error), { stage: "validation" as UploadStage });
         id = created.data.jobId;
         setJobId(id);
@@ -369,6 +370,17 @@ function UploadCard({ exams, defaultExamId, limits, ai, importerModels, canManag
               <span className="text-xs text-[var(--color-muted-foreground)]">Required: no paper is selected and this exam has no year set.</span>
             </div>
           )}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="op-source">Paper source (optional)</Label>
+            <SelectNative id="op-source" value={ctx.sourceType} disabled={locked} onChange={(e) => setCtx((c) => ({ ...c, sourceType: e.target.value }))} data-testid="op-source">
+              <option value="">Not set</option>
+              {PAPER_SOURCES.map((s) => (
+                <option key={s} value={s}>
+                  {PAPER_SOURCE_LABEL[s]}
+                </option>
+              ))}
+            </SelectNative>
+          </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="op-expected">3. Expected number of questions</Label>
             <Input id="op-expected" inputMode="numeric" maxLength={4} placeholder="e.g. 100" value={expected} disabled={locked} onChange={(e) => setExpected(e.target.value.replace(/\D/g, ""))} data-testid="op-expected" />
