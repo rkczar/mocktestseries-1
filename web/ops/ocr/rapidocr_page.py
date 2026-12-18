@@ -172,6 +172,9 @@ def main():
     ap.add_argument("--page", type=int)
     ap.add_argument("--image")
     ap.add_argument("--dpi", type=int, default=200)
+    # Hindi / Hindi-English pages: PP-OCRv5 Devanagari recognizer (Apache-2.0, cached in the venv's rapidocr/models).
+    # 2026-12-18 synthetic pages: Hindi CER 0.98 -> 0.15-0.50, mixed 0.73-0.77 -> 0.16-0.57. Default stays the Latin model.
+    ap.add_argument("--lang", choices=["default", "devanagari"], default="default")
     a = ap.parse_args()
     if not (a.pdf and a.page) and not a.image:
         print(json.dumps({"error": "give --pdf and --page, or --image"}))
@@ -181,7 +184,12 @@ def main():
     from rapidocr import RapidOCR
 
     Image.MAX_IMAGE_PIXELS = 80_000_000
-    ocr = RapidOCR()
+    if a.lang == "devanagari":
+        from rapidocr import LangRec, ModelType, OCRVersion
+
+        ocr = RapidOCR(params={"Rec.lang_type": LangRec.DEVANAGARI, "Rec.ocr_version": OCRVersion.PPOCRV5, "Rec.model_type": ModelType.MOBILE})
+    else:
+        ocr = RapidOCR()
     with tempfile.TemporaryDirectory(prefix="mts-ocr-") as tmp:
         if a.pdf:
             a.dpi = fit_dpi(a.pdf, a.page, a.dpi)
@@ -237,7 +245,7 @@ def main():
         recovered = recover_labels(ocr, lines, a, img, tmp, width, height)
     from importlib.metadata import version
 
-    print(json.dumps({"engine": f"rapidocr {version('rapidocr')} PP-OCRv6", "width": width, "height": height, "dpi": a.dpi if a.pdf else None, "ink": round(ink, 5), "watermark": bool(clean), "rereads": rereads, "labelsRecovered": recovered, "seconds": round(time.time() - t0, 2), "lines": lines}, ensure_ascii=False))
+    print(json.dumps({"engine": f"rapidocr {version('rapidocr')} {'PP-OCRv5 devanagari' if a.lang == 'devanagari' else 'PP-OCRv6'}", "width": width, "height": height, "dpi": a.dpi if a.pdf else None, "ink": round(ink, 5), "watermark": bool(clean), "rereads": rereads, "labelsRecovered": recovered, "seconds": round(time.time() - t0, 2), "lines": lines}, ensure_ascii=False))
     return 0
 
 

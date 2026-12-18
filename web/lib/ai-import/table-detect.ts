@@ -17,8 +17,10 @@ export interface DetectedTable {
 
 const MIN_GAP = 0.02; // a cell gap: 2% of the page width
 const ALIGN = 0.025; // pieces starting within 2.5% are one column
-const OPTION_PIECE = /^\s*(?:\(?[a-dA-D]\)|[a-dA-D][.)])\s/;
-const QUESTION_START = /^\s*(?:Q\.?\s*)?\d{1,3}\s*[.)]\s+\S/;
+// "Option A | 700 Kcal" and "Q. No. 8 | stem" label-column papers are questions, not tables (2026-12-18, RUHS MO 2016:
+// all 100 questions lost their options into a markdown table in the stem).
+const OPTION_PIECE = /^\s*(?:\(?[a-dA-D]\)|[a-dA-D][.)]|(?:Option|OPTION)\s+[A-E](?=\s|$))\s/;
+const QUESTION_START = /^\s*(?:(?:Q\.?\s*)?\d{1,3}\s*[.)]\s+\S|Q\.?\s*No\.?\s*\d)/i;
 
 function pieces(l: Line): { text: string; x: number; box: NBox }[] {
   const segs = (l.segs ?? []).filter((s): s is typeof s & { box: NBox } => !!s.box).sort((a, b) => a.box.x - b.box.x);

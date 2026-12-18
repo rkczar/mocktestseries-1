@@ -21,8 +21,8 @@ import { readVault, renderKey, putIntermediate, vaultPath, workDir, exists as va
 import { logEvent } from "@/lib/ai-import/jobs";
 import { sourceKeyOf, type ExtractedQuestion, type NBox, type PageExtraction } from "@/lib/ai-import/types";
 import { pixelRect, toPageBox, type ViewPart } from "@/lib/ai-import/rescan-target";
-import { ocrAvailable, ocrImageFile, ocrPdfPage } from "@/lib/ai-import/ocr";
-import { EXPLAINED_OUTCOMES, readOcrPage, type OcrPageResult, type PageOutcome } from "@/lib/ai-import/ocr-page";
+import { ocrAvailable, readImageOcr, readPdfPageOcr } from "@/lib/ai-import/ocr";
+import { EXPLAINED_OUTCOMES, type OcrPageResult, type PageOutcome } from "@/lib/ai-import/ocr-page";
 import { BLANK_INK_BELOW, type OcrPage } from "@/lib/ai-import/ocr-layout";
 import type { ImporterSettings, VerifyMode } from "@/lib/ai-import/config";
 import { figureRows, manuallyCorrected, recordVersion, snapshotFigures, type FigureSnapshot } from "@/lib/ai-import/versions";
@@ -347,9 +347,7 @@ async function localPdfPass(ctx: StepContext, file: AiImportFile): Promise<void>
     let ocr: { raw: OcrPage; result: OcrPageResult } | null = null;
     if ((scanned || local?.questions.length === 0) && useOcr) {
       try {
-        const raw = await ocrPdfPage(full, p);
-        const st = { ...startState };
-        const result = readOcrPage(raw, p, st);
+        const { raw, result, state: st } = await readPdfPageOcr(full, p, startState);
         if (scanned || (result.extraction?.questions.length ?? 0) > 0) {
           ocr = { raw, result };
           Object.assign(state, st);
@@ -1171,9 +1169,7 @@ async function imagePass(ctx: StepContext, file: AiImportFile): Promise<void> {
   // A photographed / scanned page: local OCR first (free); the vision model only when OCR cannot resolve the page.
   if (ocrAvailable() && !existing?.outcome) {
     try {
-      const raw = await ocrImageFile(vaultPath(file.storageKey!));
-      const state: NumberingState = { last: 0, sectionIdx: 1 };
-      const result = readOcrPage(raw, 1, state);
+      const { raw, result, state } = await readImageOcr(vaultPath(file.storageKey!), { last: 0, sectionIdx: 1 });
       const qs = result.extraction?.questions ?? [];
       let order = await nextOrderIndex(file.id);
       for (const q of qs) await saveQuestion(ctx, file, q, order++, async () => null, 1);

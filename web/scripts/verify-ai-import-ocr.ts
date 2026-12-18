@@ -13,6 +13,8 @@
  *
  *   AI_IMPORT_OCR_VAULT=<vault files dir>  AI_IMPORT_OCR_TRUTH=<ground-truth json dir>  [AI_IMPORT_OCR_CACHE=<dir>]
  *   AI_IMPORT_OCR_PYTHON=<python with rapidocr>  [DATABASE_URL=<scratch …ocr_flows> AI_IMPORT_VAULT_DIR=<scratch> STORAGE_DIR=<scratch> IMPORT_STAGING_DIR=<scratch>]
+ *   [AI_IMPORT_OCR_FALLBACK_CACHE=<dir>]  B reads the cache as the PRIMARY engine (Indra Tiny) and re-reads every page that
+ *   fails ocrFallbackReason from this RapidOCR cache (or live RapidOCR) — the importer's routing (lib/ai-import/ocr.ts).
  *   NODE_OPTIONS=--conditions=react-server npx tsx scripts/verify-ai-import-ocr.ts [A|B|C …]
  *
  * Without the vault / truth folders the real-paper checks are reported as NOT RUN (a failure), never as passed.
@@ -23,7 +25,7 @@ import { cleanStem, markersOf, splitQuestions, type Line } from "@/lib/ai-import
 import { joinPreamble, orphanQuestion } from "@/lib/ai-import/pdf-local";
 import { sourceDiffSummary, sourceTextDiff } from "@/lib/ai-import/fidelity";
 import { anchorTableLabels, findGutter, isFurniture, layoutOcrPage, nonQuestionPage, skewDegrees, type LayoutLine, type OcrPage } from "@/lib/ai-import/ocr-layout";
-import { EXPLAINED_OUTCOMES, readOcrPage } from "@/lib/ai-import/ocr-page";
+import { EXPLAINED_OUTCOMES, keepPrimaryReading, ocrFallbackReason, readOcrPage, reconcileReadings, textAgreement } from "@/lib/ai-import/ocr-page";
 import { lowCountPages, missingNumbers, qualityReport, unexplainedPages, type QualityInput, type QualityQuestion } from "@/lib/ai-import/quality";
 import type { ExtractedQuestion } from "@/lib/ai-import/types";
 
@@ -143,6 +145,32 @@ function partA() {
   });
   const low = lowCountPages(qs, pagesRead);
   check("a page with far fewer questions than usual is flagged (not the last page)", low.map((l) => l.page).join() === "3", low);
+
+  // Engine routing (lib/ai-import/ocr.ts): when the primary engine's page must be re-read by RapidOCR.
+  const routePage = (outcome: string, qs: { number: number | null; section?: string; options: number }[]) =>
+    ({ outcome, reason: "", layout: {} as never, extraction: { questions: qs.map((q) => ({ number: q.number, section: q.section ?? "", options: Array(q.options).fill({}) })) as never, reliable: true, reasons: [], preamble: "" } }) as Parameters<typeof ocrFallbackReason>[0];
+  const r0 = { last: 8, sectionIdx: 1 };
+  check("routing: complete page (Q9–Q11, 4 options) is kept", ocrFallbackReason(routePage("OCR", [9, 10, 11].map((n) => ({ number: n, options: 4 }))), r0, { last: 11, sectionIdx: 1 }) === null);
+  check("routing: a dropped number at the page top (Q10 after Q8) falls back", /expected/.test(ocrFallbackReason(routePage("OCR", [{ number: 10, options: 4 }]), r0, { last: 10, sectionIdx: 1 }) ?? ""));
+  check("routing: a gap inside the page (Q9, Q11) falls back", /11 where 10/.test(ocrFallbackReason(routePage("OCR", [{ number: 9, options: 4 }, { number: 11, options: 4 }]), r0, { last: 11, sectionIdx: 1 }) ?? ""));
+  check("routing: an unnumbered block falls back", !!ocrFallbackReason(routePage("OCR", [{ number: 9, options: 4 }, { number: null, options: 4 }]), r0, { last: 9, sectionIdx: 1 }));
+  check("routing: fewer than 4 options falls back", /Q9 has 2/.test(ocrFallbackReason(routePage("OCR", [{ number: 9, options: 2 }]), r0, { last: 9, sectionIdx: 1 }) ?? ""));
+  check("routing: NO_QUESTIONS / NEEDS_REVIEW fall back; INSTRUCTIONS / BLANK_VERIFIED do not", !!ocrFallbackReason(routePage("NO_QUESTIONS", []), r0, r0) && !!ocrFallbackReason(routePage("NEEDS_REVIEW", []), r0, r0) && ocrFallbackReason(routePage("INSTRUCTIONS", []), r0, r0) === null && ocrFallbackReason(routePage("BLANK_VERIFIED", []), r0, r0) === null);
+  check("routing: a new section (numbering restarts) is not a gap", ocrFallbackReason(routePage("OCR", [{ number: 1, options: 4 }]), r0, { last: 1, sectionIdx: 2 }) === null);
+  // MTS Hybrid OCR reconciliation (ocr-page.ts reconcileReadings): question-level merge of the two engines' readings.
+  const mq = (n: number | null, stem: string, opts = ["Iron", "Zinc", "Copper", "Iodine"]) => ({ section: "", number: n, label: String(n ?? ""), pages: [1], type: "SINGLE_CORRECT", stem, options: opts.map((t, i) => ({ label: "ABCD"[i], printed: `(${"abcd"[i]})`, text: t })), printedAnswer: [], contentFormat: "PLAIN", confidence: 0.95, unreadable: [], figures: [], method: "LOCAL_OCR" }) as unknown as ExtractedQuestion;
+  const reading = (qs: ExtractedQuestion[], last: number) => ({ result: { outcome: "OCR", reason: "", layout: { meanConfidence: 0.95 } as never, extraction: { questions: qs, reliable: true, reasons: [], preamble: "" } } as Parameters<typeof ocrFallbackReason>[0], state: { last, sectionIdx: 1 } });
+  const s5 = { last: 5, sectionIdx: 1 };
+  // CMS 2025 P II page 3 shape: Indra keeps Q6 but loses Q9's number; RapidOCR drops Q6 but reads Q9.
+  const indra = reading([mq(6, "Which vitamin is fat soluble?"), mq(7, "Largest gland?"), mq(8, "Normal Hb?"), mq(null, "Cause of tuberculosis?")], 8);
+  const rapid = reading([mq(7, "Largest gland?"), mq(8, "Normal Hb?"), mq(9, "Cause of tuberculosis?")], 9);
+  const m1 = reconcileReadings(indra, rapid, s5);
+  check("hybrid: Q6 from Indra + Q9 from RapidOCR → Q6–Q9 complete, the unnumbered duplicate dropped", !!m1 && m1.result.extraction!.questions.map((q) => q.number).join() === "6,7,8,9" && m1.fromPrimary.join() === "6" && m1.state.last === 9 && ocrFallbackReason(m1.result, s5, m1.state) === null, m1 && { nums: m1.result.extraction!.questions.map((q) => q.number), from: m1.fromPrimary });
+  const m2 = reconcileReadings(reading([mq(6, "Dose of drug X is 0.5 mg"), mq(7, "Largest gland?")], 7), reading([mq(6, "Dose of drug X is 5 mg"), mq(7, "Largest gland?")], 7), s5);
+  check("hybrid: a dose that differs (0.5 mg vs 5 mg) is flagged for review, never picked by length/confidence", !!m2 && m2.disagreements.join() === "6" && /disagree/.test(m2.result.extraction!.questions[0].ocr?.lowLines[0]?.text ?? "") && m2.result.extraction!.questions[0].stem.endsWith("5 mg") && m2.result.extraction!.questions[1].ocr == null, m2?.disagreements);
+  check("hybrid: an unnumbered block no number explains is not dropped (no merge)", reconcileReadings(reading([mq(6, "a"), mq(null, "b")], 6), reading([mq(6, "a"), mq(null, "b")], 6), s5) === null);
+  check("hybrid: options stay with their own stem (Q7's options come from the same engine as Q7's stem)", (() => { const a = reconcileReadings(reading([mq(6, "s6"), mq(7, "s7", ["w", "x"])], 7), reading([mq(6, "s6"), mq(7, "s7")], 7), s5); const q7 = a?.result.extraction!.questions[1]; return q7?.options.length === 4 && q7.options[0].text === "Iron"; })());
+  check("hybrid: textAgreement is 1 for the same text and low for unrelated text", textAgreement("Mycobacterium tuberculosis", "Mycobacterium  tuberculosis!") === 1 && textAgreement("Insulin", "Pancreas") < 0.5);
 }
 
 // ---------------------------------------------------------------------------------------------------- B
@@ -182,8 +210,7 @@ function lev(a: string, b: string): number {
   return prev[b.length];
 }
 
-async function pageOcr(file: string, sha: string, page: number): Promise<OcrPage & { cached: boolean }> {
-  const cacheDir = process.env.AI_IMPORT_OCR_CACHE;
+async function pageOcr(file: string, sha: string, page: number, cacheDir = process.env.AI_IMPORT_OCR_CACHE): Promise<OcrPage & { cached: boolean }> {
   const cached = cacheDir ? path.join(cacheDir, sha, `p${page}.json`) : null;
   if (cached && existsSync(cached)) {
     const raw = readFileSync(cached, "utf8");
@@ -222,11 +249,39 @@ async function partB() {
     let previous: ExtractedQuestion | null = null;
     let seconds = 0;
     let fresh = 0;
+    const fallbacks: string[] = [];
+    const HYBRID = process.env.AI_IMPORT_OCR_HYBRID !== "off"; // off = the earlier whole-page choice, for comparison
+    const hybrid = { merged: 0, fromIndra: 0, disagree: [] as number[] };
     for (let p = 1; p <= pages; p++) {
-      const o = await pageOcr(file, sha, p);
+      let o = await pageOcr(file, sha, p);
+      let merged: ReturnType<typeof readOcrPage> | null = null;
+      const FALLBACK = process.env.AI_IMPORT_OCR_FALLBACK_CACHE;
+      if (FALLBACK) {
+        const st = { ...state };
+        const first = readOcrPage(o, p, st);
+        const why = ocrFallbackReason(first, state, st);
+        if (why) {
+          const f = await pageOcr(file, sha, p, FALLBACK);
+          const fst = { ...state };
+          const second = { result: readOcrPage(f, p, fst), state: fst };
+          seconds += f.seconds; // both engines read this page: RapidOCR's time here, the primary's below
+          // MTS Hybrid OCR (lib/ai-import/ocr.ts): question-level merge first, whole-page choice when it cannot merge.
+          const m = HYBRID ? reconcileReadings({ result: first, state: st }, second, state) : null;
+          if (m) {
+            merged = m.result;
+            Object.assign(state, m.state);
+            hybrid.merged++;
+            hybrid.fromIndra += m.fromPrimary.length;
+            hybrid.disagree.push(...m.disagreements);
+          }
+          const keep = !m && keepPrimaryReading({ result: first, state: st }, second, state);
+          if (!m && !keep) o = { ...f, seconds: o.seconds };
+          fallbacks.push(`p${p}: ${why}${m ? ` (merged: Q${m.fromPrimary.join(",") || "-"} from indra${m.disagreements.length ? `, disagree Q${m.disagreements.join(",")}` : ""})` : keep ? " (primary kept)" : ""}`);
+        }
+      }
       seconds += o.seconds;
       if (!o.cached) fresh++;
-      const r = readOcrPage(o, p, state);
+      const r = merged ?? readOcrPage(o, p, state);
       outcomes.push({ page: p, outcome: r.outcome, reason: r.reason });
       const joined = r.extraction ? joinPreamble(previous, r.extraction.preamble, p) : null;
       if (joined) qs[qs.length - 1] = joined;
@@ -245,7 +300,7 @@ async function partB() {
     const dups = nums.filter((x, i) => nums.indexOf(x) !== i);
     const four = main.filter((q) => q.options.length === 4).length;
     const unexplained = outcomes.filter((o) => !EXPLAINED_OUTCOMES.includes(o.outcome as never));
-    const res: Record<string, unknown> = { pages, explainedPages: pages - unexplained.length, questions: qs.length, unnumbered, numbered: new Set(nums).size, missing, duplicates: dups, fourOptions: four, ocrSecondsPerPage: Math.round((seconds / pages) * 10) / 10, freshlyRead: fresh, outcomes: Object.fromEntries([...new Set(outcomes.map((o) => o.outcome))].map((k) => [k, outcomes.filter((o) => o.outcome === k).map((o) => o.page)])) };
+    const res: Record<string, unknown> = { pages, explainedPages: pages - unexplained.length, questions: qs.length, unnumbered, numbered: new Set(nums).size, missing, duplicates: dups, fourOptions: four, ocrSecondsPerPage: Math.round((seconds / pages) * 10) / 10, freshlyRead: fresh, ...(process.env.AI_IMPORT_OCR_FALLBACK_CACHE ? { fallbackPages: fallbacks.length, hybrid, fallbacks } : {}), outcomes: Object.fromEntries([...new Set(outcomes.map((o) => o.outcome))].map((k) => [k, outcomes.filter((o) => o.outcome === k).map((o) => o.page)])) };
     check(`${P.name}: every page has an explained outcome`, unexplained.length === 0, unexplained);
     for (const c of P.coverPages ?? []) check(`${P.name}: page ${c} (cover / instructions) gives no question`, outcomes[c - 1]?.outcome === "INSTRUCTIONS" && !qs.some((q) => q.pages[0] === c), outcomes[c - 1]);
     check(`${P.name}: question numbers 1–${P.expected} found (≥ ${P.minNumbered})`, new Set(nums).size >= P.minNumbered && nums.every((x) => x >= 1 && x <= P.expected), { found: new Set(nums).size, missing });

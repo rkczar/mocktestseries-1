@@ -147,13 +147,18 @@ export function parsePdfPageLocal(layout: LocalLayout, page: number, state: Numb
 
   const questions = positioned.map((p) => p.q);
   if (!questions.length && layout.lines.length > 3) reasons.push("No numbered questions were recognized on this page");
-  for (const q of questions) {
-    // OCR uncertainty alone is a review flag on the question (post.ts OCR_UNCERTAIN), not a reason to re-read the page.
-    if (q.confidence < 0.9) reasons.push(`Q${q.label}: ${q.notes?.filter((n) => !n.startsWith("OCR is unsure")).join(" ") || "low confidence"}`);
-    if (q.figures.some((f) => f.confidence < 0.8)) reasons.push(`Q${q.label}: a figure's position does not show clearly which part it belongs to`);
-    if (q.type === "OTHER") reasons.push(`Q${q.label}: question type could not be recognized`);
-  }
+  reasons.push(...questions.flatMap(questionReasons));
   return { questions, reliable: reasons.length === 0, reasons, preamble: preamble.join("\n").trim() };
+}
+
+/** Why one locally read question is not reliable enough to skip AI (also used by the hybrid OCR merge, ocr-page.ts). */
+export function questionReasons(q: ExtractedQuestion): string[] {
+  const reasons: string[] = [];
+  // OCR uncertainty alone is a review flag on the question (post.ts OCR_UNCERTAIN), not a reason to re-read the page.
+  if (q.confidence < 0.9) reasons.push(`Q${q.label}: ${q.notes?.filter((n) => !n.startsWith("OCR is unsure")).join(" ") || "low confidence"}`);
+  if (q.figures.some((f) => f.confidence < 0.8)) reasons.push(`Q${q.label}: a figure's position does not show clearly which part it belongs to`);
+  if (q.type === "OTHER") reasons.push(`Q${q.label}: question type could not be recognized`);
+  return reasons;
 }
 
 /**
