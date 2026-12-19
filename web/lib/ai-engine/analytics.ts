@@ -174,7 +174,7 @@ export async function postCost(postId: string) {
     const c = r.actualCostInr;
     if (c === null) continue;
     if (firstAction.get(r.feature) !== action) regeneration += c;
-    else if (r.feature === "ig_image") image += c;
+    else if (r.feature === "ig_image" || r.feature === "importer_image_renew") image += c;
     else if (r.feature === "ig_diagram") diagram += c;
     else text += c;
   }

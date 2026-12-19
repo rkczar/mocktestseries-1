@@ -290,6 +290,8 @@ export interface ImageParams {
   resolution: string;
   provider: ProviderPreferences;
   timeoutMs: number;
+  /** Image-to-image: reference images as data: URLs (OpenRouter Images API `input_references`). */
+  inputReferences?: string[];
 }
 
 export interface ImageResult {
@@ -303,7 +305,7 @@ export interface ImageResult {
 export async function generateImage(p: ImageParams): Promise<ImageResult> {
   const { data } = await request<{ id?: string; model?: string; data?: { b64_json?: string; media_type?: string }[]; usage?: { cost?: number } }>(p.apiKey, "/images", {
     method: "POST",
-    body: { model: p.model, prompt: p.prompt, aspect_ratio: p.aspectRatio, resolution: p.resolution, n: 1, provider: p.provider },
+    body: { model: p.model, prompt: p.prompt, aspect_ratio: p.aspectRatio, resolution: p.resolution, n: 1, provider: p.provider, ...(p.inputReferences?.length ? { input_references: p.inputReferences.map((url) => ({ type: "image_url", image_url: { url } })) } : {}) },
     timeoutMs: p.timeoutMs,
     totalDeadline: true,
   });

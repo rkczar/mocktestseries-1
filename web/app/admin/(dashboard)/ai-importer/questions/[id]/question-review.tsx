@@ -18,6 +18,9 @@ import {
   discardRescanAction,
   editQuestionAction,
   cropFigureAction,
+  renewFigureAction,
+  decideFigureCandidateAction,
+  restoreFigureAction,
   markFigureUncertainAction,
   markImageMissingAction,
   confirmTextOnlyAction,
@@ -55,6 +58,27 @@ export interface ReviewFigure {
   confidence: number | null;
 }
 
+export interface FigureVersion {
+  id: string;
+  /** CANDIDATE (waiting for a decision) | DISCARDED | REPLACED | DETACHED */
+  status: string;
+  /** AI_RENEWED | ENHANCED | CROP | EMBEDDED | ADMIN_UPLOAD … */
+  source: string;
+  /** For a candidate: the figure it is a version of. */
+  of: string | null;
+  at: string;
+  model: string | null;
+  method: string | null;
+  width: number;
+  height: number;
+}
+
+const SOURCE_LABEL: Record<string, string> = { CROP: "cropped from the page", EMBEDDED: "original embedded image", ADMIN_UPLOAD: "uploaded by an administrator", AI_RENEWED: "AI-generated (renewed)", ENHANCED: "enhanced, no AI", PAGE: "whole page image", MISSING: "missing" };
+const sourceLabel = (s: string) => SOURCE_LABEL[s] ?? s.toLowerCase();
+/** Smallest side under 300 px: too small to read fine labels when shown larger. */
+const lowResolution = (w: number, h: number) => Math.min(w, h) > 0 && Math.min(w, h) < 300;
+const UPLOAD_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
 export interface ReviewQ {
   id: string;
   /** "Confirm text-only, no image needed": confirmed (on this content), and whether it can be offered now. */
@@ -91,6 +115,10 @@ export interface ReviewQ {
   figures: ReviewFigure[];
   /** Pages of this question that have a page image to crop from. */
   pageImages: { page: number; pageId: string }[];
+  /** Renewed / enhanced candidates and earlier images of this question (kept, never deleted). */
+  figureVersions: FigureVersion[];
+  /** Approved image models that accept an input image (Renew Image). */
+  renewModels: { id: string; label: string }[];
   rescanAllowed: { ok: boolean; reason: string | null };
   ocrRescanAllowed: { ok: boolean; reason: string | null };
   /** Subject / topic suggestion from stored evidence (never applied by itself); null when none differs or the admin decided. */
@@ -177,11 +205,12 @@ const OPTION_LABELS = ["A", "B", "C", "D", "E"];
 type ActionResult = { ok: true; data?: unknown } | { ok: false; error: string };
 
 function figureTitle(f: ReviewFigure): string {
-  return f.owner === "OPTION" ? `Option ${f.optionLabel}` : f.owner === "UNASSIGNED" ? "Unassigned" : "Question text";
+  return f.owner === "OPTION" ? `Option ${f.optionLabel}` : f.owner === "UNASSIGNED" ? "Unassigned" : f.owner === "EXPLANATION" ? "Explanation picture (not shown with the question)" : "Question text";
 }
 
 /** One figure: complete image with zoom, its facts, and the correction tools. */
-function FigureRow({ f, questionId, busy, act, onUpload }: { f: ReviewFigure; questionId: string; busy: boolean; act: (fn: () => Promise<ActionResult>, ok: string) => void; onUpload: (file: File, owner: "STEM" | "OPTION", label: string | null, replace: string | null) => void }) {
+function FigureRow({ f, questionId, busy, act, onUpload, candidates, models }: { f: ReviewFigure; questionId: string; busy: boolean; act: (fn: () => Promise<ActionResult>, ok: string) => void; onUpload: (file: File, owner: "STEM" | "OPTION", label: string | null, replace: string | null) => void; candidates: FigureVersion[]; models: { id: string; label: string }[] }) {
+  const [model, setModel] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const [showPage, setShowPage] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -190,9 +219,15 @@ function FigureRow({ f, questionId, busy, act, onUpload }: { f: ReviewFigure; qu
     <div className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-[var(--color-border)] p-2" data-testid="rv-figure" data-figure-id={f.id} data-status={f.mappingStatus}>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="font-medium">{figureTitle(f)}</span>
+        {!missing && (
+          <Badge variant={lowResolution(f.width, f.height) ? "warning" : "neutral"} data-testid="rv-figure-quality">
+            {lowResolution(f.width, f.height) ? "Low resolution" : "Resolution OK"}
+          </Badge>
+        )}
+        {f.source === "AI_RENEWED" && <Badge variant="warning">AI-generated</Badge>}
         <Badge variant={missing ? "error" : f.confirmed ? "success" : f.mappingStatus === "UNCERTAIN" ? "warning" : "neutral"}>{missing ? "missing" : f.confirmed ? "placement confirmed" : f.mappingStatus === "UNCERTAIN" ? "placement uncertain" : "not confirmed"}</Badge>
         <span className="text-[var(--color-muted-foreground)]">
-          page {f.page || "—"} · {f.source === "ADMIN_UPLOAD" ? "uploaded" : f.source.toLowerCase()}
+          page {f.page || "—"} · {sourceLabel(f.source)}
           {!missing && f.width ? ` · ${f.width}×${f.height}px original` : ""}
           {f.box ? ` · box ${Math.round(f.box.x * 100)}%,${Math.round(f.box.y * 100)}% ${Math.round(f.box.w * 100)}×${Math.round(f.box.h * 100)}%` : ""}
           {f.confidence !== null && !f.confirmed ? ` · mapping ${Math.round(f.confidence * 100)}%` : ""}
@@ -259,8 +294,33 @@ function FigureRow({ f, questionId, busy, act, onUpload }: { f: ReviewFigure; qu
           </Button>
         )}
         <Button size="sm" variant="outline" disabled={busy} onClick={() => fileRef.current?.click()} data-testid="rv-figure-replace">
-          {missing ? "Upload the image" : "Replace image"}
+          {missing ? "Upload the image" : "Upload New Image"}
         </Button>
+        {!missing && (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => confirm("Remove this image from the question? The original stays in the image history and can be restored.") && act(() => setFigureAction(f.id, "REMOVE", null), "Image removed — it is kept in the image history.")} data-testid="rv-figure-remove">
+            Remove Image
+          </Button>
+        )}
+        {!missing && (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => renewFigureAction(f.id, "ENHANCE", null), "Enhanced version made (no AI) — compare it below.")} data-testid="rv-figure-enhance">
+            Enhance (no AI)
+          </Button>
+        )}
+        {!missing && (
+          <>
+            <SelectNative aria-label="Image model for Renew Image" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy || !models.length} data-testid="rv-figure-renew-model">
+              <option value="">{models.length ? "Default image model" : "No image model that accepts an image"}</option>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </SelectNative>
+            <Button size="sm" variant="outline" disabled={busy || !models.length} onClick={() => confirm("Send this image to an AI image model (paid, through OpenRouter) to recreate it more clearly? The result is AI-generated, is kept separate, and must be compared and accepted by you.") && act(() => renewFigureAction(f.id, "AI", model || null), "Renewed image made — compare it with the original below.")} data-testid="rv-figure-renew">
+              Renew Image
+            </Button>
+          </>
+        )}
         <input
           ref={fileRef}
           type="file"
@@ -288,6 +348,36 @@ function FigureRow({ f, questionId, busy, act, onUpload }: { f: ReviewFigure; qu
           }}
         />
       )}
+      {candidates.map((c) => (
+        <div key={c.id} className="flex flex-col gap-2 rounded border border-[var(--color-warning)] p-2" data-testid="rv-figure-candidate">
+          <p className="text-xs font-medium">
+            {c.source === "AI_RENEWED" ? `AI-renewed version (${c.model ?? "image model"}) — AI-generated, may change small text or clinical detail. Compare carefully before accepting.` : `Enhanced version (${c.method ?? "no AI"}).`}
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <figure className="flex flex-col gap-1">
+              <figcaption className="text-xs text-[var(--color-muted-foreground)]">Original · {f.width}×{f.height}px</figcaption>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/api/admin/ai-importer/figures/${f.id}/image`} alt="Original image" className="w-full rounded border border-[var(--color-border)] bg-white" />
+            </figure>
+            <figure className="flex flex-col gap-1">
+              <figcaption className="text-xs text-[var(--color-muted-foreground)]">{c.source === "AI_RENEWED" ? "Renewed (AI-generated)" : "Enhanced (no AI)"} · {c.width}×{c.height}px</figcaption>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/api/admin/ai-importer/figures/${c.id}/image`} alt="New version of the image" className="w-full rounded border border-[var(--color-border)] bg-white" />
+            </figure>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy} onClick={() => confirm(c.source === "AI_RENEWED" ? "Accept the AI-generated image? Check that every word, label, arrow and clinical detail matches the original." : "Use the enhanced image?") && act(() => decideFigureCandidateAction(c.id, true), "New version accepted — the original is kept in the image history.")} data-testid="rv-candidate-accept">
+              Accept
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => (c.source !== "AI_RENEWED" || confirm("Make another AI-renewed version? This is a paid AI image call.")) && act(() => renewFigureAction(f.id, c.source === "AI_RENEWED" ? "AI" : "ENHANCE", null), "Another version made — compare it below.")} data-testid="rv-candidate-retry">
+              Retry
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => decideFigureCandidateAction(c.id, false), "Version discarded (kept in the vault).")} data-testid="rv-candidate-discard">
+              Discard
+            </Button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -384,6 +474,15 @@ export function QuestionReview({
       setMsg(res?.ok ? { ok: true, text: replace ? "Image replaced. The previous one is kept in the vault." : "Image added." } : { ok: false, text: data.error ?? "The image could not be uploaded." });
       if (res?.ok) router.refresh();
     });
+  // Upload New Image: checked and previewed first; nothing is sent until "Save image".
+  const [pendingUpload, setPendingUpload] = useState<{ file: File; url: string; owner: "STEM" | "OPTION"; label: string | null; replace: string | null } | null>(null);
+  const previewUrl = pendingUpload?.url;
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
+  const askUpload = (file: File, owner: "STEM" | "OPTION", label: string | null, replace: string | null) => {
+    if (!UPLOAD_TYPES.includes(file.type)) return setMsg({ ok: false, text: "Choose a PNG, JPEG or WebP image." });
+    if (file.size > 10 * 1024 * 1024) return setMsg({ ok: false, text: "The image is larger than 10 MB." });
+    setPendingUpload({ file, url: URL.createObjectURL(file), owner, label, replace });
+  };
 
   // Client-side checks, shown before anything is sent (the server checks again).
   const problems: string[] = [];
@@ -830,9 +929,50 @@ export function QuestionReview({
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             {q.figures.length === 0 && <p className="text-sm text-[var(--color-muted-foreground)]">No images.</p>}
+            {pendingUpload && (
+              <div className="flex flex-col gap-2 rounded border border-[var(--color-border)] p-2" data-testid="rv-upload-preview">
+                <p className="text-xs font-medium">
+                  Preview — {pendingUpload.replace ? "replaces the current image (the current one stays in the image history)" : "new image"} on {pendingUpload.owner === "OPTION" ? `option ${pendingUpload.label}` : "the question text"} · {pendingUpload.file.name} ({Math.round(pendingUpload.file.size / 1024)} KB)
+                </p>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={pendingUpload.url} alt="Preview of the image to upload" className="max-h-80 w-auto self-start rounded border border-[var(--color-border)] bg-white" />
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={pending} onClick={() => { const p = pendingUpload; setPendingUpload(null); upload(p.file, p.owner, p.label, p.replace); }} data-testid="rv-upload-save">
+                    Save image
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={pending} onClick={() => setPendingUpload(null)} data-testid="rv-upload-cancel">
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
             {q.figures.map((f) => (
-              <FigureRow key={f.id} f={f} questionId={q.id} busy={pending} act={act} onUpload={upload} />
+              <FigureRow key={f.id} f={f} questionId={q.id} busy={pending} act={act} onUpload={askUpload} candidates={q.figureVersions.filter((v) => v.status === "CANDIDATE" && v.of === f.id)} models={q.renewModels} />
             ))}
+            {q.figureVersions.some((v) => v.status !== "CANDIDATE") && (
+              <details className="rounded border border-[var(--color-border)] p-2 text-xs" data-testid="rv-image-history">
+                <summary className="cursor-pointer font-medium">Image history ({q.figureVersions.filter((v) => v.status !== "CANDIDATE").length}) — earlier, removed and discarded images, all kept</summary>
+                <ul className="mt-2 flex flex-col gap-2">
+                  {q.figureVersions
+                    .filter((v) => v.status !== "CANDIDATE")
+                    .map((v) => (
+                      <li key={v.id} className="flex flex-wrap items-center gap-2" data-testid="rv-image-history-item">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={`/api/admin/ai-importer/figures/${v.id}/image`} alt="Earlier image" className="h-16 w-auto rounded border border-[var(--color-border)] bg-white" />
+                        <span>
+                          {v.status === "REPLACED" ? "Replaced" : v.status === "DETACHED" ? "Removed" : "Discarded version"} · {sourceLabel(v.source)}
+                          {v.model ? ` (${v.model})` : ""} · {v.width}×{v.height}px · {new Date(v.at).toLocaleString("en-IN")}
+                        </span>
+                        {(v.status === "REPLACED" || v.status === "DETACHED") && (
+                          <Button size="sm" variant="outline" disabled={pending} onClick={() => act(() => restoreFigureAction(v.id), "Earlier image restored — the image it replaces stays in the history.")} data-testid="rv-image-restore">
+                            Restore
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                </ul>
+              </details>
+            )}
             <div className="flex flex-wrap items-end gap-2 border-t border-[var(--color-border)] pt-3 text-sm" data-testid="rv-add-image">
               <SelectNative aria-label="Image belongs to" value={addImg.owner === "STEM" ? "STEM" : `OPT:${addImg.label}`} onChange={(e) => setAddImg(e.target.value === "STEM" ? { owner: "STEM", label: "A" } : { owner: "OPTION", label: e.target.value.slice(4) })}>
                 <option value="STEM">Question text</option>
@@ -872,7 +1012,7 @@ export function QuestionReview({
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
-                  if (file) upload(file, addImg.owner === "OPTION" ? "OPTION" : "STEM", addImg.owner === "OPTION" ? addImg.label : null, null);
+                  if (file) askUpload(file, addImg.owner === "OPTION" ? "OPTION" : "STEM", addImg.owner === "OPTION" ? addImg.label : null, null);
                 }}
                 data-testid="rv-add-image-input"
               />

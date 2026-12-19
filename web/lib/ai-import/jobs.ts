@@ -14,6 +14,7 @@ import { estimateJobCost } from "@/lib/ai-import/estimate";
 import { computeModelPlan, modelsFromPlan, planOf } from "@/lib/ai-import/select";
 import { priceRemainingWork } from "@/lib/ai-import/reconfigure";
 import { paperSourceOf, parsePaperSource } from "@/lib/ai-import/paper-source";
+import { bookSourceOf } from "@/lib/ai-import/book-structure";
 import { BUDGET_LOCK_KEY, importerBudgetBlock } from "@/lib/ai-import/ai";
 import type { ModelPlan } from "@/lib/ai-import/selection-types";
 import { referenceKeysInUse } from "@/lib/ai-import/reference-keys";
@@ -340,7 +341,7 @@ export async function confirmJob(raw: JobContextInput & { jobId: string; actorId
       status: AiImportJobStatus.QUEUED,
       confirmedAt: new Date(),
       confirmedById: input.actorId,
-      config: JSON.parse(JSON.stringify({ ...settings, modelPlan: plan, verifyMode, clientKey: (job.config as { clientKey?: string } | null)?.clientKey ?? null, ...(paperSourceOf(job.config) ? { sourceType: paperSourceOf(job.config) } : {}), autoImport: input.autoImport ? { ...input.autoImport, requestedById: input.actorId, done: false } : null })) as Prisma.InputJsonValue,
+      config: JSON.parse(JSON.stringify({ ...settings, modelPlan: plan, verifyMode, clientKey: (job.config as { clientKey?: string } | null)?.clientKey ?? null, ...(paperSourceOf(job.config) ? { sourceType: paperSourceOf(job.config) } : {}), ...(bookSourceOf(job.config) ? { book: bookSourceOf(job.config) } : {}), autoImport: input.autoImport ? { ...input.autoImport, requestedById: input.actorId, done: false } : null })) as Prisma.InputJsonValue,
     },
   });
   if (!confirmed.count) throw new ImportJobError("The files or analysis of this import changed while you were confirming. Nothing was started — review the page and confirm again.", 409);
@@ -899,7 +900,7 @@ export async function resetJob(input: { jobId: string; actorId: string }): Promi
     await tx.aiImportFile.updateMany({ where: { jobId: input.jobId, status: { in: [AiImportFileStatus.ANALYZED, AiImportFileStatus.PROCESSED] } }, data: { status: AiImportFileStatus.UPLOADED, errorMessage: null } });
     await tx.aiImportJob.update({
       where: { id: input.jobId },
-      data: { status: AiImportJobStatus.DRAFT, analysis: Prisma.DbNull, estimate: Prisma.DbNull, estCostInr: null, estCostUsd: null, config: paperSourceOf(job.config) ? { sourceType: paperSourceOf(job.config) } : Prisma.DbNull, confirmedAt: null, confirmedById: null, startedAt: null, finishedAt: null, pauseReason: null, errorMessage: null, leaseOwner: null, leaseUntil: null, heartbeatAt: null },
+      data: { status: AiImportJobStatus.DRAFT, analysis: Prisma.DbNull, estimate: Prisma.DbNull, estCostInr: null, estCostUsd: null, config: paperSourceOf(job.config) || bookSourceOf(job.config) ? JSON.parse(JSON.stringify({ sourceType: paperSourceOf(job.config) ?? undefined, book: bookSourceOf(job.config) ?? undefined })) : Prisma.DbNull, confirmedAt: null, confirmedById: null, startedAt: null, finishedAt: null, pauseReason: null, errorMessage: null, leaseOwner: null, leaseUntil: null, heartbeatAt: null },
     });
     const previous = job.config as { modelPlan?: { tasks?: Record<string, { model?: string | null }> }; aiEnabled?: boolean } | null;
     const data = { previousStatus: job.status, previousConfirmedAt: job.confirmedAt?.toISOString() ?? null, previousAiEnabled: previous?.aiEnabled ?? null, previousModels: previous?.modelPlan?.tasks ? Object.fromEntries(Object.entries(previous.modelPlan.tasks).map(([k, v]) => [k, v?.model ?? null])) : null, pagesRemoved: pages.count, checks } as unknown as Prisma.InputJsonValue;

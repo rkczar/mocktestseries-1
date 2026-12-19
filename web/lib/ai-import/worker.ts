@@ -6,6 +6,7 @@ import { getImporterSettings, jobRunSettings } from "@/lib/ai-import/settings";
 import { JOB_STAGES, type ImporterSettings, type JobStage } from "@/lib/ai-import/config";
 import { runAnalysis } from "@/lib/ai-import/analyze";
 import { runAiPages, runLocalPasses, runVerifyPages, type StepContext } from "@/lib/ai-import/process";
+import { runBookPass } from "@/lib/ai-import/book";
 import { runKeyFiles } from "@/lib/ai-import/keys";
 import { runPostProcessing } from "@/lib/ai-import/post";
 import { runImport, type ImportPlan } from "@/lib/ai-import/adapter";
@@ -252,6 +253,8 @@ async function processJob(job: AiImportJob): Promise<void> {
       if (v.verified || v.failed) await logEvent(job.id, "VERIFIED", `Independent verification of locally read pages: ${v.verified} page(s) verified${v.failed ? `, ${v.failed} failed (their questions stay unverified)` : ""}.`, v);
       if (!(await ctx.stillRunning())) return;
     }
+    // Book jobs (Bulk PDF Sorter): exam session per question, printed answers, solution fragments.
+    await runBookPass(job);
     await stage(job.id, "VALIDATE");
     await runPostProcessing(ctx);
     if (!(await ctx.stillRunning())) return;

@@ -105,6 +105,8 @@ export interface ExtractedQuestion {
   stemHasOptions?: boolean;
   /** Printed number kept when the number itself had to be cleared (the same number already exists on another page). */
   printedNumber?: number | null;
+  /** Book jobs (Bulk PDF Sorter): exam session read from the printed heading, master-file pages, answer link, fragment flag. */
+  book?: { session: string | null; exam: string | null; examId: string | null; year: number | null; headingPage: number | null; masterPages: number[]; located: boolean; answerFrom: string | null; answerConflict: boolean; fragment: string | null; mixed?: string | null; explanationLinked: boolean | null; restoredNumber: number | null; original?: Record<string, unknown>; originalOrder?: number; internalId?: string; split?: { number: number | null; removedText: string }; startMissing?: boolean };
   notes?: string[];
   /**
    * Formatting applied to the question text (lib/ai-import/local-parse.ts formatStem): the text exactly as read before it,

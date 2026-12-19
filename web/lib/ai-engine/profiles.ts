@@ -107,6 +107,7 @@ export const FEATURE_PROFILE: Record<AiFeature, TaskProfileKey> = {
   ig_trends: "structured_json",
   ig_competitors: "structured_json",
   ig_image: "image_generation",
+  importer_image_renew: "image_generation",
 };
 
 export function profileFor(feature: AiFeature): TaskProfile {

@@ -13,7 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { cn } from "@/lib/utils";
 import type { ClaudePublicConfig, ClaudeTestResult } from "@/lib/anthropic-config";
 import type { GatewayConfig, ProviderUsage } from "@/lib/ai-gateway";
-import { AI_FEATURES, GATEWAY_PROVIDERS, PROVIDER_LABELS, ROUTE_LIMITS, type AiFeature, type FeatureRoute, type GatewayProvider } from "@/lib/ai-gateway-config";
+import { AI_FEATURES, GATEWAY_PROVIDERS, IMAGE_FEATURE_KEYS, PROVIDER_LABELS, ROUTE_LIMITS, type AiFeature, type FeatureRoute, type GatewayProvider } from "@/lib/ai-gateway-config";
 import { removeClaudeKeyAction, saveClaudeKeyAction, saveClaudeSettingsAction, saveGatewayAction, testClaudeConnectionAction } from "@/app/admin/(dashboard)/ai/providers/actions";
 
 export interface ProviderSummary {
@@ -476,7 +476,7 @@ export function ProvidersView(props: {
             </p>
           ) : null}
           <div className="grid gap-3 lg:grid-cols-2">
-            {AI_FEATURES.filter((f) => f.key !== "ig_image").map((f) => (
+            {AI_FEATURES.filter((f) => !IMAGE_FEATURE_KEYS.includes(f.key)).map((f) => (
               <RouteEditor
                 key={f.key}
                 feature={f}

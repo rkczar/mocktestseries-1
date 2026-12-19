@@ -308,7 +308,7 @@ export function checkOutput(text: string, finishReason: string | null, reasoning
 }
 
 /** One image through the OpenRouter Images API. Returns the raw bytes; the caller re-encodes and stores them. */
-export async function generateImageViaOpenRouter(feature: AiFeature, prompt: string, ctx: EngineContext = {}): Promise<{ bytes: Buffer; model: string }> {
+export async function generateImageViaOpenRouter(feature: AiFeature, prompt: string, ctx: EngineContext = {}, image: { inputReferences?: string[]; aspectRatio?: string } = {}): Promise<{ bytes: Buffer; model: string; costUsd: number | null }> {
   const { apiKey, engine, fx, cfg } = await prepare(feature, "image");
   const def = ENGINE_FEATURE_MAP[feature];
   const plan = await planImage({ feature, cfg, override: ctx.modelOverride ?? null, capUsd: capUsdFor(engine, cfg, "image", fx) });
@@ -322,8 +322,9 @@ export async function generateImageViaOpenRouter(feature: AiFeature, prompt: str
       apiKey,
       model: plan.model.id,
       prompt,
-      aspectRatio: IMAGE_ASPECT,
+      aspectRatio: image.aspectRatio ?? IMAGE_ASPECT,
       resolution: IMAGE_RESOLUTION,
+      inputReferences: image.inputReferences,
       provider: providerPrefs(engine, plan.model.imageUnit === "image" ? { image: plan.model.imageUnitCostUsd ?? undefined } : undefined),
       timeoutMs: Math.max(cfg.timeoutMs, 90_000),
     });
@@ -331,7 +332,7 @@ export async function generateImageViaOpenRouter(feature: AiFeature, prompt: str
     await settleBudget(requestKey, r.costUsd !== null ? usdToInr(r.costUsd, fx.rate) : null);
     await logEngineCall({ feature, requestId, attempt: 1, model: r.model, modelRequested: plan.model.id, kind: "image", routingMode: ctx.modelOverride ? "manual" : cfg.mode === "manual" ? "manual" : "cheapest", ok: true, latencyMs: Date.now() - started, generationId: r.generationId, estUsd: plan.maxUsd, actualUsd: r.costUsd, costStatus, fx, fallbackUsed: false, imageCount: 1, ctx });
     await patchOpenRouterState({ lastSuccessAt: new Date().toISOString() });
-    return { bytes: r.bytes, model: r.model };
+    return { bytes: r.bytes, model: r.model, costUsd: r.costUsd };
   } catch (error) {
     const e = error instanceof OpenRouterError ? error : new OpenRouterError("provider_error", error instanceof Error ? error.message : "request failed");
     // The Images API bills only completed images; a timeout is the one case it may have completed.

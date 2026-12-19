@@ -12,7 +12,9 @@ import { cropFromRender, cropFromScan, storeOriginalFigure, FigureError, MIN_CRO
 import { pageLayout } from "@/lib/ai-import/pdf";
 import { normalizeBox } from "@/lib/ai-import/figure-map";
 import { ensureRender, jobIsBilingual, jobLanguageMode } from "@/lib/ai-import/process";
-import { exists as vaultExists, vaultPath, workDir } from "@/lib/ai-import/vault";
+import { exists as vaultExists, readVault, vaultPath, workDir } from "@/lib/ai-import/vault";
+import { imageCandidates } from "@/lib/ai-engine/router";
+import { generateImageViaOpenRouter } from "@/lib/ai-engine/engine";
 import { isPlaceholder, placeholderRow, type RescanRequest, type RescanView } from "@/lib/ai-import/process";
 import { gapPages } from "@/lib/ai-import/reading-checks";
 import { ocrAvailable } from "@/lib/ai-import/ocr";
@@ -491,6 +493,15 @@ export async function bulkSetTaxonomy(ids: string[], actorId: string, subjectId:
   return { updated, refused: [...new Set(refused)].slice(0, 5), remembered, jobId: jobsOf[0].jobId };
 }
 
+/**
+ * Detaching a figure keeps its row and vault original and records where it came from, its placement and (when known)
+ * what replaced it, so the review page lists it in the image history and can restore it (restoreFigure).
+ */
+function detached(old: { box: Prisma.JsonValue; owner: string; optionLabel: string | null }, questionId: string, status: "DETACHED" | "REPLACED", actorId: string, replacedBy: string | null = null) {
+  const box = (old.box && typeof old.box === "object" && !Array.isArray(old.box) ? old.box : {}) as Record<string, unknown>;
+  return { questionId: null, owner: "UNASSIGNED", optionLabel: null, mappingStatus: status, confirmedById: actorId, box: { ...box, history: { detachedFrom: questionId, owner: old.owner, optionLabel: old.optionLabel, at: new Date().toISOString(), replacedBy } } as Prisma.InputJsonValue };
+}
+
 async function figureHistory(questionId: string, jobId: string, actorId: string, note: string) {
   const [q, figs] = await Promise.all([prisma.aiImportQuestion.findUniqueOrThrow({ where: { id: questionId } }), prisma.aiImportFigure.findMany({ where: { questionId } })]);
   await recordVersion({ questionId, jobId, kind: "ADMIN_EDIT", data: effective(q), figures: snapshotFigures(figs), actorId, note, changes: [{ field: "Figures", before: figs.map((f) => `${f.owner === "OPTION" ? `option ${f.optionLabel}` : f.owner.toLowerCase()} (${f.mappingStatus.toLowerCase()})`).join(", ") || "none", after: note }] });
@@ -508,7 +519,7 @@ export async function setFigure(figureId: string, actorId: string, owner: "STEM"
   if (owner === "REMOVE") {
     await figureHistory(f.questionId, q.jobId, actorId, "A figure was detached (not part of this question)");
     if (f.source === "MISSING" || !f.originalKey) await prisma.aiImportFigure.delete({ where: { id: figureId } });
-    else await prisma.aiImportFigure.update({ where: { id: figureId }, data: { questionId: null, owner: "UNASSIGNED", optionLabel: null, mappingStatus: "DETACHED", confirmedById: actorId } });
+    else await prisma.aiImportFigure.update({ where: { id: figureId }, data: detached(f, f.questionId, "DETACHED", actorId) });
     await adminCheck(f.questionId, "Figure removed", "A figure was detached from this question by an administrator (the original stays in the vault).");
   } else {
     if (owner === "OPTION" && !/^[A-E]$/.test(optionLabel ?? "")) throw new ImportJobError("Choose option A, B, C, D or E.");
@@ -568,9 +579,8 @@ export async function attachUploadedFigure(input: { questionId: string; actorId:
   await prisma.$transaction(async (tx) => {
     if (old) {
       if (old.source === "MISSING" || !old.originalKey) await tx.aiImportFigure.delete({ where: { id: old.id } });
-      else await tx.aiImportFigure.update({ where: { id: old.id }, data: { questionId: null, owner: "UNASSIGNED", optionLabel: null, mappingStatus: "REPLACED", confirmedById: input.actorId } });
     }
-    await tx.aiImportFigure.create({
+    const made = await tx.aiImportFigure.create({
       data: {
         jobId: q.jobId,
         fileId: q.fileId,
@@ -592,6 +602,7 @@ export async function attachUploadedFigure(input: { questionId: string; actorId:
         confirmedById: input.actorId,
       },
     });
+    if (old && old.source !== "MISSING" && old.originalKey) await tx.aiImportFigure.update({ where: { id: old.id }, data: detached(old, q.id, "REPLACED", input.actorId, made.id) });
     await tx.aiImportQuestion.update({ where: { id: q.id }, data: { ...UNAPPROVE, status: AiImportQuestionStatus.EXTRACTED } });
   });
   await adminCheck(q.id, "Image uploaded", `${old ? "Replacement" : "New"} image (${stored.width}×${stored.height}) on ${input.owner === "OPTION" ? `option ${input.optionLabel}` : "the question text"}.`);
@@ -638,9 +649,8 @@ export async function cropFigureFromPage(input: { questionId: string; actorId: s
   await prisma.$transaction(async (tx) => {
     if (old) {
       if (old.source === "MISSING" || !old.originalKey) await tx.aiImportFigure.delete({ where: { id: old.id } });
-      else await tx.aiImportFigure.update({ where: { id: old.id }, data: { questionId: null, owner: "UNASSIGNED", optionLabel: null, mappingStatus: "REPLACED", confirmedById: input.actorId } });
     }
-    await tx.aiImportFigure.create({
+    const made = await tx.aiImportFigure.create({
       data: {
         jobId: q.jobId,
         fileId: q.fileId,
@@ -663,10 +673,118 @@ export async function cropFigureFromPage(input: { questionId: string; actorId: s
         confirmedById: input.actorId,
       },
     });
+    if (old && old.source !== "MISSING" && old.originalKey) await tx.aiImportFigure.update({ where: { id: old.id }, data: detached(old, q.id, "REPLACED", input.actorId, made.id) });
     await tx.aiImportQuestion.update({ where: { id: q.id }, data: { ...UNAPPROVE, status: AiImportQuestionStatus.EXTRACTED } });
   });
   await adminCheck(q.id, old ? "Figure re-cropped" : "Crop added", `${old ? "Corrected" : "New"} crop (${stored.width}×${stored.height}) from page ${input.pageNumber} on ${where}; the earlier image stays in the vault.`);
   await logEvent(q.jobId, old ? "FIGURE_RECROPPED" : "FIGURE_CROP_ADDED", `Q${q.sourceLabel}: ${old ? "figure re-cropped" : "crop added"} from page ${input.pageNumber} (${stored.width}×${stored.height}) on ${where}`, { questionId: q.id, replaced: old?.id ?? null, box: norm.box }, input.actorId);
+}
+
+// ---- Image versions: enhance (no AI), renew (AI, OpenRouter), accept / discard, restore (2026-12-19) ----------------
+
+/**
+ * Fidelity rules sent with every renewal. A generative model may still change small text or clinical detail, so a
+ * renewed image is always a separate, AI-generated candidate: the administrator compares it with the original and
+ * accepts it or not; the original is never overwritten.
+ */
+export const RENEW_PROMPT = [
+  "Recreate the attached medical image as a clean, sharp, high-resolution version of the SAME image.",
+  "Keep every printed word, spelling, number, option label (A, B, C, D), figure label, arrow, pointer, symbol and annotation exactly as in the original, in the same place.",
+  "Keep all anatomical structures, clinical findings, colours, proportions and spatial relationships unchanged.",
+  "Do not add, remove, move, reinterpret or 'improve' any clinical detail. Do not add any text, watermark, border or caption.",
+  "Only remove scan blur, noise and JPEG artifacts.",
+].join(" ");
+
+const ASPECTS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"];
+const nearestAspect = (w: number, h: number) => ASPECTS.reduce((best, a) => { const [x, y] = a.split(":").map(Number); const [bx, by] = best.split(":").map(Number); return Math.abs(Math.log(x / y / (w / h))) < Math.abs(Math.log(bx / by / (w / h))) ? a : best; });
+
+/**
+ * A new version of a question's figure, kept as a CANDIDATE (not attached) next to the original:
+ *   ENHANCE — no AI: 2× Lanczos upscale + light sharpening of the original bytes (no detail is invented);
+ *   AI      — the original sent to an image model through the OpenRouter engine (feature importer_image_renew; the
+ *             administrator may pick an approved model). Marked AI-generated; needs visual comparison and acceptance.
+ */
+export async function renewFigure(input: { figureId: string; actorId: string; mode: "ENHANCE" | "AI"; model: string | null }): Promise<{ candidateId: string }> {
+  const f = await prisma.aiImportFigure.findUnique({ where: { id: input.figureId } });
+  if (!f?.questionId || !f.originalKey) throw new ImportJobError("Choose an image of this question first.", 404);
+  const q = await editable(f.questionId);
+  const original = await readVault(f.originalKey);
+  let png: Buffer;
+  let meta: Record<string, unknown> = { mode: input.mode };
+  if (input.mode === "ENHANCE") {
+    const scale = Math.min(2, 2400 / Math.max(f.width, f.height, 1));
+    png = await sharp(original).resize(Math.round(f.width * scale), Math.round(f.height * scale), { kernel: "lanczos3" }).sharpen({ sigma: 0.8 }).png().toBuffer();
+    meta = { ...meta, method: `Lanczos ×${scale.toFixed(2)} + unsharp mask (no AI; no detail added)` };
+  } else {
+    const ref = await sharp(original).png().toBuffer();
+    // Only a model that takes the original as input may renew it; otherwise it would invent a picture from the prompt (QA P2-2).
+    const usable = (await imageCandidates("importer_image_renew")).filter((c) => c.model.inputModalities.includes("image")).map((c) => c.model.id);
+    const model = input.model ?? usable[0] ?? null;
+    if (!model || !usable.includes(model)) throw new ImportJobError("No approved image model that accepts the original picture as input is available. Use Enhance (no AI) or Upload New Image.");
+    const r = await generateImageViaOpenRouter("importer_image_renew", RENEW_PROMPT, { actorId: input.actorId, modelOverride: model }, { inputReferences: [`data:image/png;base64,${ref.toString("base64")}`], aspectRatio: nearestAspect(f.width, f.height) }).catch((e: unknown) => {
+      throw new ImportJobError(e instanceof Error ? e.message : "The image model gave no result. Nothing was changed.");
+    });
+    png = await sharp(r.bytes).png().toBuffer();
+    meta = { ...meta, model: r.model, costUsd: r.costUsd, prompt: RENEW_PROMPT };
+  }
+  let stored;
+  try {
+    stored = await storeOriginalFigure(png, "png");
+  } catch (e) {
+    throw new ImportJobError(e instanceof FigureError ? e.message : "The new image could not be stored.");
+  }
+  const c = await prisma.aiImportFigure.create({
+    data: {
+      jobId: f.jobId, fileId: f.fileId, pageNumber: f.pageNumber, questionId: null, owner: "UNASSIGNED", optionLabel: null,
+      box: { candidate: { of: f.id, forQuestion: q.id, at: new Date().toISOString(), by: input.actorId, ...meta } } as Prisma.InputJsonValue,
+      source: input.mode === "AI" ? "AI_RENEWED" : "ENHANCED",
+      originalKey: stored.key, originalSha256: stored.sha256, originalMime: stored.mime, width: stored.width, height: stored.height, bytes: stored.bytes,
+      description: f.description, confidence: null, mappingStatus: "CANDIDATE",
+    },
+  });
+  await logEvent(q.jobId, input.mode === "AI" ? "FIGURE_RENEWED" : "FIGURE_ENHANCED", `Q${q.sourceLabel}: ${input.mode === "AI" ? `AI-renewed image made (${String(meta.model)}) — waiting for comparison` : "enhanced image made (no AI) — waiting for comparison"}`, { questionId: q.id, figureId: f.id, candidateId: c.id, ...meta, prompt: undefined }, input.actorId);
+  return { candidateId: c.id };
+}
+
+/** Accept: the candidate takes the original's place (the original is detached and kept). Discard: the candidate is set aside. */
+export async function decideFigureCandidate(candidateId: string, actorId: string, accept: boolean) {
+  const c = await prisma.aiImportFigure.findUnique({ where: { id: candidateId } });
+  const meta = (c?.box as { candidate?: { of?: string; forQuestion?: string } } | null)?.candidate;
+  if (!c || c.mappingStatus !== "CANDIDATE" || !meta?.of || !meta.forQuestion) throw new ImportJobError("This version was already decided.", 404);
+  const q = await editable(meta.forQuestion);
+  if (!accept) {
+    await prisma.aiImportFigure.update({ where: { id: c.id }, data: { mappingStatus: "DISCARDED", confirmedById: actorId } });
+    await logEvent(q.jobId, "FIGURE_VERSION_DISCARDED", `Q${q.sourceLabel}: ${c.source === "AI_RENEWED" ? "AI-renewed" : "enhanced"} image discarded (kept in the vault)`, { questionId: q.id, candidateId: c.id }, actorId);
+    return;
+  }
+  const orig = await prisma.aiImportFigure.findUnique({ where: { id: meta.of } });
+  if (!orig || orig.questionId !== q.id) throw new ImportJobError("The original image is no longer on this question; make a new version from the current one.", 409);
+  await figureHistory(q.id, q.jobId, actorId, `Image replaced by its ${c.source === "AI_RENEWED" ? "AI-renewed" : "enhanced"} version`);
+  await prisma.$transaction(async (tx) => {
+    await tx.aiImportFigure.update({ where: { id: c.id }, data: { questionId: q.id, owner: orig.owner, optionLabel: orig.optionLabel, sharedGroup: orig.sharedGroup, mappingStatus: "OK", confirmedById: actorId, box: { ...((c.box as object) ?? {}), ...(orig.box && typeof orig.box === "object" ? { x: (orig.box as { x?: number }).x, y: (orig.box as { y?: number }).y, w: (orig.box as { w?: number }).w, h: (orig.box as { h?: number }).h } : {}) } as Prisma.InputJsonValue } });
+    await tx.aiImportFigure.update({ where: { id: orig.id }, data: detached(orig, q.id, "REPLACED", actorId, c.id) });
+    await tx.aiImportQuestion.update({ where: { id: q.id }, data: { ...UNAPPROVE, status: AiImportQuestionStatus.EXTRACTED } });
+  });
+  await adminCheck(q.id, c.source === "AI_RENEWED" ? "AI-renewed image accepted" : "Enhanced image accepted", `${c.source === "AI_RENEWED" ? "An AI-generated recreation" : "An enhanced (no AI) version"} replaced the image after visual comparison; the original stays in the image history.`);
+  await logEvent(q.jobId, "FIGURE_VERSION_ACCEPTED", `Q${q.sourceLabel}: ${c.source === "AI_RENEWED" ? "AI-renewed" : "enhanced"} image accepted`, { questionId: q.id, candidateId: c.id, original: orig.id }, actorId);
+}
+
+/** Undo: an earlier image of the question goes back in place; the image that replaced it (if still there) is detached and kept. */
+export async function restoreFigure(figureId: string, actorId: string) {
+  const f = await prisma.aiImportFigure.findUnique({ where: { id: figureId } });
+  const h = (f?.box as { history?: { detachedFrom?: string; owner?: string; optionLabel?: string | null; replacedBy?: string | null } } | null)?.history;
+  if (!f || f.questionId || !h?.detachedFrom || !f.originalKey) throw new ImportJobError("This image cannot be restored.", 404);
+  const q = await editable(h.detachedFrom);
+  const current = h.replacedBy ? await prisma.aiImportFigure.findUnique({ where: { id: h.replacedBy } }) : null;
+  await figureHistory(q.id, q.jobId, actorId, "An earlier image was restored");
+  await prisma.$transaction(async (tx) => {
+    if (current?.questionId === q.id) await tx.aiImportFigure.update({ where: { id: current.id }, data: detached(current, q.id, "REPLACED", actorId, f.id) });
+    const owner = h.owner === "OPTION" || h.owner === "EXPLANATION" ? h.owner : "STEM";
+    await tx.aiImportFigure.update({ where: { id: f.id }, data: { questionId: q.id, owner, optionLabel: owner === "OPTION" ? (h.optionLabel ?? null) : null, mappingStatus: "OK", confirmedById: actorId } });
+    await tx.aiImportQuestion.update({ where: { id: q.id }, data: { ...UNAPPROVE, status: AiImportQuestionStatus.EXTRACTED } });
+  });
+  await adminCheck(q.id, "Image restored", "An earlier image of this question was put back; the image it replaces stays in the history.");
+  await logEvent(q.jobId, "FIGURE_RESTORED", `Q${q.sourceLabel}: earlier image restored`, { questionId: q.id, figureId: f.id, replaced: current?.id ?? null }, actorId);
 }
 
 export async function allowDuplicate(id: string, actorId: string, allow: boolean) {

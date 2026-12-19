@@ -37,6 +37,9 @@ import {
   revalidateQuestions,
   setAnswer,
   setFigure,
+  renewFigure,
+  decideFigureCandidate,
+  restoreFigure,
   setTaxonomy,
   bulkSetTaxonomy,
   type QuestionEdit,
@@ -459,6 +462,38 @@ export async function setFigureAction(figureId: string, owner: "STEM" | "OPTION"
     const f = await prisma.aiImportFigure.findUnique({ where: { id: figureId }, select: { questionId: true, jobId: true } });
     await setFigure(figureId, actorId, owner, optionLabel);
     if (f?.questionId) await revalidateQuestions(f.jobId, [f.questionId]);
+    return null;
+  });
+}
+
+/** A new version of a figure: ENHANCE (no AI) or AI renewal (OpenRouter, optional approved model). Kept as a candidate. */
+export async function renewFigureAction(figureId: string, mode: "ENHANCE" | "AI", model: string | null): Promise<ImporterResult<{ candidateId: string }>> {
+  return run(await requireUse(), async (actorId) => {
+    if (typeof figureId !== "string" || (mode !== "ENHANCE" && mode !== "AI") || (model !== null && typeof model !== "string")) throw new ImportJobError("Choose an image and how to renew it.");
+    return renewFigure({ figureId, actorId, mode, model: model || null });
+  });
+}
+
+/** Accept or discard a renewed / enhanced candidate image. */
+export async function decideFigureCandidateAction(candidateId: string, accept: boolean): Promise<ImporterResult<null>> {
+  return run(await requireUse(), async (actorId) => {
+    if (typeof candidateId !== "string" || typeof accept !== "boolean") throw new ImportJobError("Choose a version.");
+    const c = await prisma.aiImportFigure.findUnique({ where: { id: candidateId }, select: { jobId: true, box: true } });
+    await decideFigureCandidate(candidateId, actorId, accept);
+    const qid = (c?.box as { candidate?: { forQuestion?: string } } | null)?.candidate?.forQuestion;
+    if (c && qid && accept) await revalidateQuestions(c.jobId, [qid]);
+    return null;
+  });
+}
+
+/** Put an earlier image of a question back (undo a replacement / removal). */
+export async function restoreFigureAction(figureId: string): Promise<ImporterResult<null>> {
+  return run(await requireUse(), async (actorId) => {
+    if (typeof figureId !== "string") throw new ImportJobError("Choose an image.");
+    const f = await prisma.aiImportFigure.findUnique({ where: { id: figureId }, select: { jobId: true, box: true } });
+    await restoreFigure(figureId, actorId);
+    const qid = (f?.box as { history?: { detachedFrom?: string } } | null)?.history?.detachedFrom;
+    if (f && qid) await revalidateQuestions(f.jobId, [qid]);
     return null;
   });
 }

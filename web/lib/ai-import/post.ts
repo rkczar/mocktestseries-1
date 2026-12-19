@@ -686,6 +686,19 @@ export async function runPostProcessing(ctx: StepContext, only?: Set<string>): P
       }
     }
     if (lowConf) add("EXTRACTION_UNCERTAIN", e.notes?.join(" ").slice(0, 300) || `Extraction confidence ${Math.round(conf * 100)}%.`);
+    // Book jobs (Bulk PDF Sorter): findings of the book structure pass (lib/ai-import/book.ts).
+    if (e.book) {
+      if (e.book.fragment) add("BOOK_NOT_A_QUESTION", e.book.fragment);
+      else {
+        if (e.book.mixed) add("BOOK_MIXED_ITEM", `${e.book.mixed}${e.book.split ? ` Done automatically: the text before "Q${e.book.split.number ?? "?"}." was removed (kept as the original text) — confirm the split.` : ""}`);
+        else if (e.book.split) add("BOOK_TEXT_SPLIT", `Text in front of the printed "Q${e.book.split.number ?? "?"}." was removed ("${e.book.split.removedText.slice(0, 80)}") and kept as the original text — confirm it is not part of the question.`);
+        if (e.book.startMissing) add("BOOK_START_MISSING", "The first words and the number of this question are not on the page (the scan is cut off at the top). Type the start from another copy of the paper, or leave it out of the import.");
+        if (e.number == null) add("BOOK_UNNUMBERED", `No printed question number was read. It is kept in its place on master PDF page ${e.book.masterPages.join(", ")}${e.book.session ? ` (${e.book.session})` : ""} — check it against the page.`);
+        if (!e.book.session) add("BOOK_SESSION_UNKNOWN", "No exam session heading (e.g. “INICET NOV 2025”) was found before this question — set the exam and year by hand.");
+        if (e.book.answerConflict) add("BOOK_ANSWER_CONFLICT", `${e.book.answerFrom ?? "The book's answer line differs"} — compare with the original page.`);
+        if (e.book.explanationLinked === false) add("BOOK_EXPLANATION_MISPLACED", "The explanation text was found under a different question on the page — check it before use.");
+      }
+    }
     // Independent verification evidence (Agent B), kept on the original extraction.
     const ver = (q.data as unknown as ExtractedQuestion).verification;
     if (ver) {
@@ -705,7 +718,8 @@ export async function runPostProcessing(ctx: StepContext, only?: Set<string>): P
     if (optProblems.length) addMore("EXTRACTION_UNCERTAIN", optProblems.join(" "));
     checks.push({ stage: 1, name: "Question segmentation", passed: !optProblems.length && !placeholder && !issues.has("NUMBER_CONFLICT") && !issues.has("QUESTION_TEXT_SUSPECT"), severity: issues.has("NUMBER_CONFLICT") || issues.has("QUESTION_TEXT_SUSPECT") ? "ERROR" : optProblems.length ? "WARNING" : "INFO", method: "DETERMINISTIC", detail: [issues.get("NUMBER_CONFLICT"), issues.get("QUESTION_TEXT_SUSPECT"), ...optProblems].filter(Boolean).join(" ") || `Question number, text and ${e.options.length} option(s) are consistent.` });
     // Figures
-    const figs = q.figures;
+    // An explanation picture (book solution) is not the question's own image.
+    const figs = q.figures.filter((f) => f.owner !== "EXPLANATION");
     const missingFig = figs.filter((f) => f.mappingStatus === "MISSING");
     const uncertainFig = figs.filter((f) => f.mappingStatus === "UNCERTAIN" && !f.confirmedById);
     if (missingFig.length) add("IMAGE_MISSING", `${missingFig.length} figure(s) could not be extracted.`);

@@ -28,6 +28,7 @@ import { planOf } from "@/lib/ai-import/select";
 import { ocrAvailable } from "@/lib/ai-import/ocr";
 import { OCR_RESCAN_BILINGUAL, OCR_RESCAN_HINDI, OCR_RESCAN_MISSING } from "@/lib/ai-import/review";
 import { formatIst } from "@/lib/ist-time";
+import { imageCandidates } from "@/lib/ai-engine/router";
 import type { ExtractedQuestion } from "@/lib/ai-import/types";
 import { fingerprintOf } from "@/lib/ai-import/paper-verify";
 import { V1_DISPLAY, v2Display, verifyState } from "@/lib/ai-import/verify-core";
@@ -54,12 +55,27 @@ function figureBox(v: unknown): { x: number; y: number; w: number; h: number } |
   return b && [b.x, b.y, b.w, b.h].every((n) => typeof n === "number") ? { x: b.x as number, y: b.y as number, w: b.w as number, h: b.h as number } : null;
 }
 
+/** Book jobs: neighbours are named by printed number + session, not the internal section/label id. */
+function bookNavLabel<T extends { sourceLabel: string; data: unknown } | null>(r: T): T {
+  const d = r?.data as { number?: number | null; book?: { session: string | null } } | undefined;
+  return r && d?.book ? { ...r, sourceLabel: `${d.number ?? "?"} · ${d.book.session ?? "session?"}` } : r;
+}
+
 export default async function ImportQuestionPage({ params }: { params: Promise<{ id: string }> }) {
   if (!(await hasPermission(PERMISSIONS.AI_IMPORTER_VIEW))) return <RestrictedCard title="Review Question" />;
   const { id } = await params;
   const q = await prisma.aiImportQuestion.findUnique({ where: { id }, include: { figures: { orderBy: { createdAt: "asc" } }, checks: { orderBy: [{ stage: "asc" }, { createdAt: "asc" }] }, job: true } });
   if (!q) notFound();
   const figurePages = [...new Set(q.figures.map((f) => f.pageNumber))];
+  // Image versions of this question: renewed / enhanced candidates and earlier images (detached, replaced) — never deleted.
+  const [figureVersionRows, renewModels] = await Promise.all([
+    prisma.aiImportFigure.findMany({ where: { jobId: q.jobId, questionId: null, OR: [{ box: { path: ["candidate", "forQuestion"], equals: q.id } }, { box: { path: ["history", "detachedFrom"], equals: q.id } }] }, orderBy: { createdAt: "desc" }, take: 40 }),
+    imageCandidates("importer_image_renew").then((c) => c.filter((x) => x.model.inputModalities.includes("image")).map((x) => ({ id: x.model.id, label: `${x.model.name || x.model.id} (≤ $${x.maxUsd.toFixed(3)})` }))).catch(() => []),
+  ]);
+  const figureVersions = figureVersionRows.map((f) => {
+    const b = (f.box ?? {}) as { candidate?: { of?: string; at?: string; model?: string; method?: string }; history?: { at?: string; replacedBy?: string | null } };
+    return { id: f.id, status: f.mappingStatus, source: f.source, of: b.candidate?.of ?? null, at: b.candidate?.at ?? b.history?.at ?? f.createdAt.toISOString(), model: b.candidate?.model ?? null, method: b.candidate?.method ?? null, width: f.width, height: f.height };
+  });
   const [canUse, settings, taxonomy, pages, keyEntries, mapping, versions] = await Promise.all([
     hasPermission(PERMISSIONS.AI_IMPORTER_USE),
     getImporterSettings(),
@@ -72,8 +88,8 @@ export default async function ImportQuestionPage({ params }: { params: Promise<{
   // Previous / next question of the same import, in paper order (orderIndex, then id for ties).
   const sameJob = { jobId: q.jobId, id: { not: q.id } };
   const [prevQ, nextQ] = await Promise.all([
-    prisma.aiImportQuestion.findFirst({ where: { ...sameJob, OR: [{ orderIndex: { lt: q.orderIndex } }, { orderIndex: q.orderIndex, id: { lt: q.id } }] }, orderBy: [{ orderIndex: "desc" }, { id: "desc" }], select: { id: true, sourceLabel: true } }),
-    prisma.aiImportQuestion.findFirst({ where: { ...sameJob, OR: [{ orderIndex: { gt: q.orderIndex } }, { orderIndex: q.orderIndex, id: { gt: q.id } }] }, orderBy: [{ orderIndex: "asc" }, { id: "asc" }], select: { id: true, sourceLabel: true } }),
+    prisma.aiImportQuestion.findFirst({ where: { ...sameJob, OR: [{ orderIndex: { lt: q.orderIndex } }, { orderIndex: q.orderIndex, id: { lt: q.id } }] }, orderBy: [{ orderIndex: "desc" }, { id: "desc" }], select: { id: true, sourceLabel: true, data: true } }).then(bookNavLabel),
+    prisma.aiImportQuestion.findFirst({ where: { ...sameJob, OR: [{ orderIndex: { gt: q.orderIndex } }, { orderIndex: q.orderIndex, id: { gt: q.id } }] }, orderBy: [{ orderIndex: "asc" }, { id: "asc" }], select: { id: true, sourceLabel: true, data: true } }).then(bookNavLabel),
   ]);
   const nav = { prev: prevQ, next: nextQ };
   const file = await prisma.aiImportFile.findUnique({ where: { id: q.fileId }, select: { originalName: true, detected: true, status: true, storageKey: true, pageCount: true } });
@@ -228,8 +244,9 @@ export default async function ImportQuestionPage({ params }: { params: Promise<{
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold text-[var(--color-foreground)]">
-            {e.section ? `${e.section} · ` : ""}Question {q.sourceLabel}
+            {e.book ? `${e.number != null ? `Question ${e.number}` : "Unnumbered question"} · ${e.book.session ?? "Session not found"} · PDF p.${e.book.masterPages.join(", ")}` : `${e.section ? `${e.section} · ` : ""}Question ${q.sourceLabel}`}
           </h1>
+          {e.book && <p className="text-xs text-[var(--color-muted-foreground)]">Internal id (technical): {e.book.internalId ?? `${e.section ?? ""}#${q.sourceLabel}`}{e.book.originalOrder != null ? ` · extraction order ${e.book.originalOrder + 1}` : ""}</p>}
           <p className="text-sm text-[var(--color-muted-foreground)]">
             <Link className="underline" href={`/admin/ai-importer/jobs/${q.jobId}`}>
               {q.job.title}
@@ -397,7 +414,9 @@ export default async function ImportQuestionPage({ params }: { params: Promise<{
             approved: !!q.approvedById,
             approvedBy: q.approvedById ? actors.get(q.approvedById) ?? "an administrator" : null,
             approvalOutdated: q.approvedById ? approvalOutdatedBy(q.approvedAt, vsNow) : null,
-            figures: q.figures.map((f) => ({ id: f.id, owner: f.owner, optionLabel: f.optionLabel, mappingStatus: f.mappingStatus, source: f.source, confirmed: !!f.confirmedById, page: f.pageNumber, pageId: hasPageImages ? pageIdOf.get(f.pageNumber) ?? null : null, width: f.width, height: f.height, description: f.description, box: figureBox(f.box), reason: (f.box as { reason?: string } | null)?.reason ?? null, confidence: f.confidence })),
+            figures: q.figures.map((f) => ({ id: f.id, owner: f.owner, optionLabel: f.optionLabel, mappingStatus: f.mappingStatus, source: f.source, confirmed: !!f.confirmedById, page: f.pageNumber, pageId: hasPageImages ? pageIdOf.get(f.pageNumber) ?? null : null, width: f.width, height: f.height, description: f.description, box: figureBox(f.box), reason: (f.box as { reason?: string; book?: { reason?: string } } | null)?.book?.reason ?? (f.box as { reason?: string } | null)?.reason ?? null, confidence: f.confidence })),
+            figureVersions,
+            renewModels,
             pageImages: hasPageImages ? (e.pages?.length ? e.pages : q.pages).filter((n) => pageIdOf.has(n)).map((n) => ({ page: n, pageId: pageIdOf.get(n)! })) : [],
             rescanAllowed: { ok: !rescanBlocked, reason: rescanBlocked },
             ocrRescanAllowed: { ok: !ocrRescanBlocked, reason: ocrRescanBlocked },

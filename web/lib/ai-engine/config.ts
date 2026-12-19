@@ -55,6 +55,7 @@ export const ENGINE_FEATURES: EngineFeatureDef[] = [
   { key: "ig_trap", label: "Instagram Examiner Traps", group: "Instagram", kind: "text", trigger: "admin", medical: true, callsPerAction: 2, defaultMaxOutputTokens: 1900, typicalInputTokens: 700, inUse: true },
   { key: "ig_diagram", label: "Instagram Diagram Planning", group: "Instagram", kind: "text", trigger: "admin", medical: true, callsPerAction: 1, defaultMaxOutputTokens: 1800, typicalInputTokens: 650, inUse: true },
   { key: "ig_image", label: "Instagram Medical Images", group: "Instagram", kind: "image", trigger: "admin", medical: true, callsPerAction: 1, defaultMaxOutputTokens: 0, typicalInputTokens: 0, inUse: true },
+  { key: "importer_image_renew", label: "AI Importer: Renew Question Image", group: "Admin AI", kind: "image", trigger: "admin", medical: true, callsPerAction: 1, defaultMaxOutputTokens: 0, typicalInputTokens: 0, inUse: true },
   { key: "ig_trends", label: "Instagram Trends", group: "Instagram", kind: "text", trigger: "admin", medical: false, callsPerAction: 1, defaultMaxOutputTokens: 2000, typicalInputTokens: 1500, inUse: true },
   { key: "ig_competitors", label: "Instagram Competitor Analysis", group: "Instagram", kind: "text", trigger: "admin", medical: false, callsPerAction: 1, defaultMaxOutputTokens: 2000, typicalInputTokens: 1500, inUse: true },
   { key: "ig_hashtags", label: "Instagram Hashtags (reserved)", group: "Instagram", kind: "text", trigger: "admin", medical: false, callsPerAction: 1, defaultMaxOutputTokens: 1000, typicalInputTokens: 500, inUse: false },

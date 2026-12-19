@@ -16,6 +16,8 @@ const BINARIES = {
   pdftoppm: "/usr/bin/pdftoppm",
   pdftohtml: "/usr/bin/pdftohtml",
   pdfimages: "/usr/bin/pdfimages",
+  pdfseparate: "/usr/bin/pdfseparate",
+  pdfunite: "/usr/bin/pdfunite",
   tesseract: "/usr/bin/tesseract",
   // Local OCR (ops/ocr/rapidocr_page.py) runs in its own Python environment: AI_IMPORT_OCR_PYTHON, absolute path only.
   ocr: "/opt/mts-ocr/venv/bin/python",

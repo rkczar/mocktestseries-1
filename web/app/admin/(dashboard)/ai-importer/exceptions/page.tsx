@@ -139,6 +139,7 @@ export default async function ExceptionsPage({ searchParams }: { searchParams: P
       number: e.number ?? null,
       label: r.sourceLabel,
       section: e.section,
+      book: e.book ? { session: e.book.session, pages: e.book.masterPages, internalId: e.book.internalId ?? `${e.section ?? ""}#${r.sourceLabel}` } : null,
       stem: e.stem.slice(0, 220),
       status: r.status,
       answerStatus: r.answerStatus,

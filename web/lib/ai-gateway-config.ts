@@ -27,11 +27,14 @@ export const AI_FEATURES = [
   { key: "ig_trends", label: "Trend Analysis", group: "Instagram" },
   { key: "ig_competitors", label: "Competitor Content Analysis", group: "Instagram" },
   { key: "ig_image", label: "Medical Image Generation", group: "Instagram" },
+  { key: "importer_image_renew", label: "Question Image Renew (AI Importer)", group: "Admin AI" },
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number]["key"];
 export const AI_FEATURE_KEYS = AI_FEATURES.map((f) => f.key) as AiFeature[];
 /** Image generation is not a text route: the legacy route for it is the Gemini image model (lib/instagram/medical-image.ts). */
-export const TEXT_FEATURE_KEYS = AI_FEATURE_KEYS.filter((f) => f !== "ig_image");
+/** Image features (OpenRouter Images API), never text routes. */
+export const IMAGE_FEATURE_KEYS: readonly AiFeature[] = ["ig_image", "importer_image_renew"];
+export const TEXT_FEATURE_KEYS = AI_FEATURE_KEYS.filter((f) => !IMAGE_FEATURE_KEYS.includes(f));
 /**
  * Admin-triggered features fall back to the student feature's legacy route when
  * they have no route of their own, so splitting them out changes nothing.

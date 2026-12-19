@@ -1,0 +1,196 @@
+{
+ "vaultDocumentId": "cmxuipllv0000kekzsnxh4hkv",
+ "sha256": "5684378cf8c0a2b0d135d6fc498a0be2ba79bac07de57f1d1f370bc0bbb68ca9",
+ "pages": 1043,
+ "subjects": [
+  {
+   "chapter": 1,
+   "subject": "Dermatology",
+   "pdfStart": 3,
+   "pdfEnd": 30,
+   "textLayer": false
+  },
+  {
+   "chapter": 2,
+   "subject": "Psychiatry",
+   "pdfStart": 31,
+   "pdfEnd": 49,
+   "textLayer": false
+  },
+  {
+   "chapter": 3,
+   "subject": "ENT",
+   "pdfStart": 50,
+   "pdfEnd": 88,
+   "textLayer": false
+  },
+  {
+   "chapter": 4,
+   "subject": "Ophthalmology",
+   "pdfStart": 89,
+   "pdfEnd": 129,
+   "textLayer": false
+  },
+  {
+   "chapter": 5,
+   "subject": "Radiology",
+   "pdfStart": 130,
+   "pdfEnd": 163,
+   "textLayer": false
+  },
+  {
+   "chapter": 6,
+   "subject": "Forensic Medicine & Toxicology",
+   "pdfStart": 164,
+   "pdfEnd": 201,
+   "textLayer": false
+  },
+  {
+   "chapter": 7,
+   "subject": "Orthopedics",
+   "pdfStart": 202,
+   "pdfEnd": 249,
+   "textLayer": false
+  },
+  {
+   "chapter": 8,
+   "subject": "Anesthesia",
+   "pdfStart": 250,
+   "pdfEnd": 261,
+   "textLayer": false
+  },
+  {
+   "chapter": 9,
+   "subject": "Biochemistry",
+   "pdfStart": 262,
+   "pdfEnd": 310,
+   "textLayer": false
+  },
+  {
+   "chapter": 10,
+   "subject": "Pediatrics",
+   "pdfStart": 311,
+   "pdfEnd": 344,
+   "textLayer": false
+  },
+  {
+   "chapter": 11,
+   "subject": "Microbiology",
+   "pdfStart": 345,
+   "pdfEnd": 416,
+   "textLayer": true
+  },
+  {
+   "chapter": 12,
+   "subject": "Anatomy",
+   "pdfStart": 417,
+   "pdfEnd": 463,
+   "textLayer": true
+  },
+  {
+   "chapter": 13,
+   "subject": "PSM",
+   "pdfStart": 464,
+   "pdfEnd": 525,
+   "textLayer": true
+  },
+  {
+   "chapter": 14,
+   "subject": "Obstetrics & Gynecology",
+   "pdfStart": 526,
+   "pdfEnd": 630,
+   "textLayer": true
+  },
+  {
+   "chapter": 15,
+   "subject": "Surgery",
+   "pdfStart": 631,
+   "pdfEnd": 724,
+   "textLayer": true
+  },
+  {
+   "chapter": 16,
+   "subject": "Integrated CVS",
+   "pdfStart": 725,
+   "pdfEnd": 775,
+   "textLayer": false
+  },
+  {
+   "chapter": 17,
+   "subject": "Integrated Hematology",
+   "pdfStart": 776,
+   "pdfEnd": 818,
+   "textLayer": false
+  },
+  {
+   "chapter": 18,
+   "subject": "Integrated Neurology",
+   "pdfStart": 819,
+   "pdfEnd": 856,
+   "textLayer": false
+  },
+  {
+   "chapter": 19,
+   "subject": "Integrated Endocrine",
+   "pdfStart": 857,
+   "pdfEnd": 887,
+   "textLayer": false
+  },
+  {
+   "chapter": 20,
+   "subject": "Integrated GI & Hepato-Biliary",
+   "pdfStart": 888,
+   "pdfEnd": 909,
+   "textLayer": false
+  },
+  {
+   "chapter": 21,
+   "subject": "Integrated Respiratory System",
+   "pdfStart": 910,
+   "pdfEnd": 945,
+   "textLayer": false
+  },
+  {
+   "chapter": 22,
+   "subject": "Integrated Rheumatology",
+   "pdfStart": 946,
+   "pdfEnd": 957,
+   "textLayer": false
+  },
+  {
+   "chapter": 23,
+   "subject": "Integrated Renal System",
+   "pdfStart": 958,
+   "pdfEnd": 981,
+   "textLayer": false
+  },
+  {
+   "chapter": 24,
+   "subject": "General Pharmacology",
+   "pdfStart": 982,
+   "pdfEnd": 997,
+   "textLayer": false
+  },
+  {
+   "chapter": 25,
+   "subject": "General Physiology",
+   "pdfStart": 998,
+   "pdfEnd": 1013,
+   "textLayer": false
+  },
+  {
+   "chapter": 26,
+   "subject": "General Pathology",
+   "pdfStart": 1014,
+   "pdfEnd": 1033,
+   "textLayer": false
+  },
+  {
+   "chapter": 27,
+   "subject": "Immunology",
+   "pdfStart": 1034,
+   "pdfEnd": 1043,
+   "textLayer": false
+  }
+ ]
+}

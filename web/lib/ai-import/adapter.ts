@@ -81,6 +81,10 @@ export function importBlocker(q: AiImportQuestion & { figures: AiImportFigure[] 
   // A question the official key DELETED (withdrawn / bonus) is kept in the import as a historical record only: never
   // imported, so it can never reach a test or practice — whatever answer an administrator might set (2026-11-11).
   if (q.answerStatus === AiImportAnswerStatus.WITHDRAWN) return "deleted in the official answer key (kept for the record, never imported)";
+  // Book jobs (Bulk PDF Sorter): every question has its own exam, session and year (data.book), but a Question Bank
+  // import run carries ONE exam and year for the whole job. Until import runs per exam session, book questions are
+  // never imported (QA 2026-12-19 P1: an INI-CET question would be stored under the job's exam with no year).
+  if ((q.data as { book?: unknown } | null)?.book) return "book question — Question Bank import per exam session is not enabled yet (each question keeps its own exam, session and year)";
   // Subject / topic still under academic review (ambiguous or unmapped): never imported, so never published, until an
   // academic decision clears the status (lib/ai-import/review.ts setAcademicReview).
   // The refusal says how to clear it: choosing a subject / topic alone does not (2026-11-11: 68 refusals on 29 FSO questions).
@@ -207,7 +211,8 @@ export function studentContent(q: Pick<AiImportQuestion, "questionType">, e: Ext
   // The original crop of a table that the question holds as a real table is review evidence only (not shown twice).
   const tableText = /^\s*\|.*\|\s*\n\s*\|?\s*:?-{3,}/m.test(e.stem);
   const usable = figures.filter((f) => f.mappingStatus !== "MISSING" && f.originalKey && !(tableText && f.description?.startsWith(TABLE_CROP)));
-  const stemImages: StudentFigure[] = usable.filter((f) => f.owner !== "OPTION").map((f, i) => ({ figure: f, alt: alt(f, i) }));
+  // EXPLANATION = a picture of the book's solution (lib/ai-import/book.ts): review evidence, never shown with the question.
+  const stemImages: StudentFigure[] = usable.filter((f) => f.owner !== "OPTION" && f.owner !== "EXPLANATION").map((f, i) => ({ figure: f, alt: alt(f, i) }));
   // Owner decision 2026-11-11: an option that is a cropped structure image shows the ORIGINAL image; the AI's formula
   // transcription is not chemically verified, so it becomes the image's alt text (screen readers), never the content.
   const imageOnly = new Set<string>();

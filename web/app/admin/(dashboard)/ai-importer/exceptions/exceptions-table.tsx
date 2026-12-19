@@ -19,6 +19,8 @@ export interface ExceptionRow {
   number: number | null;
   label: string;
   section: string;
+  /** Book jobs: printed session + master PDF pages; the internal section/label id is technical only. */
+  book: { session: string | null; pages: number[]; internalId: string } | null;
   stem: string;
   status: string;
   answerStatus: string;
@@ -328,9 +330,16 @@ export function ExceptionsTable({ rows, canUse, canPublish, jobId, taxonomy = []
                 </td>
               )}
               <td className="py-1.5 pr-2 whitespace-nowrap">
-                <Link className="underline" href={`/admin/ai-importer/questions/${r.id}`}>
-                  {r.section ? `${r.section} ` : ""}Q{r.label}
-                </Link>
+                {r.book ? (
+                  <Link className="underline" href={`/admin/ai-importer/questions/${r.id}`} title={`Internal id: ${r.book.internalId}`}>
+                    {r.number != null ? `Q${r.number}` : "Unnumbered"}
+                    <span className="block text-xs text-[var(--color-muted-foreground)] no-underline">{r.book.session ?? "Session not found"} · PDF p.{r.book.pages.join(", ")}</span>
+                  </Link>
+                ) : (
+                  <Link className="underline" href={`/admin/ai-importer/questions/${r.id}`}>
+                    {r.section ? `${r.section} ` : ""}Q{r.label}
+                  </Link>
+                )}
               </td>
               <td className="max-w-md py-1.5 pr-2">
                 <details>
