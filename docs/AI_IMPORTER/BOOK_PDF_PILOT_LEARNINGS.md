@@ -102,9 +102,12 @@ Manifest: `docs/AI_IMPORTER/book-manifest-corebtr-pyqs.json` (27 subjects, page 
 
 ## 8. Known limits
 
-- **Book questions cannot be imported into the Question Bank yet** (import and Force to Publish both refuse). A Question
-  Bank import run carries one exam and year, but each book question has its own (`data.book.examId / year`).
-  Import per exam session must be built and approved before any book question is imported.
+- **Question Bank import of book questions is per printed session**: approved questions are grouped by exam + year +
+  session and each group is its own import run, so every question keeps its own exam and year; the session label
+  ("INI-CET Nov 2024") is stored as the question's paper code. Book questions always go in as **drafts** (publishing
+  is a later Question Bank decision); a question with no session found is not imported; Force to Publish refuses them.
+- Answers printed in the book are not an official key: an administrator confirms each answer before approval
+  (owner decision 2026-11-05, unchanged).
 
 - Questions whose start is cut off in the scan (master p. 27: two questions) cannot be recovered from this PDF; one of
   them was not extracted at all and is reported by its answer line. Type them from another copy or leave them out.

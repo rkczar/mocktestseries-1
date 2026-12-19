@@ -205,7 +205,7 @@ export async function forceImportQuestion(input: {
     );
   // Book questions carry their own exam / session / year; a forced import would store them under the job's exam (QA P1).
   if ((q.data as { book?: unknown } | null)?.book)
-    throw new ImportJobError("Book questions cannot be forced into the Question Bank yet: import per exam session is not enabled (each question keeps its own exam, session and year).", 409);
+    throw new ImportJobError("Book questions are not forced into the Question Bank: approve them and use Import Approved Questions as Draft (each goes in under its own exam session and year).", 409);
   if (kind === "WITHDRAWN" && q.answerStatus !== AiImportAnswerStatus.WITHDRAWN)
     throw new ImportJobError(
       "Add as WITHDRAWN is only for a question the official answer key withdrew. Use FORCE TO PUBLISH for any other question.",

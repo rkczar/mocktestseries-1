@@ -76,15 +76,17 @@ export function answerVerified(q: Pick<AiImportQuestion, "answerStatus" | "answe
  * Why a question cannot be imported now (null = importable). Only questions an administrator approved
  * enter the Question Bank; `ignoreApproval` answers "would it be importable once approved?".
  */
+const bookOf = (q: Pick<AiImportQuestion, "data">) => (q.data as { book?: { examId?: string | null; year?: number | null; session?: string | null } } | null)?.book ?? null;
+
 export function importBlocker(q: AiImportQuestion & { figures: AiImportFigure[] }, settings: ImporterSettings, opts: { ignoreApproval?: boolean } = {}): string | null {
   if (q.questionId) return "already imported";
   // A question the official key DELETED (withdrawn / bonus) is kept in the import as a historical record only: never
   // imported, so it can never reach a test or practice — whatever answer an administrator might set (2026-11-11).
   if (q.answerStatus === AiImportAnswerStatus.WITHDRAWN) return "deleted in the official answer key (kept for the record, never imported)";
-  // Book jobs (Bulk PDF Sorter): every question has its own exam, session and year (data.book), but a Question Bank
-  // import run carries ONE exam and year for the whole job. Until import runs per exam session, book questions are
-  // never imported (QA 2026-12-19 P1: an INI-CET question would be stored under the job's exam with no year).
-  if ((q.data as { book?: unknown } | null)?.book) return "book question — Question Bank import per exam session is not enabled yet (each question keeps its own exam, session and year)";
+  // Book jobs (Bulk PDF Sorter): each question is imported under its own exam and year (runImport batches them per
+  // session); one whose session heading was not found is held until a person sets it (QA 2026-12-19 P1).
+  const book = bookOf(q);
+  if (book && !book.examId) return "book question with no exam session — the session heading was not found; it is not imported";
   // Subject / topic still under academic review (ambiguous or unmapped): never imported, so never published, until an
   // academic decision clears the status (lib/ai-import/review.ts setAcademicReview).
   // The refusal says how to clear it: choosing a subject / topic alone does not (2026-11-11: 68 refusals on 29 FSO questions).
@@ -160,6 +162,8 @@ export function matchListProblem(listI: { key?: unknown; text?: unknown }[], lis
 
 /** Why an IMPORTED question may not be published by the importer (null = eligible). */
 export function publishBlocker(q: AiImportQuestion & { figures: AiImportFigure[] }, settings: ImporterSettings): string | null {
+  // Book questions go into the Question Bank as drafts only; publishing is a later Question Bank decision (owner 2026-12-19).
+  if (bookOf(q)) return "book question — kept as a draft; publish it from the Question Bank after checking";
   const flags = q.issueCodes.filter((c) => ISSUE_DEFS[c]?.publishBlocking && !(q.allowDuplicate && c.startsWith("DUPLICATE")));
   if (flags.length) return flags.map(issueLabel).join(", ");
   if (!answerVerified(q)) return "answer not verified (official key or an administrator's confirmation needed)";
@@ -332,9 +336,10 @@ async function buildPackage(job: AiImportJob, rows: (AiImportQuestion & { figure
         // The Question Bank holds one number per paper: a section whose numbering restarts (S2, S3 …) keeps its
         // original number in the importer's source reference instead of colliding with section 1 — but a number used only
         // once in the whole paper (a section the reader invented, CMS 2011 P-I Q98–120) is the question's real number.
-        ...(e.number !== null && (!e.section || numberUse.get(e.number) === 1) ? { questionNumber: e.number } : {}),
+        ...(e.number !== null && (e.book || !e.section || numberUse.get(e.number) === 1) ? { questionNumber: e.number } : {}), // book: numbered per session batch
         ...(job.year ? { year: job.year } : {}),
-        ...(paperCode ? { paperCode } : {}),
+        // Book: the printed session ("INI-CET Nov 2024") keeps May and Nov of one year apart in the Question Bank.
+        ...(paperCode || e.book?.session ? { paperCode: paperCode ?? e.book!.session! } : {}),
         subject: names.subjects.get(q.subjectId!)!,
         ...(q.topicId && names.topics.get(q.topicId) ? { topic: names.topics.get(q.topicId) } : {}),
         ...(q.topicId && q.subTopicId && names.subTopics.get(q.subTopicId) ? { subtopic: names.subTopics.get(q.subTopicId) } : {}),
@@ -647,7 +652,20 @@ export async function runImport(job: AiImportJob, plan: ImportPlan, settings: Im
   }
   const notImported = items.length;
   const done: ImportItem[] = [];
-  for (let i = 0, batch = 1; i < candidates.length; i += MAX_ROWS_PER_RUN, batch++) done.push(...(await importBatch(job, candidates.slice(i, i + MAX_ROWS_PER_RUN), plan, batch, settings)));
+  // A book job is imported per exam session: each batch carries the exam and year printed above its questions.
+  const groups = new Map<string, Row[]>();
+  for (const q of candidates) {
+    const b = bookOf(q);
+    // Per printed session: INI-CET May 2024 and Nov 2024 share exam and year but each numbers its questions from 1.
+    const key = b ? `${b.examId}|${b.year ?? ""}|${b.session ?? ""}` : "";
+    groups.set(key, [...(groups.get(key) ?? []), q]);
+  }
+  let batch = 1;
+  for (const [key, rows] of groups) {
+    const [examId, year] = key.split("|");
+    const runJob = key ? { ...job, examId, year: year ? Number(year) : null } : job;
+    for (let i = 0; i < rows.length; i += MAX_ROWS_PER_RUN, batch++) done.push(...(await importBatch(runJob, rows.slice(i, i + MAX_ROWS_PER_RUN), plan, batch, settings)));
+  }
   items.push(...done);
   const count = (o: ImportItem["outcome"]) => done.filter((i) => i.outcome === o).length;
   const imported = count("imported");
