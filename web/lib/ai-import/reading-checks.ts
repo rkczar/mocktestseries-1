@@ -201,3 +201,85 @@ export function repairLayout<T extends LayoutQ & { notes?: string[]; confidence?
     return q === q0 && confidence === (q0.confidence ?? 0.5) ? q0 : { ...q, confidence, notes };
   });
 }
+
+// ---- Running page header read as a question's instructions / passage ----------------------------------------------
+// 2026-12-19 NEET PG 2025 recall (job cmxtrhy0m005znxkzgm2z7keo): the vision reader put the printed page header
+// "Recall Questions-AUG 2025" / "NEET PG / NEXT" into instructions (68 questions) or passage (23) — it would print
+// above the question. Only a WHOLE field made of lines printed on most pages of the file is dropped; stems, options
+// and any field with other text are never touched.
+const headerKey = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+// Never a header, even when printed on every page: an instruction to candidates ("Select the correct answer using the
+// code given below." — UPSC CMS prints it with a full stop), or a line ending like a question / lead-in.
+const INSTRUCTION_LIKE = /\b(select|choose|answer|code|statements?|following|correct|given below|read the|passage|match|assertion|reason)\b/i;
+
+/**
+ * Running headers / footers: lines printed in the top or bottom band of at least half of the file's pages (min. 3),
+ * from `bandLines` (pdf.ts, positions of the PDF's own text layer). Lines from the body of a page never count.
+ */
+export function runningHeaderLines(pageBands: string[][]): Set<string> {
+  const pages = new Map<string, number>();
+  for (const lines of pageBands) {
+    const keys = new Set(lines.map((l) => l.trim()).filter((l) => l.length <= 60 && !/[:?]$/.test(l) && !INSTRUCTION_LIKE.test(l)).map(headerKey).filter(Boolean));
+    for (const k of keys) pages.set(k, (pages.get(k) ?? 0) + 1);
+  }
+  const need = Math.max(3, Math.ceil(pageBands.length / 2));
+  return new Set([...pages].filter(([, n]) => n >= need).map(([k]) => k));
+}
+
+/** Clears instructions / passage that hold only running-header lines (noted for the reviewer). Returns what was removed. */
+export function dropRunningHeader(q: ExtractedQuestion, headers: Set<string>): string[] {
+  if (!headers.size) return [];
+  const removed: string[] = [];
+  for (const field of ["instructions", "passage"] as const) {
+    const v = q[field];
+    if (!v || !v.trim()) continue;
+    const lines = v.split("\n").map(headerKey).filter(Boolean);
+    if (lines.length && lines.every((l) => headers.has(l))) {
+      removed.push(`${field} “${v.trim().slice(0, 80)}”`);
+      q[field] = null;
+    }
+  }
+  if (removed.length) q.notes = [...(q.notes ?? []), `Page header text removed (printed on most pages, not part of the question): ${removed.join("; ")}.`];
+  return removed;
+}
+
+/** Lines in the top / bottom band of each page of `pdftotext -bbox-layout` output (pure part of pdf.ts bandLines). */
+export function parseBandLines(xml: string, band = 0.1): string[][] {
+  const pages: string[][] = [];
+  const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+  for (const pm of xml.matchAll(/<page width="([\d.]+)" height="([\d.]+)">([\s\S]*?)<\/page>/g)) {
+    const h = Number(pm[2]);
+    const out: string[] = [];
+    for (const lm of pm[3].matchAll(/<line xMin="[\d.]+" yMin="([\d.]+)" xMax="[\d.]+" yMax="([\d.]+)">([\s\S]*?)<\/line>/g)) {
+      const yMin = Number(lm[1]) / h;
+      const yMax = Number(lm[2]) / h;
+      if (!(yMax <= band || yMin >= 1 - band)) continue;
+      const text = [...lm[3].matchAll(/<word [^>]*>([\s\S]*?)<\/word>/g)].map((w) => decode(w[1])).join(" ").trim();
+      if (text) out.push(text);
+    }
+    pages.push(out);
+  }
+  return pages;
+}
+
+/**
+ * Running headers of one PDF, cached per content key (one pdftotext run shared by all pages). A failed or incomplete
+ * analysis (fewer pages than the file has) is NOT cached: the caller gets "no headers" (nothing is removed) and the
+ * next page retries it. Only the entry this run created is removed, never a newer one.
+ */
+export function cachedHeaders(cache: Map<string, Promise<Set<string>>>, key: string, expectedPages: number | null | undefined, load: () => Promise<string[][]>, max = 20): Promise<Set<string>> {
+  const hit = cache.get(key);
+  if (hit) return hit;
+  if (cache.size >= max) cache.delete(cache.keys().next().value!);
+  const run = load().then((pages) => {
+    if (expectedPages && pages.length < expectedPages) throw new Error(`header analysis incomplete: ${pages.length} of ${expectedPages} pages`);
+    return runningHeaderLines(pages);
+  });
+  const safe = run.catch(() => {
+    if (cache.get(key) === safe) cache.delete(key);
+    return new Set<string>();
+  });
+  cache.set(key, safe);
+  return safe;
+}

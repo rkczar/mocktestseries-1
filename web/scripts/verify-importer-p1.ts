@@ -396,6 +396,101 @@ async function main() {
   check("…with keys restored it approves again", ap9.approved === 1, ap9);
   check("no Question Bank row written by any approval in this suite", (await prisma.aiImportQuestion.count({ where: { jobId, questionId: { not: null } } })) === 0);
 
+  section("2b. Re-scan entire source page with Indra OCR + Hybrid OCR (QA 2026-12-19)");
+  const strip = (d: unknown) => { const e = d as Record<string, unknown>; return JSON.stringify(["number", "stem", "options", "instructions", "passage", "hi", "listI", "listII", "figures"].map((k) => e[k] ?? null)); }; // content only — passes / checks / classification are bookkeeping
+  const notesOf = (v: { data: unknown } | undefined) => ((v?.data as ExtractedQuestion | undefined)?.notes ?? []).join(" | ");
+  const qo = await byNo(4);
+  // Bilingual paper: Hindi OCR is on hold → refused before anything is queued (QA finding 4).
+  await expectError("bilingual paper → OCR re-scan refused (Hindi OCR on hold), nothing queued", () => rescanQuestions([qo.id], "ocr", actor), /bilingual[^]*Hindi OCR is on hold/);
+  check("…no request stored", !((await prisma.aiImportPage.findFirstOrThrow({ where: { fileId: paper.fileId, pageNumber: qo.pages[0] } })).rawOutput as { rescan?: unknown }).rescan);
+  // N1: a Hindi-only exam is refused too (the local OCR reads English only).
+  await prisma.exam.update({ where: { id: exam.id }, data: { languageMode: "HINDI" } });
+  await expectError("Hindi-only exam → OCR re-scan refused, nothing queued (N1)", () => rescanQuestions([qo.id], "ocr", actor), /not English-only \(Hindi\)[^]*Hindi OCR is on hold/);
+  check("…no request stored (Hindi-only)", !((await prisma.aiImportPage.findFirstOrThrow({ where: { fileId: paper.fileId, pageNumber: qo.pages[0] } })).rawOutput as { rescan?: unknown }).rescan);
+  // The same scanned paper as an English-only exam from here on (scratch fixture).
+  await prisma.exam.update({ where: { id: exam.id }, data: { languageMode: "ENGLISH" } });
+  const qoBefore = JSON.stringify((await byNo(4)).data);
+  const q2PassesBefore = (await passesOf(2)).length;
+  check("Q2 (same page) is already at the 3-pass limit", q2PassesBefore === 3, q2PassesBefore);
+  const q2PendingBefore = (await byNo(2)).versions.filter((v) => v.kind === "RESCAN" && v.status === "PENDING").map((v) => v.id).join();
+  await rescanQuestions([qo.id], "ocr", actor);
+  const reqO = ((await prisma.aiImportPage.findFirstOrThrow({ where: { fileId: paper.fileId, pageNumber: qo.pages[0] } })).rawOutput as { rescan?: { ocr?: boolean; keys: unknown; view?: { kind: string } } }).rescan;
+  check("OCR re-scan request: whole page, ocr flag set", reqO?.ocr === true && reqO.keys === null && reqO.view?.kind === "PAGE", reqO);
+  await runWorker(300_000);
+  const ocrEv = await prisma.aiImportEvent.findMany({ where: { jobId, type: { in: ["RESCAN_OCR", "RESCAN_OCR_FAILED"] } }, select: { type: true, message: true, data: true } });
+  check("scanned PDF: OCR re-scan logged with the engine (Indra → RapidOCR fallback)", ocrEv.some((e) => e.type === "RESCAN_OCR" && /indra|rapidocr/i.test(String((e.data as { engine?: string }).engine))), ocrEv);
+  const cO = (await byNo(4)).versions.find((v) => v.kind === "RESCAN" && v.status === "PENDING");
+  check("scanned PDF: candidate read by AI + OCR engine, OCR read the page first", !!cO && /\+ (indra|rapidocr)/i.test(cO.model ?? "") && /read the page first/.test(notesOf(cO)), { model: cO?.model, notes: notesOf(cO) });
+  const qoAfter = (await byNo(4)).data;
+  check("…the question itself is NOT changed (admin must accept)", strip(qoAfter) === strip(JSON.parse(qoBefore)), [strip(qoAfter), strip(JSON.parse(qoBefore))]);
+  // QA finding 3: a non-selected question already at the limit gets no candidate and no pass; logged.
+  check("pass limit: Q2 still has 3 passes after the whole-page OCR re-scan", (await passesOf(2)).length === 3, await passesOf(2));
+  check("…no new candidate for Q2", (await byNo(2)).versions.filter((v) => v.kind === "RESCAN" && v.status === "PENDING").map((v) => v.id).join() === q2PendingBefore);
+  const limitEv = await prisma.aiImportEvent.findMany({ where: { jobId, type: "RESCAN_PASS_LIMIT" }, select: { message: true } });
+  check("…RESCAN_PASS_LIMIT logged for Q2", limitEv.some((e) => /^Q2: already had 3 verification passes/.test(e.message)), limitEv);
+  check("…RESCAN_DONE names the skipped question", (await prisma.aiImportEvent.findFirst({ where: { jobId, type: "RESCAN_DONE" }, orderBy: { createdAt: "desc" }, select: { message: true } }))?.message.includes("skipped at the 3-pass limit") === true);
+  const qp = await byNo(6);
+  await rescanQuestions([qp.id], "page", actor);
+  const reqp = ((await prisma.aiImportPage.findFirstOrThrow({ where: { fileId: paper.fileId, pageNumber: qp.pages[0] } })).rawOutput as { rescan?: { ocr?: boolean; keys: unknown } }).rescan;
+  check("plain page re-scan unchanged: no ocr flag", !!reqp && reqp.keys === null && !reqp.ocr, reqp);
+  await runWorker(300_000);
+
+  // Digital PDF + PNG upload (English-only exam).
+  const processed = async (title: string, file: string) => {
+    const id = await createJob({ actorId: actor, title: `${title} ${suffix}`, examId: exam.id, paperType: AiImportPaperType.FULL_PAPER, subjectId: null, year: 2024, paperCode: null, previousYearPaperId: null, budgetInr: 8 });
+    const f = await upload(actor, id, file);
+    await requestAnalysis(id, actor);
+    await runWorker(120_000);
+    const j = await prisma.aiImportJob.findUniqueOrThrow({ where: { id } });
+    await confirmJob({ jobId: id, actorId: actor, examId: j.examId, paperType: j.paperType, subjectId: j.subjectId, year: j.year, paperCode: j.paperCode, previousYearPaperId: j.previousYearPaperId, confirmedMaxInr: CONFIRM_ANY });
+    await runWorker(300_000);
+    return { id, fileId: f.fileId };
+  };
+  const ocrRescanOf = async (job: { id: string; fileId: string }) => {
+    const first = await prisma.aiImportQuestion.findFirstOrThrow({ where: { jobId: job.id, status: { not: "REJECTED" } }, orderBy: { orderIndex: "asc" } });
+    const before = strip(first.data);
+    await rescanQuestions([first.id], "ocr", actor);
+    await runWorker(300_000);
+    const after = await prisma.aiImportQuestion.findUniqueOrThrow({ where: { id: first.id }, include: { versions: true } });
+    const ev = await prisma.aiImportEvent.findMany({ where: { jobId: job.id, type: { in: ["RESCAN_OCR", "RESCAN_OCR_FAILED"] } }, select: { type: true, message: true, data: true } });
+    const page = await prisma.aiImportPage.findFirstOrThrow({ where: { fileId: job.fileId, pageNumber: first.pages[0] } });
+    return { cand: after.versions.find((v) => v.kind === "RESCAN" && v.status === "PENDING"), unchanged: strip(after.data) === before, ev, kind: page.kind };
+  };
+  const dig = await ocrRescanOf(await processed("P1 digital", "digital-paper.pdf"));
+  check("digital PDF: page has a text layer", dig.kind === "TEXT" || dig.kind === "TEXT_UNRELIABLE", dig.kind);
+  check("digital PDF: OCR ran (engine logged)", dig.ev.some((e) => e.type === "RESCAN_OCR"), dig.ev);
+  check("digital PDF: native text stays primary, OCR is the cross-check (QA finding 4)", !!dig.cand && /PDF's own text was the primary source/.test(notesOf(dig.cand)) && !/read the page first/.test(notesOf(dig.cand)), notesOf(dig.cand));
+  check("digital PDF: question unchanged until accepted", dig.unchanged);
+  const img = await ocrRescanOf(await processed("P1 image", "paper-page1.png"));
+  check("PNG upload: read by the IMAGE OCR reader, not the PDF reader (QA finding 5)", img.ev.some((e) => e.type === "RESCAN_OCR") && !img.ev.some((e) => e.type === "RESCAN_OCR_FAILED"), img.ev);
+  check("PNG upload: candidate saved, OCR read the page first", !!img.cand && /read the page first/.test(notesOf(img.cand)), notesOf(img.cand));
+  check("PNG upload: question unchanged until accepted", img.unchanged);
+  // OCR switched off: refused at request time; switched off after the request → failure logged WITH the engine (QA finding 8).
+  const imgQ = await prisma.aiImportQuestion.findFirstOrThrow({ where: { jobId: (await prisma.aiImportQuestion.findFirstOrThrow({ where: { id: { not: "" }, job: { title: { startsWith: "P1 image" } } }, select: { jobId: true } })).jobId, status: { not: "REJECTED" } }, orderBy: { orderIndex: "asc" } });
+  await prisma.aiImportQuestionVersion.updateMany({ where: { questionId: imgQ.id, kind: "RESCAN", status: "PENDING" }, data: { status: "DISCARDED" } });
+  process.env.AI_IMPORT_OCR = "off";
+  await expectError("OCR not installed → OCR re-scan refused up front", () => rescanQuestions([imgQ.id], "ocr", actor), /not installed on this server/);
+  delete process.env.AI_IMPORT_OCR;
+  await rescanQuestions([imgQ.id], "ocr", actor);
+  process.env.AI_IMPORT_OCR = "off";
+  await runWorker(300_000);
+  delete process.env.AI_IMPORT_OCR;
+  const failEv = await prisma.aiImportEvent.findFirst({ where: { jobId: imgQ.jobId, type: "RESCAN_OCR_FAILED" }, select: { message: true, data: true } });
+  check("OCR gone before the worker: RESCAN_OCR_FAILED names the engine", !!failEv && /\((Indra OCR Tiny → RapidOCR fallback|RapidOCR)\)/.test(failEv.message), failEv);
+  check("…an AI-only candidate is still saved for the admin", (await prisma.aiImportQuestionVersion.count({ where: { questionId: imgQ.id, kind: "RESCAN", status: "PENDING" } })) === 1);
+  const failCand = await prisma.aiImportQuestionVersion.findFirst({ where: { questionId: imgQ.id, kind: "RESCAN", status: "PENDING" } });
+  check("…the candidate itself says OCR FAILED, with the engine and the reason (N3)", /Indra OCR \+ Hybrid OCR FAILED \((Indra OCR Tiny → RapidOCR fallback|RapidOCR)\): local OCR is not installed on this server\. This candidate is an AI-only reading/.test(notesOf(failCand ?? undefined)), notesOf(failCand ?? undefined));
+  // N1 at the worker: the exam became Hindi-only after the request → OCR skipped, nothing English-only feeds the reading.
+  const imgJob = await prisma.aiImportJob.findUniqueOrThrow({ where: { id: imgQ.jobId }, select: { examId: true } });
+  await prisma.aiImportQuestionVersion.updateMany({ where: { questionId: imgQ.id, kind: "RESCAN", status: "PENDING" }, data: { status: "DISCARDED" } });
+  const okEvBefore = await prisma.aiImportEvent.count({ where: { jobId: imgQ.jobId, type: "RESCAN_OCR" } });
+  await rescanQuestions([imgQ.id], "ocr", actor);
+  await prisma.exam.update({ where: { id: imgJob.examId }, data: { languageMode: "HINDI" } });
+  await runWorker(300_000);
+  await prisma.exam.update({ where: { id: imgJob.examId }, data: { languageMode: "ENGLISH" } });
+  const hiCand = await prisma.aiImportQuestionVersion.findFirst({ where: { questionId: imgQ.id, kind: "RESCAN", status: "PENDING" } });
+  check("exam turned Hindi-only before the worker: OCR not run, no OCR text used (N1)", (await prisma.aiImportEvent.count({ where: { jobId: imgQ.jobId, type: "RESCAN_OCR" } })) === okEvBefore && /OCR FAILED [^]*not English-only/.test(notesOf(hiCand ?? undefined)) && !/read the page first|cross-check/.test(notesOf(hiCand ?? undefined)), notesOf(hiCand ?? undefined));
+
   check("no real network host was contacted", blockedHosts.size === 0, [...blockedHosts]);
 }
 

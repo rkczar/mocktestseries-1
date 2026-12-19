@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { AiImportFileRole, AiImportFileStatus, AiImportPageStatus, AiImportQuestionStatus, type AiImportFile, type AiImportJob, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { parseImportFile } from "@/lib/bulk-import";
-import { ocrTextLayer, pageLayout, renderPage, scanPpi, type PageLayout } from "@/lib/ai-import/pdf";
+import { bandLines, ocrTextLayer, pageLayout, renderPage, scanPpi, type PageLayout } from "@/lib/ai-import/pdf";
 import { readDocx, IMG_TOKEN, type DocxContent } from "@/lib/ai-import/docx";
 import { joinPreamble, orphanQuestion, parsePdfPageLocal } from "@/lib/ai-import/pdf-local";
 import { decodeMarkdown, parseMarkdown, pickPaper } from "@/lib/ai-import/markdown";
@@ -16,19 +16,19 @@ import { formulaDiff, sourceDiffSummary, sourceTextDiff } from "@/lib/ai-import/
 import { importerAiCallChecked, parseModelJson, ImporterAiFailure, ImporterAiSwitchedOff, ImporterAiUnavailable, ImporterJobStopped, ImporterRateLimited } from "@/lib/ai-import/ai";
 import { failureMessage } from "@/lib/ai-import/failure";
 import { EXTRACT_SYSTEM, RESCAN_RULES, extractUserText, pageSchema, toExtracted, type PageOutput } from "@/lib/ai-import/prompts";
-import { gapPages, incompleteReading, optionOnlyReasons, repairDegenerateOptions, repairLayout, NO_OCR } from "@/lib/ai-import/reading-checks";
+import { cachedHeaders, dropRunningHeader, gapPages, incompleteReading, optionOnlyReasons, repairDegenerateOptions, repairLayout, NO_OCR } from "@/lib/ai-import/reading-checks";
 import { readVault, renderKey, putIntermediate, vaultPath, workDir, exists as vaultExists } from "@/lib/ai-import/vault";
 import { logEvent } from "@/lib/ai-import/jobs";
 import { sourceKeyOf, type ExtractedQuestion, type NBox, type PageExtraction } from "@/lib/ai-import/types";
 import { pixelRect, toPageBox, type ViewPart } from "@/lib/ai-import/rescan-target";
-import { ocrAvailable, readImageOcr, readPdfPageOcr } from "@/lib/ai-import/ocr";
+import { ocrAvailable, primaryOcrEngine, readImageOcr, readPdfPageOcr } from "@/lib/ai-import/ocr";
 import { EXPLAINED_OUTCOMES, type OcrPageResult, type PageOutcome } from "@/lib/ai-import/ocr-page";
 import { BLANK_INK_BELOW, imageRegions, type OcrPage } from "@/lib/ai-import/ocr-layout";
 import type { ImporterSettings, VerifyMode } from "@/lib/ai-import/config";
 import { figureRows, manuallyCorrected, recordVersion, snapshotFigures, type FigureSnapshot } from "@/lib/ai-import/versions";
 import { mkdir } from "node:fs/promises";
 import { BILINGUAL_RULES, hindiAgreement, mergeHindi } from "@/lib/ai-import/bilingual";
-import { withPass } from "@/lib/ai-import/verify-core";
+import { MAX_VERIFY_PASSES, passCount, withPass } from "@/lib/ai-import/verify-core";
 
 /**
  * Extraction stage of the worker. Question papers are read LOCALLY first
@@ -40,6 +40,11 @@ import { withPass } from "@/lib/ai-import/verify-core";
  */
 
 /** The job's exam prints every question in Hindi and English (Exam.languageMode BILINGUAL). */
+/** The job's exam language mode (ENGLISH | HINDI | BILINGUAL; null when the exam is gone). */
+export async function jobLanguageMode(job: { examId: string }): Promise<string | null> {
+  return (await prisma.exam.findUnique({ where: { id: job.examId }, select: { languageMode: true } }))?.languageMode ?? null;
+}
+
 export async function jobIsBilingual(job: { examId: string }): Promise<boolean> {
   return (await prisma.exam.findUnique({ where: { id: job.examId }, select: { languageMode: true } }))?.languageMode === "BILINGUAL";
 }
@@ -65,6 +70,8 @@ export interface RescanRequest {
   requestedAt: string;
   /** Absent on requests stored before cut-outs existed (= the whole page). */
   view?: RescanView;
+  /** "Re-scan using Indra OCR + Hybrid OCR": the hybrid engine reads the page first and the AI structures that reading. */
+  ocr?: boolean;
 }
 
 /** An empty question added for a missing number (by an administrator or a re-scan), not yet filled. */
@@ -183,7 +190,7 @@ async function storeFigures(q: ExtractedQuestion, figureBytes: FigureBytes, page
 }
 
 /** What happened to one question of a re-scanned page. */
-export type RescanOutcome = "applied" | "pending" | "new" | "stored" | "skipped";
+export type RescanOutcome = "applied" | "pending" | "new" | "stored" | "skipped" | "limit";
 
 /**
  * Saves one extracted question with its figures. A normal pass never overwrites a question that was
@@ -225,6 +232,13 @@ export async function saveQuestion(ctx: StepContext, file: AiImportFile, q: Extr
   // Owner decision 2026-11-11: EVERY re-scan result is a candidate. It never replaces a question (approved, corrected or
   // untouched): it waits as a PENDING version until an administrator compares it and saves the fields to take.
   if (rescan) {
+    // The pass limit also holds on a whole-page re-scan: another question on the page that already had its passes (not
+    // from this same request — a worker retry) gets no candidate and no pass; it is logged and decided by hand.
+    const pv = existing ? (existing.data as unknown as ExtractedQuestion).paperVerify : null;
+    if (existing && passCount(pv) >= MAX_VERIFY_PASSES && !(rescan.ref && pv?.passes?.some((p) => p.ref === rescan.ref))) {
+      await logEvent(ctx.job.id, "RESCAN_PASS_LIMIT", `Q${existing.sourceLabel}: already had ${MAX_VERIFY_PASSES} verification passes — the page re-scan saved no candidate for it and used no pass. Decide it by hand.`, { questionId: existing.id, model: rescan.model, ref: rescan.ref ?? null });
+      return "limit";
+    }
     // A number the re-scan found that has no row yet gets an empty placeholder row; the reading waits on it as a candidate.
     const target = existing ?? (await prisma.aiImportQuestion.create({ data: placeholderRow(ctx.job.id, file.id, key, q, orderIndex) }));
     const figs = await storeFigures(q, figureBytes, pageNumber);
@@ -770,6 +784,43 @@ function toPageBoxes(qs: ExtractedQuestion[], parts: ViewPart[]): void {
   }
 }
 
+// Running headers per PDF, computed once (one pdftotext run) and shared by all pages of the file in this process.
+const headerCache = new Map<string, Promise<Set<string>>>();
+function fileHeaders(file: AiImportFile): Promise<Set<string>> {
+  if ((file.detected as { kind?: string } | null)?.kind !== "pdf" || !file.storageKey) return Promise.resolve(new Set());
+  return cachedHeaders(headerCache, file.storageKey, file.pageCount, () => bandLines(vaultPath(file.storageKey!)));
+}
+
+/**
+ * Hybrid OCR reading of one page for "Re-scan using Indra OCR + Hybrid OCR" (the same router as the import: Indra Tiny,
+ * RapidOCR fallback + question-level merge). Never fails the re-scan: an OCR that cannot run is logged and the AI reads
+ * the page image as in a normal re-scan.
+ */
+type HybridRead = { text: string; engine: string; confidence: number; lowLines: number };
+async function rescanOcr(ctx: StepContext, file: AiImportFile, pageNumber: number, start: NumberingState): Promise<{ read: HybridRead | null; failure: { engine: string; why: string } | null }> {
+  const fail = async (why: string) => {
+    const engine = primaryOcrEngine() === "indra" ? "Indra OCR Tiny → RapidOCR fallback" : "RapidOCR";
+    await logEvent(ctx.job.id, "RESCAN_OCR_FAILED", `${file.originalName} page ${pageNumber}: Indra OCR + Hybrid OCR (${engine}) could not read the page (${why}) — the AI read the page image only.`, { page: pageNumber, engine, error: why });
+    return { read: null, failure: { engine, why } };
+  };
+  if (!ocrAvailable()) return fail("local OCR is not installed on this server");
+  // The local OCR reads English only (Hindi OCR on hold): checked again here, in case the exam changed after the request.
+  if ((await jobLanguageMode(ctx.job)) !== "ENGLISH") return fail("this exam is not English-only, and Hindi OCR is on hold");
+  try {
+    const started = Date.now();
+    // A JPG / PNG upload is read by the image reader (as in its import), a PDF page by the PDF reader.
+    const pdf = (file.detected as { kind?: string } | null)?.kind === "pdf";
+    const { raw, result } = pdf ? await readPdfPageOcr(vaultPath(file.storageKey!), pageNumber, { ...start }) : await readImageOcr(vaultPath(file.storageKey!), { ...start });
+    const text = result.layout.text.slice(0, 20_000);
+    if (!text.trim()) return fail(`no text read (${result.outcome})`);
+    const out = { text, engine: raw.engine, confidence: result.layout.meanConfidence, lowLines: result.layout.lowLines };
+    await logEvent(ctx.job.id, "RESCAN_OCR", `${file.originalName} page ${pageNumber}: read by ${raw.engine} (${result.outcome}, ${result.extraction?.questions.length ?? 0} question(s), mean confidence ${Math.round(out.confidence * 100)}%, ${out.lowLines} uncertain line(s), ${((Date.now() - started) / 1000).toFixed(1)} s).`, { page: pageNumber, engine: raw.engine, outcome: result.outcome, questions: result.extraction?.questions.length ?? 0, confidence: out.confidence, lowLines: out.lowLines, ms: Date.now() - started });
+    return { read: out, failure: null };
+  } catch (e) {
+    return fail(e instanceof Error ? e.message.slice(0, 300) : "OCR failed");
+  }
+}
+
 async function aiPage(ctx: StepContext, file: AiImportFile, pageId: string): Promise<void> {
   const page = await prisma.aiImportPage.findUniqueOrThrow({ where: { id: pageId } });
   const total = file.pageCount ?? 1;
@@ -782,10 +833,14 @@ async function aiPage(ctx: StepContext, file: AiImportFile, pageId: string): Pro
   const view = state.rescan?.view ?? { kind: "PAGE" as const };
   const sent = view.kind === "PAGE" ? null : await rescanImage(ctx, file, page.pageNumber, render, view);
   const image = await visionImage(sent?.image ?? render);
+  // Digital-text page: the PDF's own text stays the primary source; the hybrid OCR reading is a secondary cross-check.
+  const digital = page.kind === "TEXT" || page.kind === "TEXT_UNRELIABLE";
+  const ocrRun = state.rescan?.ocr ? await rescanOcr(ctx, file, page.pageNumber, state.startState ?? { last: 0, sectionIdx: 1 }) : null;
+  const hybrid = ocrRun?.read ?? null;
   // Confirmed paper memory of this exam / paper (empty when none applies): how the paper is printed, never content.
   const memory = await jobMemoryBrief(ctx.job, "extract");
   const userText =
-    extractUserText({ exam: ctx.examName, subject: ctx.subjectName, page: page.pageNumber, pages: total, textLayer: sent ? null : page.textLayer, memory }) +
+    extractUserText({ exam: ctx.examName, subject: ctx.subjectName, page: page.pageNumber, pages: total, textLayer: hybrid && !digital ? hybrid.text : sent ? null : page.textLayer, memory }) +
     (sent ? `\n\nThis image is a CUT-OUT of ${view.kind === "STACK" ? `page ${view.pages[0]} (top part of the image) continued on page ${view.pages[1]} (lower part)` : `page ${page.pageNumber}`}, around one question. Read only what is visible; give boxes relative to THIS image.\n${RESCAN_RULES}` : "");
   const bilingual = await jobIsBilingual(ctx.job);
   const call = async (models: string[], task: "extract" | "verify", stage?: string) => {
@@ -824,7 +879,7 @@ async function aiPage(ctx: StepContext, file: AiImportFile, pageId: string): Pro
   // The page's own local OCR reading of each question number (free): a fallback for options a reader dropped.
   const ocrTwins = await prisma.aiImportQuestion.findMany({ where: { fileId: file.id, pages: { has: page.pageNumber } }, select: { sourceNumber: true, data: true } });
   const ocrTextOf = (n: number | null) => (n === null ? null : (ocrTwins.find((t) => t.sourceNumber === n)?.data as { ocr?: { text?: string } } | null)?.ocr?.text ?? null);
-  const readOf = (p: { out: PageOutput; model: string }) => repairLayout(repairDegenerateOptions(toExtracted(p.out, page.pageNumber, p.model), ocrTextOf), ocrTextOf);
+  const readOf = (p: { out: PageOutput; model: string }) => repairLayout(repairDegenerateOptions(toExtracted(p.out, page.pageNumber, p.model, { englishOnly: !bilingual }), ocrTextOf), ocrTextOf);
   let incomplete = incompleteReading(readOf(primary), ocrTextOf);
   const retryModels = [ctx.settings.models.extract!, ...ctx.settings.models.extractFallbacks].filter((m, i, a) => !!m && a.indexOf(m) === i);
   let reread = false;
@@ -856,6 +911,9 @@ async function aiPage(ctx: StepContext, file: AiImportFile, pageId: string): Pro
   if (qs.length < read.length) await logEvent(ctx.job.id, "INSTRUCTIONS_SKIPPED", `${file.originalName} page ${page.pageNumber}: ${read.length - qs.length} numbered instruction(s) to candidates (${read.filter((q) => candidateInstruction(q)).map((q) => q.number ?? "?").join(", ")}) were not taken as questions — they have no option list and instruction wording. Check the page if a real question is missing.`, { pageId: page.id });
   assignSections(qs, state.startState);
   checkPageStructure(qs, page.pageNumber);
+  // Running page header read as instructions / passage (text-layer files only; scanned pages drop it in OCR layout).
+  const headers = await fileHeaders(file);
+  for (const q of qs) dropRunningHeader(q, headers);
 
   // Layout of a text page: embedded images give exact original bytes for figures the model boxed.
   let layout: PageLayout | null = null;
@@ -939,7 +997,13 @@ async function aiPage(ctx: StepContext, file: AiImportFile, pageId: string): Pro
     // numbers or negations is flagged for a person (SOURCE_TEXT_MISMATCH) — never accepted silently.
     const twin = existingLocal ? (existingLocal.data as unknown as ExtractedQuestion) : null;
     const twinText = twin?.ocr?.text ?? (twin?.method === "LOCAL_PDF" ? [twin.stem, ...twin.options.map((o) => `${o.printed} ${o.text}`)].join("\n") : null);
-    const pageText = page.ocrText ?? (page.kind === "TEXT_UNRELIABLE" ? page.textLayer : null);
+    const pageText = (hybrid && !digital ? hybrid.text : null) ?? page.ocrText ?? (page.kind === "TEXT_UNRELIABLE" ? page.textLayer : null);
+    if (ocrRun?.failure) q.notes = [...(q.notes ?? []), `Indra OCR + Hybrid OCR FAILED (${ocrRun.failure.engine}): ${ocrRun.failure.why}. This candidate is an AI-only reading of the page image — check it against the page.`];
+    if (hybrid && !digital) q.notes = [...(q.notes ?? []), `Re-scanned with Indra OCR + Hybrid OCR: ${hybrid.engine} read the page first (mean confidence ${Math.round(hybrid.confidence * 100)}%, ${hybrid.lowLines} uncertain line(s)); the AI structured that reading.`];
+    if (hybrid && digital) {
+      const ocrDiff = sourceDiffSummary(sourceTextDiff([q.stem, ...q.options.map((o) => o.text)].join("\n"), hybrid.text, false));
+      q.notes = [...(q.notes ?? []), `Re-scanned with Indra OCR + Hybrid OCR: the PDF's own text was the primary source; ${hybrid.engine} cross-check (mean confidence ${Math.round(hybrid.confidence * 100)}%): ${ocrDiff || "agrees with this reading"}.`];
+    }
     if (twinText || pageText) {
       const aiText = [q.stem, ...q.options.map((o) => o.text), ...(q.listI ?? []).map((x) => x.text), ...(q.listII ?? []).map((x) => x.text)].join("\n");
       const diff = sourceTextDiff(aiText, twinText ?? pageText!, !!twinText);
@@ -951,7 +1015,7 @@ async function aiPage(ctx: StepContext, file: AiImportFile, pageId: string): Pro
       if (twin?.ocr) q.ocr = twin.ocr;
     }
     aiKeys.add(sourceKeyOf(q));
-    const outcome = await saveQuestion(ctx, file, q, existingLocal ? (await prisma.aiImportQuestion.findUnique({ where: { id: existingLocal.id }, select: { orderIndex: true } }))!.orderIndex : order++, figureBytes, page.pageNumber, rescan ? { model: primary.model, ref: rescan.requestedAt } : null);
+    const outcome = await saveQuestion(ctx, file, q, existingLocal ? (await prisma.aiImportQuestion.findUnique({ where: { id: existingLocal.id }, select: { orderIndex: true } }))!.orderIndex : order++, figureBytes, page.pageNumber, rescan ? { model: hybrid ? `${primary.model} + ${hybrid.engine}` : primary.model, ref: rescan.requestedAt } : null);
     if (rescan) outcomes.push({ key: sourceKeyOf(q), outcome });
   }
   // Local questions on this page the AI did not return are KEPT and flagged — never silently dropped.
@@ -959,7 +1023,7 @@ async function aiPage(ctx: StepContext, file: AiImportFile, pageId: string): Pro
     if (aiKeys.has(l.sourceKey) || !inScope(l.sourceKey)) continue;
     if (rescan) {
       outcomes.push({ key: l.sourceKey, outcome: "not_found" });
-      await recordVersion({ questionId: l.id, jobId: ctx.job.id, kind: "RESCAN", status: "NOT_FOUND", data: l.data as unknown as ExtractedQuestion, model: primary.model, note: "The re-scan did not find this question on the page; nothing was changed." });
+      await recordVersion({ questionId: l.id, jobId: ctx.job.id, kind: "RESCAN", status: "NOT_FOUND", data: l.data as unknown as ExtractedQuestion, model: hybrid ? `${primary.model} + ${hybrid.engine}` : primary.model, note: `The re-scan${hybrid ? ` (Indra OCR + Hybrid OCR: ${hybrid.engine})` : ""} did not find this question on the page; nothing was changed.` });
     }
     // A re-scan only records its result (NOT_FOUND version above); it never edits the existing question.
     if (rescan || l.editedData || l.status !== AiImportQuestionStatus.EXTRACTED) continue;
@@ -1004,7 +1068,7 @@ async function aiPage(ctx: StepContext, file: AiImportFile, pageId: string): Pro
   if (extra.length) await logEvent(ctx.job.id, "VERIFY_EXTRA", `${file.originalName} page ${page.pageNumber}: the independent read found ${extra.join(", ")}, which the primary read did not — check for missing questions.`, { pageId: page.id, extra });
   if (rescan) {
     const count = (o: string) => outcomes.filter((x) => x.outcome === o).length;
-    await logEvent(ctx.job.id, "RESCAN_DONE", `Re-scan of ${file.originalName} page ${page.pageNumber} (${primary.model}): ${count("pending")} candidate(s) waiting for your choice, ${count("new")} new (placeholder + candidate), ${count("not_found")} not found again, ${count("stored")} already in the Question Bank.`, { pageId: page.id, outcomes, requestedById: rescan.requestedById });
+    await logEvent(ctx.job.id, "RESCAN_DONE", `Re-scan of ${file.originalName} page ${page.pageNumber} (${primary.model}): ${count("pending")} candidate(s) waiting for your choice, ${count("new")} new (placeholder + candidate), ${count("not_found")} not found again, ${count("stored")} already in the Question Bank${count("limit") ? `, ${count("limit")} skipped at the ${MAX_VERIFY_PASSES}-pass limit` : ""}.`, { pageId: page.id, outcomes, requestedById: rescan.requestedById });
   }
   // Answer-key tables printed on question-paper pages are kept for the key matcher — only from a page that holds no
   // questions (a key page). On a question page a "key" is a table or list of the questions themselves (seen 2026-10-31:

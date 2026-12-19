@@ -25,6 +25,8 @@ import { PaperMapping } from "@/components/admin/ai-importer/paper-mapping";
 import { jobMapping } from "@/lib/ai-import/job-view";
 import { compareVersions, snapshotFigures, type FigureSnapshot } from "@/lib/ai-import/versions";
 import { planOf } from "@/lib/ai-import/select";
+import { ocrAvailable } from "@/lib/ai-import/ocr";
+import { OCR_RESCAN_BILINGUAL, OCR_RESCAN_HINDI, OCR_RESCAN_MISSING } from "@/lib/ai-import/review";
 import { formatIst } from "@/lib/ist-time";
 import type { ExtractedQuestion } from "@/lib/ai-import/types";
 import { fingerprintOf } from "@/lib/ai-import/paper-verify";
@@ -80,7 +82,8 @@ export default async function ImportQuestionPage({ params }: { params: Promise<{
   // questionId has no FK (the import record outlives the question): don't link a deleted one.
   const savedExists = q.questionId ? !!(await prisma.question.findUnique({ where: { id: q.questionId }, select: { id: true } })) : false;
   const e = effective(q);
-  const bilingual = (await prisma.exam.findUnique({ where: { id: q.job.examId }, select: { languageMode: true } }))?.languageMode === "BILINGUAL";
+  const languageMode = (await prisma.exam.findUnique({ where: { id: q.job.examId }, select: { languageMode: true } }))?.languageMode ?? null;
+  const bilingual = languageMode === "BILINGUAL";
   const kind = (file?.detected as { kind?: string } | null)?.kind;
   const hasPageImages = (kind === "pdf" || kind === "png" || kind === "jpeg") && file?.status !== "PURGED";
   const stemFigures = q.figures.filter((f) => f.owner !== "OPTION");
@@ -124,6 +127,7 @@ export default async function ImportQuestionPage({ params }: { params: Promise<{
                 : !planOf(q.job.config)?.tasks.extract.model
                   ? "This import's model plan has no page-reading model (use Reconfigure Models on the job)."
                   : null;
+  const ocrRescanBlocked = rescanBlocked ?? (!ocrAvailable() ? OCR_RESCAN_MISSING : bilingual ? OCR_RESCAN_BILINGUAL : languageMode !== "ENGLISH" ? OCR_RESCAN_HINDI : null);
   const pageIdOf = new Map(pages.map((p) => [p.pageNumber, p.id]));
   const verification = (q.data as unknown as ExtractedQuestion).verification ?? null;
   const fmt = e.contentFormat;
@@ -396,6 +400,7 @@ export default async function ImportQuestionPage({ params }: { params: Promise<{
             figures: q.figures.map((f) => ({ id: f.id, owner: f.owner, optionLabel: f.optionLabel, mappingStatus: f.mappingStatus, source: f.source, confirmed: !!f.confirmedById, page: f.pageNumber, pageId: hasPageImages ? pageIdOf.get(f.pageNumber) ?? null : null, width: f.width, height: f.height, description: f.description, box: figureBox(f.box), reason: (f.box as { reason?: string } | null)?.reason ?? null, confidence: f.confidence })),
             pageImages: hasPageImages ? (e.pages?.length ? e.pages : q.pages).filter((n) => pageIdOf.has(n)).map((n) => ({ page: n, pageId: pageIdOf.get(n)! })) : [],
             rescanAllowed: { ok: !rescanBlocked, reason: rescanBlocked },
+            ocrRescanAllowed: { ok: !ocrRescanBlocked, reason: ocrRescanBlocked },
             suggestion,
             languageChecks: languageChecks?.map((c) => ({ ...c, label: LANGUAGE_OUTCOME_LABELS[c.outcome] })) ?? null,
             structureOptions,

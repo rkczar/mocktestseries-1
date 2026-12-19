@@ -563,7 +563,7 @@ export async function rescanMissingQuestionAction(input: { jobId: string; fileId
 }
 
 export async function rescanQuestionsAction(ids: string[], scope: RescanScope): Promise<ImporterResult<{ pages: number; questions: number; reads: string[] }>> {
-  return run(await requireUse(), async (actorId) => rescanQuestions(Array.isArray(ids) ? ids.slice(0, 500) : [], scope === "page" ? "page" : "question", actorId));
+  return run(await requireUse(), async (actorId) => rescanQuestions(Array.isArray(ids) ? ids.slice(0, 500) : [], scope === "page" || scope === "ocr" ? scope : "question", actorId));
 }
 
 export async function applyRescanAction(versionId: string, fields: string[]): Promise<ImporterResult<null>> {

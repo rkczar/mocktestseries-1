@@ -2,6 +2,7 @@ import "server-only";
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { runTool, ToolError } from "@/lib/ai-import/tools";
+import { parseBandLines } from "@/lib/ai-import/reading-checks";
 
 /**
  * Local PDF reading with poppler (no AI, no network): page count, per-page
@@ -167,4 +168,13 @@ export async function renderPage(file: string, page: number, dpi: number): Promi
     maxOutput: 64 * 1024 * 1024,
     memoryMb: 1536,
   });
+}
+
+/**
+ * Text-layer lines in the top / bottom band of every page (pdftotext -bbox-layout, ONE run for the whole file):
+ * where running headers and footers are printed. `band` = share of the page height at each edge.
+ */
+export async function bandLines(file: string, band = 0.1): Promise<string[][]> {
+  const xml = (await runTool("pdftotext", ["-bbox-layout", "-enc", "UTF-8", file, "-"], { timeoutMs: 180_000, maxOutput: 96 * 1024 * 1024 })).toString("utf8");
+  return parseBandLines(xml, band);
 }

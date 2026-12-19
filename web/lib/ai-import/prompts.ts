@@ -186,7 +186,9 @@ export function labelFromPrinted(value: string, printedOptions: string[]): strin
 }
 
 /** Validated model output → ExtractedQuestion[] (boxes 0..1000 → 0..1). Never invents fields. */
-export function toExtracted(out: PageOutput, page: number, model: string): ExtractedQuestion[] {
+const sameText = (a: string | null | undefined, b: string) => !!a?.trim() && a.toLowerCase().replace(/\s+/g, " ").trim() === b.toLowerCase().replace(/\s+/g, " ").trim();
+
+export function toExtracted(out: PageOutput, page: number, model: string, opts: { englishOnly?: boolean } = {}): ExtractedQuestion[] {
   // One coordinate scale per page (0–1000 as asked, or 0–1 fractions) — decided from every box the reader gave.
   const scale = boxScale(out.questions.flatMap((q) => [...q.figures.map((f) => f.box), q.region]).filter((b): b is NonNullable<typeof b> => !!b));
   return out.questions.map((q, i) => {
@@ -241,7 +243,10 @@ export function toExtracted(out: PageOutput, page: number, model: string): Extra
         ...(skippedLetters(labels).length ? [`Option ${skippedLetters(labels).map((l) => `(${l.toLowerCase()})`).join(", ")} is missing from the reading; the other options keep their printed letters — enter the missing option from the page.`] : []),
       ],
       ...(q.explanation?.trim() ? { hints: { explanation: q.explanation.trim() } } : {}),
-      ...(q.hi !== undefined ? { hi: toHindi(q.hi, labels) } : {}),
+      // 2026-12-19 NEET PG recall (English-only exam): the reader repeated 6 English questions word for word as "hi". On an
+      // English-only job that copy is not a Hindi version; on a bilingual job "hi" is always kept (a formula / drug name
+      // can print the same in both languages).
+      ...(q.hi !== undefined ? { hi: opts.englishOnly && sameText(q.hi?.stem, q.stem) ? null : toHindi(q.hi, labels) } : {}),
     } satisfies ExtractedQuestion;
   });
 }

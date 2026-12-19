@@ -11,10 +11,11 @@ import sharp from "sharp";
 import { cropFromRender, cropFromScan, storeOriginalFigure, FigureError, MIN_CROP_SIDE } from "@/lib/ai-import/figures";
 import { pageLayout } from "@/lib/ai-import/pdf";
 import { normalizeBox } from "@/lib/ai-import/figure-map";
-import { ensureRender, jobIsBilingual } from "@/lib/ai-import/process";
+import { ensureRender, jobIsBilingual, jobLanguageMode } from "@/lib/ai-import/process";
 import { exists as vaultExists, vaultPath, workDir } from "@/lib/ai-import/vault";
 import { isPlaceholder, placeholderRow, type RescanRequest, type RescanView } from "@/lib/ai-import/process";
 import { gapPages } from "@/lib/ai-import/reading-checks";
+import { ocrAvailable } from "@/lib/ai-import/ocr";
 import type { SequenceAck } from "@/lib/ai-import/quality";
 import { jobQuality, settleJobStatus } from "@/lib/ai-import/summary";
 import { kickWorker } from "@/lib/ai-import/kick";
@@ -701,7 +702,13 @@ export async function resolveVerify2Disagreement(id: string, actorId: string, re
 
 // ---- Re-scan / re-extract ----------------------------------------------------------------------
 
-export type RescanScope = "question" | "page";
+/** `ocr` = "Re-scan using Indra OCR + Hybrid OCR": whole source page(s), read by the hybrid OCR first, then structured by the AI. */
+export type RescanScope = "question" | "page" | "ocr";
+
+/** Hindi OCR is on hold (owner decision 2026-12-18): the local OCR reads English only, so bilingual papers are not offered it. */
+export const OCR_RESCAN_BILINGUAL = "This is a bilingual (Hindi + English) paper, and Hindi OCR is on hold — Indra OCR / Hybrid OCR would misread the Hindi text. Nothing was changed — use Re-scan this question / page instead.";
+export const OCR_RESCAN_HINDI = "This exam is not English-only (Hindi), and Hindi OCR is on hold — Indra OCR / Hybrid OCR reads English only and must not feed Hindi questions. Nothing was changed — use Re-scan this question / page instead.";
+export const OCR_RESCAN_MISSING = "Indra OCR / Hybrid OCR is not installed on this server, so this re-scan cannot run. Nothing was changed — use Re-scan this question / page instead.";
 
 /**
  * Re-scans questions from the ORIGINAL uploaded file (the page is rendered again from the vault copy and
@@ -719,6 +726,7 @@ export async function rescanQuestions(ids: string[], scope: RescanScope, actorId
   if (BUSY.includes(job.status) || job.status === AiImportJobStatus.QUEUED) throw new ImportJobError("The import is running right now. Re-scan when it has finished.");
   if (job.status === AiImportJobStatus.CANCELLED) throw new ImportJobError("This import was cancelled.");
   if (!job.confirmedAt) throw new ImportJobError("This import was never processed, so there is nothing to re-scan.");
+  if (scope === "ocr" && !ocrAvailable()) throw new ImportJobError(OCR_RESCAN_MISSING);
   const settings = await getImporterSettings();
   if (!settings.aiEnabled) throw new ImportJobError("Re-scanning reads the original page again with AI, and paid AI is switched off in Import Settings. Nothing was changed — correct the question by hand, or switch paid AI on first.");
   const plan = planOf(job.config);
@@ -727,6 +735,11 @@ export async function rescanQuestions(ids: string[], scope: RescanScope, actorId
   // stored request, no pass used). One page = a page read plus its independent read, each priced exactly as the gateway
   // will reserve it (ai.ts pageReadWorstInr: bilingual output limit, route price above the plan's).
   const bilingual = await jobIsBilingual(job);
+  if (scope === "ocr") {
+    const mode = await jobLanguageMode(job);
+    if (mode === "BILINGUAL") throw new ImportJobError(OCR_RESCAN_BILINGUAL);
+    if (mode !== "ENGLISH") throw new ImportJobError(OCR_RESCAN_HINDI);
+  }
   const perPage = (await pageReadWorstInr(jobId, plan.tasks.extract, bilingual)) + (plan.tasks.verify?.model ? await pageReadWorstInr(jobId, plan.tasks.verify, bilingual) : 0);
   const blocked = await importerBudgetBlock(jobId, settings, { beforeConfirmation: true, amountInr: perPage });
   if (blocked) throw new ImportJobError(`Re-scan not started: ${blocked.message} Nothing was queued and no verification pass was used.`);
@@ -765,7 +778,7 @@ export async function rescanQuestions(ids: string[], scope: RescanScope, actorId
     const d = (q.editedData ?? q.data) as unknown as ExtractedQuestion;
     const missing = isPlaceholder(d);
     const others = (placed.get(q.fileId) ?? []).filter((o) => (o as { id?: string }).id !== q.id);
-    targets.set(q.id, scope === "page" ? { kind: "PAGES", pages: q.pages, why: "whole page requested" } : rescanTarget({ section: d.section ?? "", number: d.number ?? null, pages: q.pages, region: missing ? null : d.region ?? null }, others, missing));
+    targets.set(q.id, scope !== "question" ? { kind: "PAGES", pages: q.pages, why: "whole page requested" } : rescanTarget({ section: d.section ?? "", number: d.number ?? null, pages: q.pages, region: missing ? null : d.region ?? null }, others, missing));
   }
   const byPage = new Map<string, { fileId: string; page: number; keys: Set<string>; views: RescanView[] }>();
   const reads: string[] = [];
@@ -791,12 +804,12 @@ export async function rescanQuestions(ids: string[], scope: RescanScope, actorId
     if (!page || page.kind === "BLANK" || page.kind === "DOCUMENT") continue;
     const raw = (page.rawOutput as Record<string, unknown> | null) ?? {};
     const prev = raw.rescan as RescanRequest | undefined;
-    const keys = scope === "page" || (prev && prev.keys === null) ? null : [...new Set([...(prev?.keys ?? []), ...e.keys])];
+    const keys = scope !== "question" || (prev && prev.keys === null) ? null : [...new Set([...(prev?.keys ?? []), ...e.keys])];
     // A cut-out only when it is the page's single request; several questions of one page (or an earlier request still
     // waiting) read the whole page, filtered by the keys.
     const view: RescanView = keys && keys.length === 1 && e.views.length === 1 && !prev ? e.views[0] : { kind: "PAGE" };
     if (view.kind === "PAGE" && e.views.some((v) => v.kind !== "PAGE")) reads.push(`Page ${e.page}: several questions are read from it, so the whole page is read (only the selected questions are saved).`);
-    await prisma.aiImportPage.update({ where: { id: page.id }, data: { status: AiImportPageStatus.PENDING, errorMessage: null, rawOutput: { ...raw, rescan: { keys, requestedById: actorId, requestedAt: now, view } } as Prisma.InputJsonValue } });
+    await prisma.aiImportPage.update({ where: { id: page.id }, data: { status: AiImportPageStatus.PENDING, errorMessage: null, rawOutput: { ...raw, rescan: { keys, requestedById: actorId, requestedAt: now, view, ...(scope === "ocr" || prev?.ocr ? { ocr: true } : {}) } } as Prisma.InputJsonValue } });
     pages++;
   }
   if (!pages) throw new ImportJobError("No readable source page was found for these questions.");
@@ -804,7 +817,7 @@ export async function rescanQuestions(ids: string[], scope: RescanScope, actorId
   if (!r.count) throw new ImportJobError("The import changed state at the same moment. Refresh and try again.", 409);
   // No pass is used by the request: the worker counts one when a reading of the question is saved as a candidate
   // (lib/ai-import/process.ts saveQuestion), once per request, with the model that actually read it.
-  await logEvent(jobId, "RESCAN_REQUESTED", `Re-scan requested: ${scope === "page" ? `${pages} whole page(s)` : `${open.length} question(s) on ${pages} page(s)`} are read again from the original file. Manual corrections are kept; new results you have to choose from appear on each question.`, { scope, questionIds: open.map((q) => q.id), pages, budgetState }, actorId);
+  await logEvent(jobId, "RESCAN_REQUESTED", `Re-scan requested: ${scope === "ocr" ? `${pages} whole page(s) with Indra OCR + Hybrid OCR first`: scope === "page" ? `${pages} whole page(s)` : `${open.length} question(s) on ${pages} page(s)`} are read again from the original file. Manual corrections are kept; new results you have to choose from appear on each question.`, { scope, questionIds: open.map((q) => q.id), pages, budgetState }, actorId);
   await prisma.auditLog.create({ data: { actorId, action: "AI_IMPORT_RESCAN_REQUESTED", entityType: "AiImportJob", entityId: jobId, metadata: { scope, questionIds: open.map((q) => q.id) } } });
   kickWorker();
   return { pages, questions: open.length, reads };

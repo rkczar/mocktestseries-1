@@ -92,6 +92,7 @@ export interface ReviewQ {
   /** Pages of this question that have a page image to crop from. */
   pageImages: { page: number; pageId: string }[];
   rescanAllowed: { ok: boolean; reason: string | null };
+  ocrRescanAllowed: { ok: boolean; reason: string | null };
   /** Subject / topic suggestion from stored evidence (never applied by itself); null when none differs or the admin decided. */
   suggestion: TaxSuggestion | null;
   /** Bilingual exams: per-field language result of the Hindi version; null for other exams. */
@@ -913,12 +914,16 @@ export function QuestionReview({
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
             {!q.rescanAllowed.ok && <p className="text-xs text-[var(--color-warning)]" data-testid="rv-rescan-unavailable">{q.rescanAllowed.reason}</p>}
+            {q.rescanAllowed.ok && !q.ocrRescanAllowed.ok && <p className="text-xs text-[var(--color-muted-foreground)]" data-testid="rv-rescan-ocr-unavailable">Indra OCR + Hybrid OCR re-scan unavailable: {q.ocrRescanAllowed.reason}</p>}
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" disabled={pending || !q.rescanAllowed.ok} onClick={() => act(() => rescanQuestionsAction([q.id], "question"), "Re-scan queued — the result appears here when the worker has read the page.")} data-testid="rv-rescan-question">
                 Re-scan this question
               </Button>
               <Button size="sm" variant="outline" disabled={pending || !q.rescanAllowed.ok} onClick={() => act(() => rescanQuestionsAction([q.id], "page"), "Re-scan of the whole page queued.")} data-testid="rv-rescan-page">
                 Re-scan its source page{q.pages.length > 1 ? "s" : ""}
+              </Button>
+              <Button size="sm" variant="outline" disabled={pending || !q.ocrRescanAllowed.ok} title={q.ocrRescanAllowed.reason ?? undefined} onClick={() => act(() => rescanQuestionsAction([q.id], "ocr"), "Whole-page re-scan with Indra OCR + Hybrid OCR queued — new readings of every question on the page wait here for you to compare and accept.")} data-testid="rv-rescan-ocr">
+                Re-scan entire source page with Indra OCR + Hybrid OCR
               </Button>
               <Button size="sm" variant="outline" disabled={pending} onClick={() => act(() => reverifyAnswerKeyAction([q.id]), (d) => `Answer key re-checked: ${Object.entries((d as { answerStatus: Record<string, number> }).answerStatus).map(([k, n]) => `${k.toLowerCase().replace(/_/g, " ")} ${n}`).join(", ")}.`)} data-testid="rv-reverify-key">
                 Re-verify answer key

@@ -129,6 +129,15 @@ async function main() {
     p.drawImage(await doc.embedPng(png), { x: 0, y: 0, width: 595, height: 842 });
   }
   writeFileSync(path.join(dir, "recovery-paper.pdf"), await doc.save());
+  // QA 2026-12-19 (Indra OCR + Hybrid OCR re-scan): page 1 as a PNG upload, and page 1 as a DIGITAL PDF (same marker
+  // image, so the mock answers it as page 1, plus a real text layer).
+  writeFileSync(path.join(dir, "paper-page1.png"), pages[0]);
+  const digital = await PDFDocument.create();
+  const font = await digital.embedFont("Helvetica");
+  const dp = digital.addPage([595, 842]);
+  dp.drawImage(await digital.embedPng(pages[0]), { x: 0, y: 0, width: 595, height: 842 });
+  ["1. Synthetic digital question one: which option is correct?", "(1) Alpha  (2) Beta  (3) Gamma  (4) Delta", "2. Synthetic digital question two: which option is correct?", "(1) Alpha  (2) Beta  (3) Gamma  (4) Delta"].forEach((t, i) => dp.drawText(t, { x: 40, y: 700 - i * 18, size: 10, font }));
+  writeFileSync(path.join(dir, "digital-paper.pdf"), await digital.save());
   const mock = {
     pages: {
       "1": { questions: [q1, q2bad, q3, q4, q5] },
