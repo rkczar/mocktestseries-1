@@ -114,7 +114,14 @@ export async function findCandidates(now = new Date()): Promise<CleanupItem[]> {
   // Temp upload chunks: the file row is gone, refused, or the upload stalled > 24 h.
   const tmp = groupBy(await listArea("tmp"), 1);
   const tmpRows = await prisma.aiImportFile.findMany({ where: { id: { in: [...tmp.keys()] } }, select: { id: true, status: true, jobId: true } });
+  // Original Paper Vault uploads keep their chunks 7 days so a large upload can be resumed later.
+  const docRows = await prisma.vaultDocument.findMany({ where: { id: { in: [...tmp.keys()] } }, select: { id: true, status: true } });
   for (const [id, g] of tmp) {
+    const doc = docRows.find((r) => r.id === id);
+    if (doc) {
+      if (doc.status !== "UPLOADING" || now.getTime() - g.mtime.getTime() > 7 * day) items.push({ category: "TEMP_UPLOADS", key: `tmp:${id}`, bytes: g.bytes, label: `Vault upload ${id} (${doc.status === "UPLOADING" ? "abandoned" : doc.status.toLowerCase()})` });
+      continue;
+    }
     const row = tmpRows.find((r) => r.id === id);
     const stale = now.getTime() - g.mtime.getTime() > day;
     if (!row || row.status !== AiImportFileStatus.UPLOADING || stale) items.push({ category: "TEMP_UPLOADS", key: `tmp:${id}`, bytes: g.bytes, label: row ? `Upload ${id} (${row.status.toLowerCase()})` : `Orphan upload ${id}`, jobId: row?.jobId ?? null });

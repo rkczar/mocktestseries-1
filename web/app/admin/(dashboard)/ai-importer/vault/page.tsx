@@ -10,6 +10,8 @@ import { formatBytes } from "@/lib/ai-import/config";
 import { getImporterSettings } from "@/lib/ai-import/settings";
 import { protectedFileIds } from "@/lib/ai-import/source-protection";
 import { ExtendRetention } from "./extend-retention";
+import { VaultDocumentsPanel, type VaultDocRow } from "./vault-documents-panel";
+import { VAULT_DOCUMENT_TYPES, vaultDisk, vaultDocumentLimits } from "@/lib/ai-import/vault-documents";
 
 export const metadata = { title: "Original Paper Vault — AI Question Importer" };
 export const dynamic = "force-dynamic";
@@ -21,11 +23,36 @@ export const dynamic = "force-dynamic";
  */
 export default async function VaultPage() {
   if (!(await hasPermission(PERMISSIONS.AI_IMPORTER_VIEW))) return <RestrictedCard title="Original Paper Vault" />;
-  const [files, canManage, settings] = await Promise.all([
+  const [files, canManage, canUpload, settings, docs, docTotals, disk] = await Promise.all([
     prisma.aiImportFile.findMany({ orderBy: { createdAt: "desc" }, take: 500, include: { job: { select: { id: true, title: true, status: true } } } }),
     hasPermission(PERMISSIONS.AI_IMPORTER_MANAGE),
+    hasPermission(PERMISSIONS.AI_IMPORTER_USE),
     getImporterSettings(),
+    prisma.vaultDocument.findMany({ where: { status: { not: "DELETED" } }, orderBy: { createdAt: "desc" }, take: 500 }),
+    prisma.vaultDocument.aggregate({ where: { status: "UPLOADED" }, _sum: { bytes: true }, _count: true }),
+    vaultDisk(),
   ]);
+  const history = docs.length ? await prisma.auditLog.findMany({ where: { entityType: "VaultDocument", entityId: { in: docs.map((d) => d.id) } }, orderBy: { createdAt: "asc" }, select: { entityId: true, action: true, actorId: true, createdAt: true } }) : [];
+  const people = new Map((await prisma.adminUser.findMany({ where: { id: { in: [...new Set([...docs.map((d) => d.uploadedById), ...history.map((h) => h.actorId ?? "")])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  const ACTIONS: Record<string, string> = { VAULT_DOCUMENT_UPLOAD_STARTED: "Upload started", VAULT_DOCUMENT_UPLOADED: "Upload completed and verified", VAULT_DOCUMENT_REJECTED: "Upload rejected", VAULT_DOCUMENT_RENAMED: "Renamed", VAULT_DOCUMENT_DELETED: "Deleted" };
+  const docRows: VaultDocRow[] = docs.map((d) => ({
+    id: d.id,
+    displayName: d.displayName,
+    originalName: d.originalName,
+    ext: d.ext,
+    typeLabel: VAULT_DOCUMENT_TYPES[d.ext]?.label ?? d.ext.toUpperCase(),
+    bytes: d.bytes,
+    declaredBytes: d.declaredBytes,
+    pageCount: d.pageCount,
+    sha256: d.sha256,
+    status: d.status as VaultDocRow["status"],
+    errorMessage: d.errorMessage,
+    uploadedBy: people.get(d.uploadedById) ?? "Unknown admin",
+    createdAt: d.createdAt.toISOString(),
+    uploadedAt: d.uploadedAt?.toISOString() ?? null,
+    history: history.filter((h) => h.entityId === d.id).map((h) => ({ at: h.createdAt.toISOString(), action: ACTIONS[h.action] ?? h.action, by: people.get(h.actorId ?? "") ?? "—" })),
+  }));
+  const limits = vaultDocumentLimits();
   const protectedIds = await protectedFileIds(prisma, files.filter((f) => f.status !== "PURGED"));
   const now = new Date();
   return (
@@ -38,7 +65,23 @@ export default async function VaultPage() {
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>{files.length} file(s)</CardTitle>
+          <CardTitle>Original files</CardTitle>
+          <CardDescription>Any original document (for example a full scanned PDF of several hundred MB), stored byte-for-byte with its SHA-256 checksum. Not OCR&apos;d or changed. Renaming changes only the display name.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <VaultDocumentsPanel
+            docs={docRows}
+            canUpload={canUpload}
+            canManage={canManage}
+            accept={Object.keys(VAULT_DOCUMENT_TYPES).filter((e) => e !== "jpeg")}
+            limits={{ maxFileMb: limits.maxFileMb, minFreeGb: limits.minFreeGb }}
+            usage={{ docsBytes: docTotals._sum.bytes ?? 0, docsCount: docTotals._count, freeBytes: disk.freeBytes, totalBytes: disk.totalBytes }}
+          />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Import files: {files.length} file(s)</CardTitle>
           <CardDescription>Stored outside the website&apos;s public folders; downloads require admin access.</CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">

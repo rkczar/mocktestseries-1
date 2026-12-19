@@ -4697,3 +4697,40 @@ model StoreTransaction {
   @@index([studentId])
   @@index([originalTransactionId])
 }
+
+enum VaultDocumentStatus {
+  UPLOADING
+  UPLOADED
+  REJECTED
+  DELETED
+}
+
+/// Original Paper Vault: a general original file (any permitted type, up to the configured size) that
+/// is not tied to an import job. Bytes live in the private vault's content-addressed files/ area
+/// (shared with importer originals); only metadata is here. `id` is the stable reference for later jobs.
+model VaultDocument {
+  id            String              @id @default(cuid())
+  originalName  String
+  displayName   String
+  ext           String
+  mime          String?
+  declaredBytes Int
+  bytes         Int                 @default(0)
+  sha256        String?
+  /// Vault key ("files/<aa>/<sha256>.<ext>"), set once the upload is assembled and verified.
+  storageKey    String?
+  status        VaultDocumentStatus @default(UPLOADING)
+  pageCount     Int?
+  errorMessage  String?
+  uploadedById  String
+  /// Set while one request assembles the chunks (stops two workers assembling at once).
+  assemblingAt  DateTime?
+  uploadedAt    DateTime?
+  deletedAt     DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@index([status, createdAt])
+  @@index([sha256])
+  @@index([storageKey])
+}

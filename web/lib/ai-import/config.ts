@@ -171,7 +171,7 @@ export const DEFAULT_IMPORTER_SETTINGS: ImporterSettings = {
 };
 
 export const SETTINGS_BOUNDS = {
-  maxFileMb: [1, 200],
+  maxFileMb: [1, 2000], // files are uploaded in 8 MB chunks and assembled on disk; Int columns keep one file < 2 GB
   maxPagesPerFile: [1, 600],
   maxFilesPerJob: [1, 20],
   renderDpi: [100, 220],

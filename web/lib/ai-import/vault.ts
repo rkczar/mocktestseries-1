@@ -188,3 +188,20 @@ export async function listArea(area: "files" | "figures" | "renders" | "tmp" | "
   await walk(root, 0);
   return out;
 }
+
+/** Streams one vault file for a download (never read whole into memory). */
+export async function vaultDownload(key: string, mime: string | null, filename: string): Promise<Response> {
+  const full = vaultPath(key);
+  const size = (await stat(full)).size;
+  const { Readable } = await import("node:stream");
+  const ascii = filename.replace(/[^A-Za-z0-9._ -]+/g, "_").slice(0, 120) || "file";
+  return new Response(Readable.toWeb(createReadStream(full)) as ReadableStream, {
+    headers: {
+      "content-type": mime ?? "application/octet-stream",
+      "content-length": String(size),
+      "content-disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
